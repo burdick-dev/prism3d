@@ -53,7 +53,7 @@
                 }
         }
 
-        @host path / /health /settings /login /login/* /logout /api/session/* /api/people /api/people/* /api/sign-in /api/sign-in-policy /api/identity-providers
+        @host path / /health /settings /help /help/* /login /login/* /logout /api/session/* /api/people /api/people/* /api/sign-in /api/sign-in-policy /api/identity-providers
         handle @host {
                 reverse_proxy identity-host:8080
         }

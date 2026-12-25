@@ -45,6 +45,13 @@ function entry(path: string, installed = true, insideIngress = false) {
           : [],
       },
       {
+        id: "help",
+        apiBase: "/api/help/",
+        sidebar: [{ path: "/help", label: "Help" }],
+        settingsSections: [],
+        elements: [{ tag: "help-page", module: "@prism3d/help/page", stylesheet: "/help.css" }],
+      },
+      {
         id: "settings",
         apiBase: "/api/settings/",
         sidebar: [{ path: "/settings", label: "Settings" }],
@@ -71,6 +78,14 @@ function open(path: string, options: { installed?: boolean; standalone?: boolean
   disposals.push(dispose);
   return { page, root, api, admission, publications, dispose };
 }
+
+test.each([false, true])("standalone Help bookmarks select Help, not inventory (ingress: %s)", async (ingress) => {
+  const { root } = open("/help/filament/places#holders", { ingress });
+  await afterRead();
+  expect(root.querySelector("main help-page")?.isConnected).toBe(true);
+  expect(root.querySelector("prism3d-frame")?.current).toBe("Help");
+  expect(root.querySelector("filament-inventory")).toBeNull();
+});
 
 test("standalone settings receives the verified context without opening inventory", async () => {
   const { page, root, publications, dispose } = open("/settings?category=filament#clients");

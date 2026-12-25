@@ -20,6 +20,9 @@ class BrowserApps(unittest.TestCase):
             ("filament", "apps/filament/service/src/access.rs"),
             ("filament", "e2e/bare-host.filament.browser.ts"),
             ("filament", "e2e/bare-host.filament.config.ts"),
+            ("help", "apps/help/web/src/elements/page/page.ts"),
+            ("help", "apps/help/web/manifest.json"),
+            ("help", "e2e/apps/help/home.browser.ts"),
             ("printers", "apps/printers/service/src/printers/history.rs"),
             ("printers", "apps/printers/web/src/elements/workshop/workshop.ts"),
             ("production", "apps/production/web/src/elements/page/page.ts"),
@@ -57,6 +60,7 @@ class BrowserApps(unittest.TestCase):
         )
 
     def test_host_shared_and_unclassified_ports_select_all_app_lanes(self) -> None:
+        all_apps = ["filament", "help", "printers", "production", "projects", "settings"]
         for path in (
             "host/web/src/main.ts",
             "host/web/release.config.ts",
@@ -69,12 +73,8 @@ class BrowserApps(unittest.TestCase):
             ".github/workflows/repo.yml",
         ):
             with self.subTest(path=path):
-                self.assertEqual(
-                    browser_apps([path], self.consumers), ["filament", "printers", "production", "projects", "settings"]
-                )
-        self.assertEqual(
-            browser_apps([], self.consumers), ["filament", "printers", "production", "projects", "settings"]
-        )
+                self.assertEqual(browser_apps([path], self.consumers), all_apps)
+        self.assertEqual(browser_apps([], self.consumers), all_apps)
 
     def test_independent_paths_are_combined_without_duplicates(self) -> None:
         self.assertEqual(

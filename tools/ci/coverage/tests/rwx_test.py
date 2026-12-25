@@ -102,6 +102,23 @@ class RequiredCoverage(unittest.TestCase):
         with self.assertRaises(ProjectBelowTargetError):
             evaluate(env)
 
+    def test_a_new_owner_needs_fresh_coverage_but_no_report_on_the_first_parent(self) -> None:
+        new = Path("apps/help/web/src/page.ts")
+        new.parent.mkdir(parents=True)
+        new.write_text("new\n" * 100)
+        config = json.loads(Path("codecov.yml").read_text())
+        config["flags"]["help-web"] = {"paths": ["apps/help/web/src/"], "carryforward": True}
+        Path("codecov.yml").write_text(json.dumps(config))
+        env = self.merge(100)
+        self.baseline(100, 100)
+        self.first.unlink()
+        self.second.unlink()
+        env["COVERAGE_OWNERS"] = '["help-web"]'
+        with self.assertRaises(ToolError):
+            evaluate(env)
+        (self.reports / "help-web.lcov").write_text(lcov(str(new), 100))
+        evaluate(env)
+
     def test_main_assembly_feeds_the_partial_gate_without_an_upload(self) -> None:
         env = self.merge(99)
         run(["git", "switch", "--detach", "-q", self.base])

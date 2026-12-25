@@ -72,6 +72,10 @@ flags:
     paths:
       - apps/filament/web/src/
     carryforward: true
+  help-web:
+    paths:
+      - apps/help/web/src/
+    carryforward: true
   host-web:
     paths:
       - host/web/src/

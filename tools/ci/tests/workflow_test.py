@@ -24,7 +24,8 @@ UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
 def contains_check(condition: str, outputs: dict[str, str]) -> bool:
     """Evaluate the simple array guard used by the scoped jobs and package steps."""
     match = re.fullmatch(
-        r"contains\(fromJSON\((?:needs\.changes|steps\.filter)\.outputs\.([\w-]+)\), '([\w-]+)'\)", condition
+        r"contains\(fromJSON\((?:needs\.changes|steps\.filter|steps\.reports)\.outputs\.([\w-]+)\), '([\w-]+)'\)",
+        condition,
     )
     if match is None:
         raise AssertionError(f"unsupported selection guard: {condition}")
@@ -46,6 +47,19 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertEqual(SERVICES, set(OWNER_PACKAGES))
         self.assertEqual(WEB, set(OWNERS))
         self.assertCountEqual(FULL.coverage, read_owners().keys())
+
+    def test_each_owner_selects_just_its_own_codecov_upload(self) -> None:
+        steps = load(".github/actions/publish-coverage/action.yml")["runs"]["steps"]
+        uploads = [s for s in steps if "flags" in s.get("with", {})]
+        for flag in read_owners():
+            with self.subTest(flag=flag):
+                selection = {"owners": json.dumps([flag])}
+                (upload,) = [s["with"] for s in uploads if contains_check(s["if"], selection)]
+                name = upload["name"].replace("${{ github.run_id }}", "123").replace("${{ github.run_attempt }}", "2")
+                path = upload["files"].replace("${{ inputs.reports-dir }}", "reports")
+                self.assertEqual(upload["flags"], flag)
+                self.assertEqual(path, f"reports/{flag}.lcov")
+                self.assertEqual(name, f"123-2-{flag}")
 
     def package_steps(self, outputs: dict[str, str]) -> set[str]:
         steps = {
@@ -147,6 +161,14 @@ class RepositoryWorkflow(unittest.TestCase):
         self.assertIs(job["strategy"]["fail-fast"], False)
         self.assertFalse(job.get("continue-on-error", False))
         self.assertNotIn("if", step(job, name="Run the selected standalone browser suite"))
+
+    def test_only_contract_owners_run_owner_and_stand_in_projects(self) -> None:
+        job = self.jobs["app-browser"]
+        contracts = step(job, name="Run the same conformance tests against the owner and stand-in")
+        guard = re.fullmatch(r"contains\(fromJSON\('([^']+)'\), matrix.app\)", contracts["if"])
+        assert guard
+        owners = json.loads(guard[1])
+        self.assertEqual({app for app in FULL.browser if app in owners}, {"filament", "printers", "projects"})
 
     def test_real_sandboxes_run_independently_and_each_records_its_own_merge_receipt(self) -> None:
         job = self.jobs["e2e"]

@@ -46,7 +46,7 @@ export default async function setupOwner() {
     expect(session.status()).toBe(200);
     const access = await session.json();
     expect(access).toMatchObject({ role: "admin" });
-    expect((await releaseManifest(page)).apps.map(({ id }) => id).sort()).toEqual([owner, "settings"]);
+    expect((await releaseManifest(page)).apps.map(({ id }) => id).sort()).toEqual([owner, "help", "settings"].sort());
     await verifyStores(page, owner, access.profile);
     process.env[ownerState] = JSON.stringify(await page.context().storageState());
   } finally {

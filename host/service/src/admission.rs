@@ -1,16 +1,17 @@
-//! Trusted local ingress for the existing standalone Filament routes. The
+//! Trusted local ingress for release documents and standalone Filament. The
 //! release chooses the gates; the app sees a verified identity, not cookies.
 
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
-use axum::routing::MethodRouter;
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{MethodRouter, get};
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::open_session;
 use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
 use prism3d_identity::sign_in::{self, Target};
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::Host;
 
@@ -35,15 +36,30 @@ where
     ))
 }
 
-/// Settings is a Host document and requires a profile even in open mode.
-pub fn settings_document<S>(host: Host, page: MethodRouter<S>) -> MethodRouter<S>
+/// Serve the selected build, or 404 when the release has no web build.
+pub fn release_document<S>(host: &Host) -> MethodRouter<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    page.route_layer(middleware::from_fn_with_state(
-        (host, Target::Profile),
-        document,
-    ))
+    let index = host.web_index.clone();
+    get(move || async move {
+        index
+            .map(|html| Html(html.to_string()))
+            .ok_or(StatusCode::NOT_FOUND)
+    })
+}
+
+/// Serve a release document after the same admission check as its app.
+pub fn admitted_document<S>(host: Host, target: Target) -> MethodRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    release_document(&host)
+        .route_layer(middleware::from_fn_with_state((host, target), document))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-store"),
+        ))
 }
 
 /// Integration clients never receive human identity at this gate.
@@ -85,10 +101,7 @@ async fn document(
     match sign_in::authorize(&host, request.headers(), target).await {
         Ok(_) => next.run(request).await,
         Err(StatusCode::UNAUTHORIZED) => {
-            let path = request
-                .uri()
-                .path_and_query()
-                .map_or("/filament", |p| p.as_str());
+            let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
             sign_in::see_other(&format!("/login?next={}", urlencoding::encode(path)), None)
         }
         Err(status) => status.into_response(),

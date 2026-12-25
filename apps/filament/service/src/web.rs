@@ -18,13 +18,13 @@ use axum::Router;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::header::CACHE_CONTROL;
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderName, HeaderValue};
 use axum::middleware;
 use axum::middleware::Next;
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::response::Response;
-use axum::response::{Html, IntoResponse};
-use axum::routing::{MethodRouter, get, get_service};
+use axum::routing::{MethodRouter, get_service};
 use sea_query::{Expr, ExprTrait, Query};
 use tower_http::services::ServeFile;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -73,15 +73,6 @@ pub fn bundle_document(root: &Path, state: AppState, document: &'static str) -> 
         HeaderName::from_static("x-prism3d-document"),
         HeaderValue::from_static("host"),
     ))
-}
-
-/// The built inventory entry, also used for Settings and login in this release.
-pub fn standalone_document(index: Option<Arc<str>>) -> MethodRouter<AppState> {
-    get(move || async move {
-        index
-            .map(|html| Html(html.to_string()))
-            .ok_or(StatusCode::NOT_FOUND)
-    })
 }
 
 pub(super) fn pages(page: MethodRouter<AppState>, state: AppState) -> Router<AppState> {

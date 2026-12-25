@@ -45,6 +45,7 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
     "filament",
     "projects",
     "production",
+    "help",
     "settings",
   ]);
 
@@ -58,9 +59,10 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
     ["Library", "/library", "Library"],
     ["Workspace", "/workspace", "Workspace"],
     ["Production", "/production", "Production"],
+    ["Help", "/help", "Help"],
     ["Settings", "/settings", "Settings"],
   ] as const) {
-    const link = (label === "Settings" ? sidebar : nav).getByRole("link", { name: label, exact: true });
+    const link = sidebar.getByRole("link", { name: label, exact: true });
     await link.click();
     await expect(page).toHaveURL(path);
     await expect(link).toHaveAttribute("aria-current", "page");

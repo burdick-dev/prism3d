@@ -400,7 +400,13 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
         assert_eq!(response.status(), 200, "{path}");
         response.text().await.unwrap()
     };
-    for path in ["/filament", "/filament/places", "/filament/s/K7Q2M"] {
+    for path in [
+        "/filament",
+        "/filament/places",
+        "/filament/s/K7Q2M",
+        "/help",
+        "/help/filament/places",
+    ] {
         assert_eq!(page(path).await, STANDALONE_INDEX, "{path}");
     }
     let login = login_shell(&page("/login?next=/library").await);
@@ -536,12 +542,21 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
     let server = host(&db, &inventory, key, providers.clone()).await;
     let base = &server.base;
     let page = || client.get(format!("{base}/filament/s/12?from=label&view=stock"));
-    let denied = page().send().await.unwrap();
-    assert_eq!(denied.status(), 303);
-    assert_eq!(
-        denied.headers()[header::LOCATION],
-        "/login?next=%2Ffilament%2Fs%2F12%3Ffrom%3Dlabel%26view%3Dstock"
-    );
+    let help = client.get(format!("{base}/help/filament/places?from=labels"));
+    for (request, location) in [
+        (
+            page(),
+            "/login?next=%2Ffilament%2Fs%2F12%3Ffrom%3Dlabel%26view%3Dstock",
+        ),
+        (
+            help,
+            "/login?next=%2Fhelp%2Ffilament%2Fplaces%3Ffrom%3Dlabels",
+        ),
+    ] {
+        let denied = request.send().await.unwrap();
+        assert_eq!(denied.status(), 303);
+        assert_eq!(denied.headers()[header::LOCATION], location);
+    }
     // No web build was supplied: a permitted request reaches the file service.
     assert_eq!(
         page()

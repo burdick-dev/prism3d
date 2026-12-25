@@ -247,6 +247,27 @@ async fn a_supervisor_host_never_qualifies_for_local_sign_in_or_admin_recovery()
 }
 
 #[tokio::test]
+async fn help_uses_the_prefixed_document_only_through_verified_ingress() {
+    let app = app().await;
+    let member = browser(MEMBER);
+    let direct = listen(app.router.clone()).await;
+    expect(member.get(format!("{direct}/help")), 403).await;
+    let url = &app.url;
+    for path in ["/help", "/help/filament/places"] {
+        let page = expect(member.get(format!("{url}{path}")), 200).await;
+        assert_eq!(page.text().await.unwrap(), DOCUMENT);
+        let missing = Client::new()
+            .get(format!("{url}{path}"))
+            .header("x-ingress-path", BASE);
+        assert_eq!(expect(missing, 401).await.text().await.unwrap(), DOCUMENT);
+    }
+    let asset = Client::new()
+        .get(format!("{url}/help/assets/missing.js"))
+        .header("x-ingress-path", BASE);
+    expect(asset, 404).await;
+}
+
+#[tokio::test]
 async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settings() {
     let app = app().await;
     let member = browser(MEMBER);

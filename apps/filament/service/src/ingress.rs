@@ -11,8 +11,8 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
 use prism3d_host::{
-    HostDatabaseConfig, HostPool, StartupError, checked_settings_key, read_settings_key,
-    supervisor_settings_routes,
+    HostDatabaseConfig, HostPool, StartupError, checked_settings_key, help_documents,
+    read_settings_key, supervisor_settings_routes,
 };
 use prism3d_identity::ingress::{Ingress, SUPERVISOR, VerifiedUser, prefix};
 use tokio::net::TcpListener;
@@ -146,6 +146,9 @@ fn human(
                 .ok_or(StatusCode::NOT_FOUND)
         }
     });
+    // Reject invalid Help IDs before authentication can return a denial document.
+    let verified = middleware::from_fn_with_state(human, authenticate);
+    let help = help_documents(entry.clone().route_layer(verified.clone()));
     let pages = web::pages(entry.clone(), state.clone())
         .route("/settings", entry)
         .route(
@@ -159,7 +162,8 @@ fn human(
         .merge(shared.with_state(()))
         .route("/api/session/permissions", get(permissions))
         .merge(pages)
-        .route_layer(middleware::from_fn_with_state(human, authenticate))
+        .route_layer(verified)
+        .merge(help)
         .nest_service(
             "/filament/assets",
             tower_http::services::ServeDir::new(root.join("assets")),
@@ -232,7 +236,7 @@ async fn authenticate(
             if let Some(index) = index
                 && matches!(
                     request.uri().path().split('/').nth(1),
-                    Some("" | "filament" | "settings")
+                    Some("" | "filament" | "settings" | "help")
                 )
             {
                 return (status, document(&index, &base.0)).into_response();

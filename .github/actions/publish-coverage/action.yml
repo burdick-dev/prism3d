@@ -121,6 +121,16 @@ runs:
         use_oidc: true
         disable_search: true
         fail_ci_if_error: true
+    - name: Publish Help web coverage
+      if: contains(fromJSON(steps.reports.outputs.owners), 'help-web')
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-help-web
+        files: ${{ inputs.reports-dir }}/help-web.lcov
+        flags: help-web
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
     - name: Publish Host web coverage
       if: contains(fromJSON(steps.reports.outputs.owners), 'host-web')
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

@@ -212,6 +212,8 @@ class PullRequestMerge(unittest.TestCase):
             self.assertEqual(pr["main-web-dependencies"]["use"], ["main-source", "bun"])
             self.assertEqual(pr["main-rust-host"]["use"], ["main-source", "rust-tools"])
             self.assertEqual(pr["main-web-settings"]["use"], ["main-web-dependencies"])
+            self.assertEqual(pr["main-web-help"]["use"], ["main-web-dependencies"])
+            self.assertIn("WEB_HELP", pr["main-coverage"]["env"])
             self.assertEqual((self.root / "instrument").read_text(), "yes")
             source = pr["main-source"]
             run(["bash", "-ec", source["run"]], env={**os.environ, **settings, **source["env"]}, capture=True)
@@ -224,6 +226,25 @@ class PullRequestMerge(unittest.TestCase):
             main = {task["key"]: task for task in json.loads(checks.read_text())}
             self.assertEqual(main, {key: task for key, task in pr.items() if key.startswith("main-")})
             self.assertEqual(len([key for key in main if key.startswith("main-rust-")]), len(SERVICES) + 1)
+
+    def test_new_web_owner_is_built_and_packed_only_on_the_tested_merge(self) -> None:
+        self.git("switch", "-q", "main")
+        config = json.loads(output(["yq", "-o=json", ".", ROOT / "codecov.yml"]))
+        del config["flags"]["help-web"]
+        self.write_source("codecov.yml", json.dumps(config))
+        self.base = self.commit("Main before Help")
+        self.git("switch", "-qc", "help")
+        self.write_source("codecov.yml", (ROOT / "codecov.yml").read_text())
+        self.write_source("apps/help/web/src/page.ts", "export const count = 1;\n")
+        checkout, env = self.merge_checkout("help", self.commit("Add Help"))
+        with chdir(checkout):
+            generate({**env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)})
+        tasks = {task["key"]: task for task in json.loads((self.root / "checks.yml").read_text())}
+        self.assertIn("apps/help/web", tasks["web-help"]["filter"])
+        self.assertIn("WEB_HELP", tasks["coverage"]["env"])
+        self.assertNotIn("main-web-help", tasks)
+        self.assertNotIn("WEB_HELP", tasks["main-coverage"]["env"])
+        self.assertIn("WEB_SETTINGS", tasks["main-coverage"]["env"])
 
     def test_docs_only_writes_empty_check_lists_without_asking_codecov_for_the_exact_base(self) -> None:
         self.git("switch", "-qc", "docs", self.base)

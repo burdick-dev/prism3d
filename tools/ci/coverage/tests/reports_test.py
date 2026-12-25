@@ -153,6 +153,7 @@ class CoverageOwners(unittest.TestCase):
             "crates/prism3d/src/server.rs": "host-service",
             "crates/observations-bench/src/main.rs": "shared-service",
             "storage/service/src/lib.rs": "storage-service",
+            "apps/help/web/src/elements/page/page.ts": "help-web",
             "apps/production/service/src/lib.rs": "production-service",
             "apps/production/web/src/index.ts": "production-web",
             "apps/settings/web/src/settings.ts": "settings-web",
@@ -162,6 +163,7 @@ class CoverageOwners(unittest.TestCase):
         for path, flag in expected.items():
             self.assertEqual([owner.flag for owner in owners.values() if owner.owns(path)], [flag])
         self.assertFalse(any(owner.owns("web/src/workshop-release.ts") for owner in owners.values()))
+        self.assertNotIn("help-service", owners)
         self.assertNotIn("settings-service", owners)
         self.assertNotIn("observations-service", owners)
 

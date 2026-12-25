@@ -64,6 +64,7 @@ class Changes(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.plan(path).sandboxes, [*WORKSHOP, *pair])
         for path in (
+            "apps/help/web/src/elements/page/page.ts",
             "apps/settings/web/src/main.ts",
             "apps/production/service/src/main.rs",
             "e2e/composed.browser.ts",
@@ -128,7 +129,7 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.browser, set())
                 self.assertEqual(result.composed, ())
 
-    def test_unchanged_settings_and_production_browser_lanes_are_not_new_standalone_services(self) -> None:
+    def test_private_web_changes_select_only_the_owning_app_and_its_coverage(self) -> None:
         for app in APPS:
             with self.subTest(app=app):
                 result = self.plan(f"apps/{app}/web/src/main.ts")

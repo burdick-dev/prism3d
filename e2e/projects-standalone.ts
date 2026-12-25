@@ -26,8 +26,13 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   await expect(nav.getByRole("link")).toHaveCount(2);
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "settings"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
   expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
+  const help = page.getByRole("link", { name: "Help", exact: true });
+  await help.click();
+  await expect(page).toHaveURL("/help");
+  await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
+  await expect(help).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "Workspace", exact: true }).click();
   await expect(page).toHaveURL(workspace);
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toBeVisible();

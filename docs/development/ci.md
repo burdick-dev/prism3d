@@ -333,8 +333,8 @@ new files. Fetch `origin/main` first if needed. To try specific inputs instead, 
 to the repository root, e.g. `just plan tools/ci/tests/workflow_test.py docs/README.md`.
 The preview uses the same path rules as CI but does not simulate GitHub's merge or query Codecov.
 
-Use `check` for `printers`, `filament`, `projects` or `production`. For web-only Settings use
-`just web settings`. Rust tests use the [owner's usual database passes](#rust-owner-checks);
+Use `check` for `printers`, `filament`, `projects` or `production`. For the web-only apps use
+`just web help` or `just web settings`. Rust tests use the [owner's usual database passes](#rust-owner-checks);
 have Docker running for disposable databases. Web reports go to `coverage/web/<owner>/`.
 `just e2e` takes a [sandbox name](#browser-sandboxes) and optional Playwright arguments,
 for example `just e2e composed-postgres --grep sign-in`. Setup does not install system tools
@@ -522,6 +522,9 @@ bun run --cwd apps/projects/web build
 bun run --cwd apps/settings/web build
 (cd e2e && PRISM3D_BROWSER_APP=settings bunx playwright test -c apps.config.ts)
 (cd e2e && bunx playwright test -c contracts.config.ts --project='*-settings-stand-in')
+
+bun run --cwd apps/help/web build
+(cd e2e && PRISM3D_BROWSER_APP=help bunx playwright test -c apps.config.ts)
 
 bun run --cwd apps/production/web build
 PRISM3D_BARE_APP=production bun run --filter @prism3d/host build

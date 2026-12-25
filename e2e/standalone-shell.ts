@@ -25,7 +25,8 @@ export function watchAbsentServices(page: Page) {
 
 export async function guestNavigation(page: Page) {
   await expect(page).toHaveTitle("Filament by Prism3D");
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "settings"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute("href", "/help");
   const deepLink = "/settings?category=filament";
   const settings = await page.request.get(deepLink, { maxRedirects: 0 });
   expect(settings.status()).toBe(303);
@@ -46,6 +47,7 @@ export async function guestNavigation(page: Page) {
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(page.getByText("Filament by Prism3D", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Help" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await page.setViewportSize(desktop);

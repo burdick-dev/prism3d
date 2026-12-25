@@ -440,7 +440,7 @@ jobs:
           cd e2e
           bunx playwright test -c bare-host.filament.config.ts --workers=2
       - name: Run the same conformance tests against the owner and stand-in
-        if: matrix.app != 'settings' && matrix.app != 'production'
+        if: contains(fromJSON('["filament","printers","projects"]'), matrix.app)
         working-directory: e2e
         run: bunx playwright test -c contracts.config.ts --workers=2 --project="$PRISM3D_BROWSER_APP-*"
       - name: Run Settings against contributed stand-ins

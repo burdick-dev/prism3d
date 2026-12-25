@@ -11,6 +11,7 @@ APP_PATHS = {
         "crates/filament-service/",
         "crates/filament/",
     ),
+    "help": ("apps/help/",),
     "printers": ("apps/printers/",),
     "production": ("apps/production/",),
     "projects": ("apps/projects/",),

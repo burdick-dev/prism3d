@@ -2,7 +2,10 @@
 //! The production standalone identity deployment is owned by #500.
 
 use axum::{Router, response::Redirect, routing::get};
-use prism3d_host::{BundleConfig, settings_document, sign_in_routes, web_root};
+use prism3d_host::{
+    BundleConfig, admission, help_documents, settings_document, sign_in_routes, web_root,
+};
+use prism3d_identity::sign_in::Target;
 use tokio::net::TcpListener;
 use tower_http::services::ServeFile;
 
@@ -34,6 +37,10 @@ async fn main() {
         .route("/health", get(|| async { "ok" }))
         .route("/", get(|| async { Redirect::to("/library") }))
         .route_service("/_prism3d/release/projects", index)
+        .merge(help_documents(admission::admitted_document(
+            host.clone(),
+            Target::Profile,
+        )))
         .merge(settings_document(host.clone()))
         .merge(sign_in_routes(host));
     let listener = TcpListener::bind(config.bind)

@@ -11,7 +11,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
   const sandbox = reducedSandbox(info.project.name);
   expect(baseURL).toBe(sandbox.baseURL);
   const projects = sandbox.profile === "without-workflow";
-  const expectedApps = ["printers", "filament", ...(projects ? ["projects"] : []), "settings"];
+  const expectedApps = ["printers", "filament", ...(projects ? ["projects"] : []), "help", "settings"];
   const omittedRequests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());

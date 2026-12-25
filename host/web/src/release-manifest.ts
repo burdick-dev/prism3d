@@ -25,9 +25,12 @@ export function publishedElement({ apps }: ReleaseManifest, owner: string, tag: 
 }
 
 export function releaseNavigation({ apps }: ReleaseManifest, guest: boolean) {
-  const primary = apps.filter(({ id }) => id !== "settings" && !(guest && (id === "projects" || id === "production")));
+  const primary = apps.filter(
+    ({ id }) => id !== "help" && id !== "settings" && !(guest && (id === "projects" || id === "production")),
+  );
   return {
     primary: primary.flatMap(({ sidebar }) => sidebar),
+    help: apps.find(({ id }) => id === "help")?.sidebar[0],
     settings: guest ? undefined : apps.find(({ id }) => id === "settings")?.sidebar[0],
   };
 }

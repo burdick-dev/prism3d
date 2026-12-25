@@ -94,7 +94,8 @@ class WebOwnersTest(unittest.TestCase):
 
     def test_missing_test_scope_or_unexpected_empty_suite_fails_before_build(self) -> None:
         self.add_file("apps/settings/web/manifest.json")
-        for owner in ("settings", "production"):
+        self.add_file("apps/help/web/manifest.json")
+        for owner in ("help", "settings", "production"):
             with self.subTest(owner=owner), self.assertRaises(ToolError):
                 self.run_suites(web_owners.OWNERS[owner])
         self.assertEqual(self.commands, [])

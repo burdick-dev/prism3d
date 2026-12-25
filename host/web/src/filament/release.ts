@@ -1,7 +1,7 @@
 import { elementLoader } from "@prism3d/shared/elements";
 import { type Access, type BrowserRuntime, installRuntime } from "@prism3d/shared/runtime";
 import type { SettingsRoute } from "../../../../shared/web/src/settings";
-import { appHref, appPath, isIngress } from "../app-path";
+import { appHref, appPath, commonRoute, isIngress } from "../app-path";
 import "../frame/frame";
 import { accessTransport, type FailureStatus, trackAccess } from "../release-access";
 import { publishedElement, readReleaseManifest } from "../release-manifest";
@@ -11,7 +11,8 @@ export function mountFilamentRelease(root: HTMLElement, standalone: boolean, loa
   const page = root.ownerDocument;
   const manifest = readReleaseManifest(page);
   const ingressPath = appHref("/").slice(0, -1);
-  const settings = standalone && appPath() === "/settings";
+  const common = standalone ? commonRoute(appPath()) : null;
+  const route = common ?? { owner: "filament", tag: "filament-inventory", current: "Filament" };
   let denied: (status: FailureStatus) => void = () => {};
   const runtime: BrowserRuntime = installRuntime(page, {
     installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps],
@@ -38,15 +39,12 @@ export function mountFilamentRelease(root: HTMLElement, standalone: boolean, loa
   root.replaceChildren(frame);
 
   let mounting: Promise<HTMLElement> | undefined;
-  function place() {
-    return settings ? runtime.place("settings", "settings-page") : runtime.place("filament", "filament-inventory");
-  }
   function show(access: Access) {
-    frame.current = settings ? "Settings" : "Filament";
+    frame.current = route.current;
     frame.accessRole = access.role;
     notice.hidden = true;
     outlet.hidden = false;
-    mounting ??= place();
+    mounting ??= runtime.place(route.owner, route.tag);
     const request = mounting;
     void request.then(
       (screen) => {
@@ -68,7 +66,7 @@ export function mountFilamentRelease(root: HTMLElement, standalone: boolean, loa
         if (mounting !== request || !runtime.session) return;
         notice.hidden = false;
         notice.setAttribute("role", "alert");
-        notice.textContent = `${settings ? "Settings" : "Filament"} could not load. Reload the page to try again.`;
+        notice.textContent = `${route.current} could not load. Reload the page to try again.`;
       },
     );
   }
@@ -90,7 +88,7 @@ export function mountFilamentRelease(root: HTMLElement, standalone: boolean, loa
     notice.append(message);
     showAccessFailure(message, status, retry, isIngress());
   }
-  const tracked = trackAccess(runtime, { show, failed }, settings);
+  const tracked = trackAccess(runtime, { show, failed }, route.owner === "settings");
   denied = tracked.deny;
   return () => {
     tracked.dispose();

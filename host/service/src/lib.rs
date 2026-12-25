@@ -31,6 +31,7 @@ pub use config::{
     read_settings_key, web_root,
 };
 pub use identity::{LocalIdentity, LocalProductionSubmitters, hold_local_filament_administration};
+pub use pages::help_documents;
 pub use prism3d_ai::key_check::checked as checked_settings_key;
 pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
@@ -140,6 +141,10 @@ where
         |(profile, fallback)| (profile.pages(&host, web_root), Some(fallback)),
     );
     pages::routes(host.clone(), printer_fallback)
+        .merge(help_documents(admission::admitted_document(
+            host.clone(),
+            prism3d_identity::sign_in::Target::Inventory,
+        )))
         .merge(settings_document(host.clone()))
         .merge(app_routes)
         .merge(app_documents)

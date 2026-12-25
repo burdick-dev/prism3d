@@ -19,6 +19,7 @@ const products = {
 };
 
 export type Product = keyof typeof products;
+type Navigation = ReturnType<typeof releaseNavigation>;
 let nextId = 0;
 
 /**
@@ -104,7 +105,7 @@ export class Prism3dFrame extends LitElement {
     const verified = this.#verified;
     // Standalone Projects has always treated its local host as a profile for navigation.
     const guest = this.accessRole === "guest" && product !== "projects";
-    const { primary, settings } = releaseNavigation(this.#manifest, guest);
+    const navigation = verified ? releaseNavigation(this.#manifest, guest) : undefined;
     return html`
       <aside class="sidebar" ?data-menu-open=${verified && this.#menu.open} @focusout=${this.#menu.leave}>
         <div class="sidebar-top">
@@ -112,8 +113,8 @@ export class Prism3dFrame extends LitElement {
           ${verified ? this.#menuButton(navId, names.menu) : nothing}
         </div>
         <div class="sidebar-middle" @scroll=${trackScroll}>
-          ${verified ? this.#navigation(navId, primary, guest, settings) : nothing}
-          ${this.collapsed ? nothing : this.#footer(product, verified ? settings : undefined)}
+          ${navigation ? this.#navigation(navId, navigation, guest) : nothing}
+          ${this.collapsed ? nothing : this.#footer(product, navigation)}
         </div>
         ${this.#widthButton()}
       </aside>`;
@@ -129,13 +130,14 @@ export class Prism3dFrame extends LitElement {
       </button>`;
   }
 
-  #navigation(id: string, primary: readonly Destination[], guest: boolean, settings: Destination | undefined) {
+  #navigation(id: string, { primary, help, settings }: Navigation, guest: boolean) {
     const page = this.ownerDocument;
     return html`
       <nav id=${id} aria-label="Main" class="sidebar-links">
         ${primary.map((item) => this.#link(item, { tip: this.collapsed }))}
         ${guest && !isIngress(page) ? this.#signIn(page) : nothing}
-        ${this.#menu.open && settings ? this.#link(settings, { phoneSettings: true }) : nothing}
+        ${this.#menu.open && settings ? this.#link(settings, { phoneOnly: true }) : nothing}
+        ${this.#menu.open && help ? this.#link(help, { phoneOnly: true }) : nothing}
       </nav>`;
   }
 
@@ -147,11 +149,11 @@ export class Prism3dFrame extends LitElement {
     );
   }
 
-  #link({ label, path }: Destination, options?: { tip?: boolean; phoneSettings?: boolean; icon?: string }) {
-    const { tip = false, phoneSettings = false, icon = destinationIcons[path] } = options ?? {};
+  #link({ label, path }: Destination, options?: { tip?: boolean; phoneOnly?: boolean; icon?: string }) {
+    const { tip = false, phoneOnly = false, icon = destinationIcons[path] } = options ?? {};
     const tips = this.#tips;
     return html`
-      <a class=${phoneSettings ? "sidebar-link sidebar-menu-settings" : "sidebar-link"}
+      <a class=${phoneOnly ? "sidebar-link sidebar-menu-only" : "sidebar-link"}
         href=${appHref(path, this.ownerDocument)} aria-label=${label} data-sidebar-tooltip=${tip ? path : nothing}
         aria-current=${label === this.current ? "page" : nothing}
         @click=${this.#menu.dismiss} @pointerenter=${tips.enter} @pointerleave=${tips.leave}
@@ -174,16 +176,13 @@ export class Prism3dFrame extends LitElement {
       </button>`;
   }
 
-  #footer(product: Product, settings: Destination | undefined) {
+  #footer(product: Product, navigation: Navigation | undefined) {
     const tips = this.#tips;
     const label = "Prism3D on GitHub";
     return html`
       <div class="sidebar-footer">
         <div class="sidebar-help">
-          <div class="sidebar-documentation">
-            ${sidebarIcon("M10 5C7 3 4 3 2 4v12c2-1 5-1 8 1 3-2 6-2 8-1V4c-2-1-5-1-8 1Zm0 0v12")}
-            <span>Documentation</span> <small>Soon</small>
-          </div>
+          ${navigation?.help ? this.#link(navigation.help) : nothing}
           ${sidebarAbout(`prism3d-about-${this.#id}`, product === "filament", this.build, this.aboutOpen, this.#toggleAbout, this.#closeAbout)}
           <a class="sidebar-github" href=${repository} target="_blank" rel="noreferrer" aria-label=${label} data-sidebar-tooltip="github"
             @pointerenter=${tips.enter} @pointerleave=${tips.leave} @focus=${tips.focus}
@@ -191,7 +190,7 @@ export class Prism3dFrame extends LitElement {
             ${github}${tips.label("github", label)}
           </a>
         </div>
-        ${settings ? this.#link(settings) : nothing}
+        ${navigation?.settings ? this.#link(navigation.settings) : nothing}
       </div>`;
   }
 

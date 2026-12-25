@@ -147,8 +147,8 @@ prism3d-frame > .sidebar {
     margin-block-start: auto;
   }
 
-  /* The narrow menu closes on resize; hide its Settings row immediately on desktop. */
-  .sidebar-links > .sidebar-menu-settings {
+  /* Hide the narrow menu's footer links immediately on resize. */
+  .sidebar-links > .sidebar-menu-only {
     display: none;
   }
 

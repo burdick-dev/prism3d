@@ -88,6 +88,19 @@ test("a member cannot open recordings or capture settings by direct link", async
   expect(screen.queryByRole("heading", { name: "Capture settings" })).toBeNull();
 });
 
+test.each([
+  ["/help", guest],
+  ["/help/filament/places#holders", member],
+] as const)("Workshop opens %s without loading the fleet", async (path, access) => {
+  const api = fakeApi({ [permissions]: { body: access } });
+  await open(path);
+  const home = await screen.findByRole("heading", { level: 1, name: "Help" });
+  expect(home.closest("help-page")).not.toBeNull();
+  expect(screen.getByRole("link", { name: "Help" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(api.sent("GET", "/api/printers")).toEqual([]);
+});
+
 test("Production places the built publication in the frame without reading Production or Printers", async () => {
   const api = fakeApi({ [permissions]: { body: admin } });
   await open("/production");
@@ -101,6 +114,7 @@ test("Production places the built publication in the frame without reading Produ
 
 test.each([
   ["/", "printers"],
+  ["/help", "help"],
   ["/production", "production"],
 ])("a missing publication at %s never falls back to the fleet", async (path, omitted) => {
   const api = fakeApi({ [permissions]: { body: admin } });

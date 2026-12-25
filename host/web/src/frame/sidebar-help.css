@@ -3,35 +3,30 @@
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "panel panel"
-    "documentation documentation"
+    "divider divider"
+    "help help"
     "about github";
 }
 
-.sidebar-documentation {
-  grid-area: documentation;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding-inline: 0.75rem;
+.sidebar-help::before {
+  content: "";
+  grid-area: divider;
+  margin: 0 0.5rem 0.125rem;
   border-block-start: 1px solid var(--line);
+}
+
+.sidebar-help > .sidebar-link {
+  grid-area: help;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.sidebar .sidebar-help > .sidebar-link > svg {
+  width: 1.125rem;
+  height: 1.125rem;
   color: var(--muted);
-  font: var(--type-body);
-}
-
-.sidebar-documentation > svg {
-  width: 1rem;
-  height: 1rem;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.sidebar-documentation small {
-  font: var(--type-secondary);
 }
 
 .sidebar-github {

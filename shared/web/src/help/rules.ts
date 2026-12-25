@@ -50,7 +50,9 @@ function heading(node: Heading, place: Place) {
   }
   const title = textOf(node);
   const anchor = anchorOf(title);
-  if (place.found.sections.some((section) => section.anchor === anchor)) {
+  // A heading of punctuation alone has no anchor, so nothing could link to it.
+  if (!anchor) report(node, place, { code: "heading-text" });
+  else if (place.found.sections.some((section) => section.anchor === anchor)) {
     report(node, place, { code: "duplicate-section", anchor });
   }
   place.found.sections.push({ depth, anchor, title });
@@ -75,7 +77,7 @@ function figure(node: Paragraph, image: Image, place: Place) {
     return;
   }
   place.found.images.push(url);
-  place.found.text.push(title);
+  place.found.text.push(" ", title);
   makeFigure(node, image, title);
 }
 
@@ -152,7 +154,11 @@ function visit(node: Nodes, place: Place) {
   }
 }
 
+// Text runs together within a line, as in `print**er**`; these start a new word.
+const separate = new Set(["paragraph", "heading", "tableCell", "code", "break"]);
+
 export function walk(node: Nodes, place: Place) {
+  if (separate.has(node.type)) place.found.text.push(" ");
   if (!visit(node, place) || !("children" in node)) return;
   const inside = { ...place, parent: node, inList: place.inList || node.type === "list" };
   for (const child of node.children) walk(child, inside);

@@ -33,7 +33,7 @@ test("text styles, lists, tables and code keep their structure", () => {
   expect([...page.dom.children].map((element) => element.tagName)).toEqual(["P", "OL", "UL", "TABLE", "PRE"]);
   expect(page.dom.querySelectorAll("strong, em, p code")).toHaveLength(3);
   expect(page.dom.querySelector("pre code")?.getAttribute("class")).toBe("language-sh");
-  expect(page.text).toBe("Bold , emphasis and code . one two three Kind Example Shelf Rack A echo hello");
+  expect(page.text).toBe("Bold, emphasis and code. one two three Kind Example Shelf Rack A echo hello");
 });
 
 test("note and warning callouts become labelled asides without their marker", () => {
@@ -84,6 +84,7 @@ test.each([
   ["a task list", "- [ ] todo\n", { code: "not-allowed", node: "taskListItem" }],
   ["a second title", "# Title\n", { code: "heading-depth", depth: 1 }],
   ["a fourth heading level", "#### Deep\n", { code: "heading-depth", depth: 4 }],
+  ["a heading with no words", "## !!!\n", { code: "heading-text" }],
   ["a heading inside a list", "- ## Inside\n", { code: "heading-depth", depth: 2 }],
   ["code without a language", "```\nx\n```\n", { code: "code-language" }],
   ["a plain quote", "> quoted\n", { code: "callout" }],
@@ -104,8 +105,17 @@ test.each([
   "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/alpha.md",
   "https://github.com/burdick-dev/prism3d/tree/main/docs",
   "https://raw.githubusercontent.com/burdick-dev/prism3d/main/compose.yaml",
+  "HTTPS://github.com:443/burdick-dev/prism3d/blob/main/README.md",
 ])("a link to a file in this repository is rejected: %s", (url) => {
   expect(only(`[x](${url})\n`)).toEqual([{ code: "repository-link", url, line: 5 }]);
+});
+
+test("a word split by styling or a line break reads as written in search", () => {
+  expect(converted("print**er**  \nnext\nline\n").text).toBe("printer next line");
+});
+
+test("an address's scheme is read in any case", () => {
+  expect(only("[a](HTTPS://example.com)\n")).toEqual([]);
 });
 
 test("the repository and its issues can be linked", () => {

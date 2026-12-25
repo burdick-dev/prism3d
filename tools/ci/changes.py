@@ -9,7 +9,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
-from tools.ci.check_inputs import CHECKS, LINT_CHECKS, PACKAGE_CHECKS, SCRIPT_CHECKS, checks_for
+from tools.ci.check_inputs import (
+    CHECKS,
+    HELP_PAGES,
+    LINT_CHECKS,
+    PACKAGE_CHECKS,
+    SCRIPT_CHECKS,
+    checks_for,
+)
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
 from tools.e2e.hosted import COMPOSED_BACKENDS, OWNER_ENGINES, STANDALONE
@@ -29,8 +36,6 @@ DOCUMENTATION = (
     ".github/CODEOWNERS",
     "*.md",
 )
-# Markdown that is product content, not documentation: its own check reads it (ADR 0030).
-HELP_PAGES = ("apps/*/help/*",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
 WEB = APPS | {"host", "shared"}
@@ -153,6 +158,7 @@ def service_change(path: str, owner: str) -> Selection:
 def app_change(path: str, owner: str) -> Selection | None:
     """Check the implementation layer and its browser, not unrelated builds."""
     app = frozenset({owner})
+    # Help pages are Markdown that ships: their own check reads them (ADR 0030).
     if matches(path, HELP_PAGES):
         return Selection()
     if path.startswith("crates/filament/tests/fixtures/invoices/"):

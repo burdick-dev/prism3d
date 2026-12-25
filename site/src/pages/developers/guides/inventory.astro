@@ -1,0 +1,46 @@
+---
+import { authentication, compatibility, endpoint, inventory } from "../../../developers.ts";
+import Docs from "../../../layouts/Docs.astro";
+
+const list = endpoint("filament", "listSpools");
+const next = "b2Zmc2V0OjE";
+const sections = [
+  { anchor: "first-page", title: "Read the first page" },
+  { anchor: "cursor", title: "Follow the cursor" },
+  { anchor: "errors", title: "Handle a failed read" },
+];
+---
+<Docs page={{ ...inventory, label: "Integration guides", sections }}>
+  <p>Use a server-side client with a <a href={authentication.href}>spools:read access token</a>.
+    The filament API lists spools newest first, including used-up spools but not removed ones by default.</p>
+  <h2 id="first-page">Read the first page</h2>
+  <p>Send <a href={list.href}>List spools</a> to your workshop over HTTPS. Replace the host and token.
+    Start without a cursor. A limit of one makes it easy to see where each page ends.</p>
+  <pre><code>{`${list.method} ${list.path}?limit=1 HTTP/1.1
+Host: workshop.example
+Authorization: Bearer ACCESS_TOKEN`}</code></pre>
+  <p>On 200, read each spool in <code>items</code>. Keep the spool’s <code>code</code> as its identifier,
+    not the filament name. An amount includes its unit. Here’s part of a response, with unrelated fields omitted:</p>
+  <pre><code>{JSON.stringify({
+    items: [{ code: "P9WZT", state: "used_up", amount: { remaining: { value: 0, unit: "g" } } }],
+    next,
+  }, null, 2)}</code></pre>
+  <h2 id="cursor">Follow the cursor</h2>
+  <p>Use <code>next</code> as the next request’s <code>cursor</code>. Treat it as opaque:
+    URL-encode it without decoding its contents. Keep the same filters and bearer header.</p>
+  <pre><code>{`${list.method} ${list.path}?limit=1&cursor=${encodeURIComponent(next)} HTTP/1.1
+Host: workshop.example
+Authorization: Bearer ACCESS_TOKEN`}</code></pre>
+  <p>Process that page, then repeat with its own cursor. Stop only after reading the items on
+    the page where <code>next</code> is <code>null</code>.</p>
+  <h2 id="errors">Handle a failed read</h2>
+  <p>Check the status before reading items. Errors use <code>application/problem+json</code>.
+    Branch on <code>type</code>, not the human explanation. Don’t advance the cursor on failure.</p>
+  <ul>
+    <li>401: get a fresh token and retry the same page once. If that fails, check the registration.</li>
+    <li>403: check the granted scope against <code>spools:read</code>. Renewing an underprivileged token won’t help.</li>
+    <li>404: check the path and whether the workshop requires sign-in.</li>
+    <li>422: inspect <code>errors</code> and correct the invalid parameters before retrying.</li>
+  </ul>
+  <p>An existing Spoolman client uses a <a href={compatibility.href}>different list format</a>.</p>
+</Docs>

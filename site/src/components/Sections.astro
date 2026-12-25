@@ -1,14 +1,17 @@
 ---
 import { navigation } from "../catalog.ts";
+import { developerNavigation } from "../developers.ts";
 import Search from "./Search.astro";
 
 interface Props {
   readonly current: string;
+  readonly developers: boolean;
 }
+const groups = Astro.props.developers ? developerNavigation : navigation;
 ---
 <nav aria-label="Documentation" class="sections">
   <Search />
-  {navigation.map(({ label, pages }) => (
+  {groups.map(({ label, pages }) => (
     <section>
       <h2 class="label">{label}</h2>
       {pages.map(({ title, href }) => (

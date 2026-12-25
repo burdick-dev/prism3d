@@ -8,13 +8,14 @@ interface Props {
     readonly title: string;
     readonly label: string;
     readonly href: string;
-    readonly sections: readonly HelpSection[];
+    readonly sections: readonly Pick<HelpSection, "anchor" | "title">[];
   };
 }
 const { page } = Astro.props;
+const area = page.href.startsWith("/developers/") ? "Developers" : "Docs";
 ---
 <DocsShell title={page.title} label={page.label} href={page.href}>
-  <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Docs › ${page.label}`}>
+  <article class="help-article" data-pagefind-body data-pagefind-meta={`area:${area} › ${page.label}`}>
     <h1>{page.title}</h1>
     <slot />
   </article>

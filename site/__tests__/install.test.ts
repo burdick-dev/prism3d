@@ -15,6 +15,43 @@ function build(root: string) {
   });
 }
 
+function siteFixture(files: Readonly<Record<string, string | Uint8Array>>) {
+  const root = repository({
+    "apps/printers/web/manifest.json": JSON.stringify({ ...appManifest("printers"), help: ["printers.supported"] }),
+    "apps/printers/help/supported.md": page("printers.supported"),
+    ...files,
+  });
+  const source = join(import.meta.dirname, "..");
+  const site = join(root, "site");
+  cpSync(join(source, "src"), join(site, "src"), { recursive: true });
+  cpSync(join(source, "astro.config.ts"), join(site, "astro.config.ts"));
+  symlinkSync(join(source, "node_modules"), join(site, "node_modules"));
+  for (const folder of ["shared", "host", "node_modules"]) symlinkSync(join(source, "..", folder), join(root, folder));
+  const api = "apps/filament/service/api";
+  for (const file of ["v1.yaml", "spoolman/spoolman.yaml"])
+    cpSync(join(source, "..", api, file), join(root, api, file));
+  return site;
+}
+
+test(
+  "Astro refuses an unresolved nested schema and renders the corrected contract on the operation",
+  () => {
+    const site = siteFixture({});
+    const path = join(site, "../apps/filament/service/api/spoolman/spoolman.yaml");
+    const source = readFileSync(path, "utf8");
+    writeFileSync(path, source.replace("#/components/schemas/Spool", "#/components/schemas/MissingSpool"));
+    expect(build(site).exitCode).toBe(1);
+    writeFileSync(path, source.replace("remaining_weight: 803", "remaining_weight: 712"));
+    const result = build(site);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const template = document.createElement("template");
+    template.innerHTML = readFileSync(join(site, "dist/developers/api/spoolman/findSpools/index.html"), "utf8");
+    const response = template.content.querySelector("aside figure:nth-child(2) code");
+    expect(JSON.parse(response?.textContent ?? "null")).toMatchObject([{ remaining_weight: 712 }]);
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
+
 test(
   "Astro can inline SVG styles through the patched selector dependencies",
   () => {
@@ -45,10 +82,8 @@ test(
   "Astro rejects a missing site section and publishes only images referenced by the permanent ID",
   () => {
     const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    const root = repository({
+    const site = siteFixture({
       "apps/help/web/manifest.json": JSON.stringify({ ...appManifest("help"), help: ["help.start"] }),
-      "apps/printers/web/manifest.json": JSON.stringify({ ...appManifest("printers"), help: ["printers.supported"] }),
-      "apps/printers/help/supported.md": page("printers.supported"),
       "apps/help/help/moved/page.md": page(
         "help.start",
         '![Spool](images/spool.png "Spool")\n\n[Video](site:video#play)',
@@ -57,13 +92,6 @@ test(
       "apps/help/help/moved/images/other.png": image,
       "site/src/pages/video.astro": "<h1>Video</h1>",
     });
-    const source = join(import.meta.dirname, "..");
-    const site = join(root, "site");
-    cpSync(join(source, "src"), join(site, "src"), { recursive: true });
-    cpSync(join(source, "astro.config.ts"), join(site, "astro.config.ts"));
-    symlinkSync(join(source, "node_modules"), join(site, "node_modules"));
-    for (const folder of ["shared", "host"]) symlinkSync(join(source, "..", folder), join(root, folder));
-
     expect(build(site).exitCode).toBe(1);
     writeFileSync(join(site, "src/pages/video.astro"), '<h1 id="play">Video</h1>');
     const result = build(site);

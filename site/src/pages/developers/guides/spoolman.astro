@@ -1,0 +1,35 @@
+---
+import { compatibility, endpoint, inventory } from "../../../developers.ts";
+import Docs from "../../../layouts/Docs.astro";
+
+const list = endpoint("spoolman", "findSpools");
+const sections = [
+  { anchor: "access", title: "Authorize the server" },
+  { anchor: "list", title: "Read the array" },
+  { anchor: "errors", title: "Check a refusal" },
+];
+---
+<Docs page={{ ...compatibility, label: "Integration guides", sections }}>
+  <p>Use this API for a client that already understands Spoolman. For a new read-only service,
+    choose the <a href={inventory.href}>filament API</a> so you can limit its permissions.</p>
+  <h2 id="access">Authorize the server</h2>
+  <p>Ask an Admin to add only your server’s source IP under Settings → Filament → Spoolman-compatible API.
+    The allowlist starts empty. Any process at an allowed address can change spools, even if your
+    client only reads them. Don’t allow a whole network or a shared proxy.</p>
+  <p>Send <a href={list.href}>List spools</a> over HTTPS from the allowed server. There’s no token exchange,
+    bearer header or browser session. Requests carrying an <code>Origin</code> header are refused.</p>
+  <pre><code>{`${list.method} ${list.path} HTTP/1.1
+Host: workshop.example`}</code></pre>
+  <h2 id="list">Read the array</h2>
+  <p>A 200 returns a JSON array, oldest first, not a page with <code>items</code> and <code>next</code>.
+    The <code>x-total-count</code> header gives the count. Here’s one entry with unrelated fields omitted:</p>
+  <pre><code>{JSON.stringify([{ id: 31, remaining_weight: 803, archived: false, extra: { code: '"P3X8R"' } }], null, 2)}</code></pre>
+  <p>Use the numeric <code>id</code> for subsequent Spoolman calls. Weight is in grams.
+    Decode <code>extra.code</code> as JSON to get the Prism3D code <code>P3X8R</code>.
+    Missing values may be absent. Request <code>allow_archived=true</code> to include used-up spools.
+    Removed spools still won’t appear.</p>
+  <h2 id="errors">Check a refusal</h2>
+  <p>For a 403, read <code>message</code>, check the source address seen by the workshop and make sure
+    the request is server-side, without an Origin header. An OAuth token won’t grant access.
+    For 422, check the validation details in <code>detail</code> before changing the query.</p>
+</Docs>

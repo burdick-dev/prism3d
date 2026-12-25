@@ -15,6 +15,8 @@ PYTHON = ["tools/__init__.py", "tools/process.py", "tools/ci/__init__.py"]
 RUST_INPUTS = [
     *PYTHON,
     "tools/ci/rust_owners.py",
+    "tools/ci/rust_results.py",
+    "tools/ci/rwx_results.py",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
@@ -30,6 +32,7 @@ RUST_INPUTS = [
 WEB_INPUTS = [
     *PYTHON,
     "tools/ci/web_owners.py",
+    "tools/ci/rwx_results.py",
     "package.json",
     "bun.lock",
     "apps/*/web/package.json",
@@ -61,14 +64,14 @@ def rust_tasks(plan: Selection) -> list[Task]:
         tasks.append(
             {
                 "key": f"rust-{lane}",
-                "use": ["selection", "rust-tools"],
+                "use": ["selection", "rust-tools", "captain"],
                 "docker": True,
                 "runner": RUNNER,
                 "timeout": "35m",
                 "env": {"CARGO_PROFILE_TEST_DEBUG": "line-tables-only", "CARGO_INCREMENTAL": "0"},
                 "filter": RUST_INPUTS,
                 "outputs": {"filesystem": False},
-                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"',
+                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs" --captain',
             }
         )
     return tasks
@@ -82,26 +85,27 @@ def web_tasks(plan: Selection) -> list[Task]:
         tasks.append(
             {
                 "key": f"web-{owner}",
-                "use": "web-dependencies",
+                "use": ["web-dependencies", "captain"],
                 "runner": RUNNER,
                 "filter": sorted({*WEB_INPUTS, PATHS[owner]}),
                 "outputs": {"filesystem": False},
-                "run": f'python3 -B -m tools.ci.web_owners run {owner} "$RWX_ARTIFACTS/web-inputs/{owner}-web"',
+                "run": f'python3 -B -m tools.ci.web_owners run {owner} "$RWX_ARTIFACTS/web-inputs/{owner}-web" '
+                "--captain",
             }
         )
     commands = [
-        'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release"',
+        'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release" --captain',
         "bun run build",
         "bun run --filter @prism3d/host build:printers-only",
         "bun run --filter @prism3d/host build",
-        "bun run test:release-artifacts",
+        "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts",
     ]
     if plan.composed or "filament" in plan.web:
         commands.append("python3 -B -m tools.ci.lit_build")
     tasks.append(
         {
             "key": "web-release",
-            "use": "web-dependencies",
+            "use": ["web-dependencies", "captain"],
             "runner": RUNNER,
             "timeout": "20m",
             "outputs": {"filesystem": False},

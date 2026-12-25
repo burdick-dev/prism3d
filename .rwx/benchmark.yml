@@ -47,6 +47,12 @@ tasks:
       GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$RWX_ARTIFACTS/selection" python3 -B -m tools.ci.rwx
       git show -s --format='%H %P' HEAD > "$RWX_ARTIFACTS/merge"
 
+  - key: captain
+    if: ${{ tasks.selection.values.captain == 'yes' }}
+    call: rwx/install-captain 1.2.0
+    with:
+      captain-version: v2.9.2
+
   - key: node
     if: ${{ tasks.selection.values.bun == 'yes' }}
     call: nodejs/install 1.2.1

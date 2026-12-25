@@ -146,7 +146,7 @@ def composed_task(suite: str) -> dict[str, object]:
     caches = shlex.join([f"--set=*.cache-from+=type=local,src={CACHE_ROOT}/{name}" for name in stages])
     return {
         "key": suite,
-        "use": ["e2e-dependencies", "image-cli", *(f"image-{stage}" for stage in stages)],
+        "use": ["e2e-dependencies", "captain", "image-cli", *(f"image-{stage}" for stage in stages)],
         "docker": True,
         "cache": False,
         "outputs": {"filesystem": False},
@@ -161,7 +161,8 @@ def composed_task(suite: str) -> dict[str, object]:
                 *BUILDX,
                 f'export {COMPOSED_IMAGE_PROJECT}="prism3d-e2e-images-$RWX_TASK_ID"',
                 f"{compose} build --print | docker buildx bake --file - --load {caches} default",
-                shlex.join(("python3", "-B", "-m", "tools.e2e.sandbox", suite)),
+                f"python3 -B -m tools.ci.rwx_results Playwright {suite} "
+                + shlex.join(("python3", "-B", "-m", "tools.e2e.sandbox", suite)),
             ]
         ),
     }

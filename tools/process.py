@@ -42,6 +42,18 @@ def output(command: Sequence[str | Path], *, cwd: Path | None = None, env: Mappi
     return run(command, cwd=cwd, env=env, capture=True).stdout
 
 
+def tee(command: Sequence[str], env: Mapping[str, str]) -> tuple[int, list[str]]:
+    """Preserve the order of a runner's stderr headers and stdout results without hiding live progress."""
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+        assert child.stdout is not None
+        lines = []
+        for line in child.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            lines.append(line.decode(errors="replace").rstrip())
+        return child.wait(), lines
+
+
 def exit_status(task: Callable[[], None]) -> int:
     """Run a script's task and turn a ToolError into one line on stderr and a non-zero status."""
     try:

@@ -32,6 +32,7 @@ def setup(tasks: Sequence[Task]) -> dict[str, bool]:
         else:
             raise ToolError(f"Invalid RWX dependencies for {task['key']}")
     return {
+        "captain": "captain" in dependencies,
         "bun": bool(dependencies & {"bun", "web-dependencies"}),
         "web": "web-dependencies" in dependencies,
         "rust": bool(dependencies & {"rust", "rust-tools"}),

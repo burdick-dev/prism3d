@@ -3,13 +3,15 @@
 import shlex
 
 from tools.ci.changes import APPS, COMPOSED_BACKENDS, Selection
+from tools.ci.rwx_owners import PYTHON
 from tools.e2e.rwx_images import composed_task, image_tasks
 from tools.process import ToolError
 
 
-def _playwright(config: str, *options: str) -> str:
+def _playwright(app: str, config: str, *options: str) -> str:
+    suite = f"browser-{app}-{config.removesuffix('.config.ts').replace('.', '-')}"
     command = ("bunx", "playwright", "test", "-c", config, "--workers=2", *options)
-    return f"(cd e2e && {shlex.join(command)})"
+    return shlex.join(("python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite, *command))
 
 
 def _app_task(app: str) -> dict[str, object]:
@@ -17,6 +19,8 @@ def _app_task(app: str) -> dict[str, object]:
         raise ToolError(f"unknown browser app: {app}")
 
     inputs = [
+        *PYTHON,
+        "tools/ci/rwx_results.py",
         "package.json",
         "bun.lock",
         "apps/*/web/package.json",
@@ -29,19 +33,19 @@ def _app_task(app: str) -> dict[str, object]:
     commands = ['bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build']
     if app == "production":
         commands.append("PRISM3D_BARE_APP=production bun run --filter @prism3d/host build")
-    commands.append(_playwright("apps.config.ts"))
+    commands.append(_playwright(app, "apps.config.ts"))
     if app == "filament":
         inputs.append("crates/filament/tests/fixtures/invoices")
-        commands.extend(["bun run --filter @prism3d/host build", _playwright("bare-host.filament.config.ts")])
+        commands.extend(["bun run --filter @prism3d/host build", _playwright(app, "bare-host.filament.config.ts")])
     if app == "settings":
-        commands.append(_playwright("contracts.config.ts", "--project=*-settings-stand-in"))
+        commands.append(_playwright(app, "contracts.config.ts", "--project=*-settings-stand-in"))
     elif app != "production":
         # The contribution tests mount the real Settings publication alongside the owner or stand-in.
         inputs.append("apps/settings/web")
-        commands.append(_playwright("contracts.config.ts", f"--project={app}-*"))
+        commands.append(_playwright(app, "contracts.config.ts", f"--project={app}-*"))
     return {
         "key": f"browser-{app}",
-        "use": ["web-dependencies", "e2e-dependencies"],
+        "use": ["web-dependencies", "e2e-dependencies", "captain"],
         "filter": inputs,
         "env": {"PRISM3D_BROWSER_APP": app},
         "run": "\n".join(commands),

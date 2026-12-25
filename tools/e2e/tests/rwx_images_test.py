@@ -14,7 +14,7 @@ from tools.e2e.sandbox import SUITES
 from tools.process import run
 
 STAND_INS = """
-record() { printf '%s\\t' "$@" >> "$LOG"; printf '\\n' >> "$LOG"; }
+record() { printf '%s\\n' "$(printf '%s\\t' "$@")" >> "$LOG"; }
 docker() {
     record docker "$@"
     case "$1 $2" in
@@ -130,7 +130,8 @@ class ImageBuilds(unittest.TestCase):
             [arg for arg in bake if arg.startswith("--set=")],
             [f"--set=*.cache-from+=type=local,src={self.root}/{stage}" for stage in STAGES if stage != "rust-source"],
         )
-        self.assertEqual(commands[-1], ["python3", "-B", "-m", "tools.e2e.sandbox", suite, project])
+        reporter = ["python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite]
+        self.assertEqual(commands[-1], [*reporter, "python3", "-B", "-m", "tools.e2e.sandbox", suite, project])
         self.assertEqual(cleanup, ["docker", "buildx", "rm", "disposable-builder"])
 
     def test_failed_assembly_cannot_start_the_sandbox(self) -> None:

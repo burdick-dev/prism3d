@@ -1,6 +1,33 @@
 {
   "id": "printers",
-  "help": ["printers.fleet", "printers.connect", "printers.monitor", "printers.supported"],
+  "help": [
+    "printers.fleet",
+    "printers.connect",
+    "printers.monitor",
+    "printers.supported",
+    "printers.fleet-display",
+    "printers.cameras-view",
+    "printers.print-history",
+    "printers.streaming-overlays",
+    "printers.overlay-source",
+    "printers.overlay-details",
+    "printers.overlay-appearance",
+    "printers.overlay-preview",
+    "printers.overlay-browser-source",
+    "printers.overlay-tokens"
+  ],
+  "settingsHelp": {
+    "fleet-display": "printers.fleet-display",
+    "cameras-view": "printers.cameras-view",
+    "print-history": "printers.print-history",
+    "streaming-overlays": "printers.streaming-overlays",
+    "overlay-source": "printers.overlay-source",
+    "overlay-details": "printers.overlay-details",
+    "overlay-appearance": "printers.overlay-appearance",
+    "overlay-preview": "printers.overlay-preview",
+    "overlay-browser-source": "printers.overlay-browser-source",
+    "overlay-tokens": "printers.overlay-tokens"
+  },
   "routes": [
     { "path": "/", "element": "printers-workshop" },
     { "path": "/timelapses", "element": "printers-timelapses" },

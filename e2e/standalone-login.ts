@@ -251,9 +251,13 @@ test("standalone Filament Help lists its installed groups and links out to Print
   }
   await expect(main.getByRole("region")).toHaveCount(3);
   await main.getByRole("region", { name: "Filament" }).getByRole("link", { name: "Find a spool" }).click();
-  const exit = main.getByRole("article").getByRole("link");
+  const article = main.getByRole("article");
+  const exit = article.locator('a[data-help="printers.fleet"]');
   await expect(exit).toHaveAttribute("target", "_blank");
   await expect(exit).toHaveAttribute("href", "https://prism3d.app/docs/printers/fleet/#search-by-name-or-model");
+  await article.locator('a[href="/help/filament/labels"]').click();
+  await expect(page).toHaveURL("/help/filament/labels");
+  await article.getByRole("img").evaluate((image: HTMLImageElement) => image.decode());
   check();
 });
 

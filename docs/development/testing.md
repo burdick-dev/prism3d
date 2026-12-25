@@ -182,3 +182,18 @@ Reject a web test when any of these are true:
 Pure decision logic, such as request outcomes and provider drafts, is tested as plain functions without rendering.
 
 A standard browser API, such as `navigator.credentials` for passkeys, is a contract like the HTTP API, and a unit test of plain functions may stand in for it. The stand-in only shows what our code asks of the browser and does with its answer, not that a real browser accepts it, so a Playwright scenario must exercise the real API as well. Pass the stand-in to the function under test as an argument; do not replace the browser's own object.
+
+### Appearance
+
+[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. None of these checks exists yet; [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks them. Each is proven here:
+
+| Check | Proven by |
+| --- | --- |
+| The token stylesheet and `tokens.md` match the committed Figma export | The generator's tests and staleness check under `tools/` |
+| Element styles use tokens, not raw values | The [ratchet](ci.md#ratchet) |
+| A shared element matches its Figma component | A Playwright suite that mounts the element and compares computed styles with the committed spec |
+| A pull request's visual changes | The main-versus-branch render report and the review bot's verdict, which is advice and not a gate |
+
+- Do not add a screenshot baseline, committed or hosted, or compare a screen with a Figma frame by pixels.
+- A check reads the committed export. It never contacts Figma.
+- A happy-dom test cannot prove layout or a computed style. Those belong in Playwright.

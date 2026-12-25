@@ -48,6 +48,21 @@ for (const width of [1440, 390, 320]) {
   });
 }
 
+for (const width of [1440, 320]) {
+  test(`at ${width}px searching for a library label leads to its preview and the spool's home`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=library+label");
+    await page.getByRole("main").locator('a[href^="/docs/filament/labels/"]').press("Enter");
+    const article = page.getByRole("article");
+    const preview = article.getByRole("figure").getByRole("img");
+    await expect(preview).toHaveAccessibleName(/\S/);
+    await preview.evaluate((image: HTMLImageElement) => image.decode());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await article.locator('a[href="/docs/filament/places/#move-a-spool"]').press("Enter");
+    await expect(article.locator("h2:target")).toHaveId("move-a-spool");
+  });
+}
+
 test("the product calls to action lead to published docs and only offer installation from beta", async ({ page }) => {
   await page.goto("/");
   const main = page.getByRole("main");
@@ -76,6 +91,26 @@ test("the narrowest desktop layout fits the header and follows an explicit theme
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(864);
   await expect(header).toHaveCSS("height", "69px");
 });
+
+for (const width of [1440, 390]) {
+  test(`a locked-out Admin can find recovery and check the sign-in address in Docs at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/help/workshop/");
+    if (width === 390) await page.locator("summary").click();
+    const query = page.getByRole("searchbox");
+    await query.fill("recover-admin");
+    await query.press("Enter");
+    const recovery = page.locator('.results a[href="/docs/help/regain-access/#when-no-admin-can-sign-in"]');
+    await expect(recovery).toBeVisible();
+    await recovery.click();
+    await expect(page.locator("h2:target")).toHaveId("when-no-admin-can-sign-in");
+    await expect(page.getByRole("article").locator("pre")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole("article").locator('a[href="/docs/help/https-address/"]').click();
+    await expect(page).toHaveURL("/docs/help/https-address/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
 
 test("the desktop header remembers overrides, follows System live and marks the current area", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -243,6 +278,17 @@ test("Install keeps narrow product labels intact and scrolls only the tab row", 
 });
 
 for (const width of [1440, 390]) {
+  test(`at ${width}px overlay settings search leads to the link recovery instructions`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/search/?q=OBS");
+    await page.getByRole("main").locator('a[href^="/docs/printers/streaming-overlays/"]').first().press("Enter");
+    const article = page.getByRole("article");
+    await article.locator('a[href="/docs/printers/overlay-browser-source/"]').press("Enter");
+    await article.locator('a[href="/docs/printers/overlay-tokens/"]').press("Enter");
+    await expect(page).toHaveURL("/docs/printers/overlay-tokens/");
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+  });
+
   test(`Settings search at ${width}px reaches the network card and its sign-in guidance`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/docs/search/?q=proxies");

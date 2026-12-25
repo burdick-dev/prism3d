@@ -204,6 +204,20 @@ developer bodies. Serve `site/dist/` as the origin root, including `pagefind/`; 
 no server process, client framework or external search service. `site/src/` isn't an app
 coverage owner. Run the [browser tests](testing.md#which-suite-proves-it) on the same output.
 
+The product page builds **before the beta** by default. To check the launch layout,
+run `PRISM3D_SITE_STAGE=beta bun run build:site` and
+`(cd e2e && PRISM3D_SITE_STAGE=beta bunx playwright test -c site.config.ts)`.
+Rebuild without the variable before running `bun test site/__tests__`: those tests
+check the default output and build the beta separately. The switch changes the
+product page and navigation, not what is available to install.
+
+Refresh just the product screenshots with `sh e2e/run.sh --config site.capture.config.ts`.
+The bundled Playwright suite seeds two simulated printers and three spools in its own
+empty workshop. Inspect all twelve PNGs under `e2e/test-results/product/` before copying
+them to `site/src/assets/product/` with their names unchanged. Use the full Printers
+overview and the captured printer and spool cards, never a design frame. No capture
+is needed for a job without a screen.
+
 Keep the Install tabs at **coming soon** until the beta ships installable files. At that
 point, import the release's packaged Compose file and start instructions in the Astro page
 with `?raw` and pass each import to `ReleaseCode.astro` as `content`, with a `title` such

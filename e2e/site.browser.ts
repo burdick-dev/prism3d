@@ -1,5 +1,82 @@
 import { expect, test } from "@playwright/test";
 
+const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
+
+for (const width of [1440, 390, 320]) {
+  test(`the product at ${width}px keeps screenshots and markers visible and links to the model list`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    const main = page.getByRole("main");
+    const jobs = main.locator(".jobs article");
+    const columns = await jobs.evaluateAll(
+      (cards) => new Set(cards.map((card) => card.getBoundingClientRect().x)).size,
+    );
+    expect(columns).toBe(width === 1440 ? 4 : 1);
+    await expect(main.locator(".empty")).toHaveCount(2);
+    await expect(main.locator(".empty img")).toHaveCount(0);
+    const markers = main.locator(".coming-soon");
+    await expect(markers).toHaveCount(beta ? 3 : 10);
+    for (const marker of await markers.all()) await expect(marker).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      const images = main.getByRole("img");
+      await expect(images).toHaveCount(3);
+      for (const [index, screen] of ["printers", "detail", "spools"].entries()) {
+        const image = images.nth(index);
+        await image.scrollIntoViewIfNeeded();
+        // Fractional aspect-ratio pixels can round at the clipped edge of a frame.
+        await expect(image).toBeInViewport({ ratio: 0.99 });
+        await expect(image).toHaveAccessibleName(/\S/);
+        const asset = await image.evaluate(async (img: HTMLImageElement) => {
+          await img.decode();
+          return new URL(img.currentSrc).pathname.split("/").at(-1)?.split(".")[0];
+        });
+        expect(asset).toBe(`${screen}-${width === 1440 ? "desk" : "phone"}-${colorScheme}`);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await page.screenshot({ path: info.outputPath(`${colorScheme}.png`), fullPage: true });
+    }
+    await main.getByRole("link", { name: "Models and what has been tested" }).press("Enter");
+    await expect(page).toHaveURL("/docs/printers/supported/");
+    await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test("the product calls to action lead to published docs and only offer installation from beta", async ({ page }) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  const install = main.getByRole("link", { name: "Open the install guide" });
+  if (beta) {
+    await install.press("Enter");
+    await expect(page).toHaveURL("/docs/install/");
+    await expect(page.locator("#home-assistant .coming-soon")).toBeVisible();
+    await page.goBack();
+  } else {
+    await expect(install).toHaveCount(0);
+    await expect(page.locator("#install .coming-soon")).toBeVisible();
+  }
+  await main.getByRole("link", { name: "Read the docs" }).press("Enter");
+  await expect(page).toHaveURL("/docs/help/workshop/");
+});
+
+test("the narrowest desktop layout fits the header and follows an explicit theme override", async ({ page }) => {
+  await page.setViewportSize({ width: 864, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const header = page.getByRole("banner");
+  await header.getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator(".hero picture[data-scheme=dark] img")).toBeVisible();
+  await expect(page.locator(".hero picture[data-scheme=light] img")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(864);
+  await expect(header).toHaveCSS("height", "69px");
+});
+
 test("the desktop header remembers overrides, follows System live and marks the current area", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");

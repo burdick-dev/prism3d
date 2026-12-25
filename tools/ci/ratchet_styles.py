@@ -2,8 +2,9 @@
 
 import re
 from collections import Counter
+from collections.abc import Iterator
 
-from tools.ci.ratchet_css import declarations, lit_styles
+from tools.ci.ratchet_css import Declaration, declarations, lit_styles
 from tools.design.token_outputs import CANVAS, CANVAS_COLOR, STYLESHEET, css_name
 
 RAW_COLOR = "raw-color"
@@ -20,8 +21,8 @@ CSS_COLOR_NAMES = """
     firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew
     hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
     lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
-    lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue
-    mediumorchid
+    lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
+    mediumblue mediumorchid
     mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
     mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen
     paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown
@@ -62,19 +63,26 @@ def raw_type(value: str) -> bool:
     return bool(value) and value.lower() not in GLOBAL and not TYPE_TOKEN.fullmatch(value)
 
 
-def style_counts(path: str, text: str) -> Counter[str]:
+def handwritten_styles(path: str, text: str) -> Iterator[Declaration]:
     """The token generator owns the foundation sheet and only --bg on the canvas."""
-    counts: Counter[str] = Counter()
     if not WEB_STYLE.fullmatch(path) or FIXTURE.search(path) or path == STYLESHEET.as_posix():
-        return counts
-    styles = [text] if path.endswith(".css") else lit_styles(text)
-    for css in styles:
-        for declaration in declarations(css):
-            if path == CANVAS.as_posix() and declaration.property == css_name(CANVAS_COLOR):
-                continue
-            name = declaration.property.lower()
-            if declaration.exception != RAW_COLOR:
-                counts[RAW_COLOR] += raw_colors(name, declaration.value)
-            if name in TYPE_PROPERTIES and declaration.exception != RAW_TYPE and raw_type(declaration.value):
-                counts[RAW_TYPE] += 1
+        return
+    if path.endswith(".css"):
+        for declaration in declarations(text):
+            if path != CANVAS.as_posix() or declaration.property != css_name(CANVAS_COLOR):
+                yield declaration
+    elif "css" in text:
+        for css in lit_styles(text):
+            yield from declarations(css)
+
+
+def style_counts(path: str, text: str) -> Counter[str]:
+    """Count each raw color and each fixed type declaration separately."""
+    counts: Counter[str] = Counter()
+    for declaration in handwritten_styles(path, text):
+        name = declaration.property.lower()
+        if declaration.exception != RAW_COLOR:
+            counts[RAW_COLOR] += raw_colors(name, declaration.value)
+        if name in TYPE_PROPERTIES and declaration.exception != RAW_TYPE and raw_type(declaration.value):
+            counts[RAW_TYPE] += 1
     return counts

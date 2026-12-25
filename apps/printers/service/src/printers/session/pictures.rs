@@ -18,15 +18,15 @@ impl Session {
             .after_poll(&self.finish_photos, self.id, update, camera)
     }
 
-    /// Fetches the plate image for each job, and drops it once the printer has no job. A control
-    /// sent meanwhile wins: the fetch is dropped without counting as a try, the control is
-    /// returned to be obeyed, and the next poll asks again.
+    /// Fetches the plate image for the saved job. A control sent meanwhile wins:
+    /// the fetch is dropped without counting as a try, the control is returned
+    /// to be obeyed, and the next poll asks again.
     pub(super) async fn fetch_plate_image(
         &mut self,
         update: &PrinterStatus,
         inbox: &mut mpsc::Receiver<Command>,
     ) -> Option<Command> {
-        let job = self.fetched.wanted(&self.plate_images, self.id, update)?;
+        let job = self.fetched.start(update)?;
         let wait = self.live.plate_image_wait();
         let fetch = self
             .live

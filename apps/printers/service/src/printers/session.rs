@@ -294,7 +294,7 @@ impl Session {
             self.note_reachability(previous_failure, failure);
             previous_failure = failure;
             let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
-            // A finish photo another job no longer owns is gone before this poll is shown.
+            // Retire the previous job's pictures before the new status can be read.
             let finished = self.settle_photos(&update);
             self.keep(&update).await;
             let pending = match store::record(&self.pool, &self.printer, &update).await {
@@ -348,13 +348,15 @@ impl Session {
         tracing::warn!(printer = %self.id, address = %self.printer.address, "{reason}");
     }
 
-    /// Keeps a sample of this poll when one is due, while this is still the printer's session. The
-    /// lock held while noting keeps a removed or re-pointed printer from getting this job back.
-    async fn keep(&self, update: &PrinterStatus) {
+    /// Only the registered task may retire the last plate image or add a sample.
+    /// Keep the registration locked through both changes, never through I/O.
+    async fn keep(&mut self, update: &PrinterStatus) {
         let sample = {
             let tasks = self.tasks.lock().expect("printer sessions");
-            Self::is_current(&tasks, self.id)
-                .then(|| self.history.note(self.id, update, unix_now()))
+            Self::is_current(&tasks, self.id).then(|| {
+                self.fetched.observe(&self.plate_images, self.id, update);
+                self.history.note(self.id, update, unix_now())
+            })
         };
         history::keep(&self.pool, &self.printer, sample.flatten()).await;
     }

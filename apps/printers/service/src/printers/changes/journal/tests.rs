@@ -2,6 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use sea_query::{Expr, Func, Query};
 use serde_json::Value;
+use tokio::sync::broadcast;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -190,6 +191,19 @@ async fn postgres_rollback_releases_even_an_assigned_position_without_a_gap() {
     assert_eq!(last_position(&db.pool).await.unwrap(), assigned);
 }
 
+async fn next_card(events: &mut broadcast::Receiver<Message>, id: Uuid) -> Value {
+    let message = timeout(WAIT, events.recv()).await.unwrap().unwrap();
+    let Message::Changed { printers, sampled } = message else {
+        panic!("expected a card update");
+    };
+    assert!(sampled.is_empty());
+    let [(printer, Some(views))] = &printers[..] else {
+        panic!("expected one printer");
+    };
+    assert_eq!(*printer, id);
+    serde_json::from_str(&views.admin).unwrap()
+}
+
 #[tokio::test]
 async fn keeping_and_forgetting_pictures_refreshes_the_card_without_another_write() {
     let db = Database::new().await;
@@ -205,22 +219,14 @@ async fn keeping_and_forgetting_pictures_refreshes_the_card_without_another_writ
     ] {
         let image = Image::new(bytes::Bytes::from_static(b"\xff\xd8\xff fixture")).unwrap();
         pictures.keep(id, "Bracket".into(), image);
-        for present in [true, false] {
-            if !present {
-                pictures.forget(id);
-            }
-            let message = timeout(WAIT, events.recv()).await.unwrap().unwrap();
-            let Message::Changed { printers, sampled } = message else {
-                panic!("expected a card update");
-            };
-            assert!(sampled.is_empty());
-            let [(printer, Some(views))] = &printers[..] else {
-                panic!("expected one printer");
-            };
-            assert_eq!(*printer, id);
-            let card: Value = serde_json::from_str(&views.admin).unwrap();
-            assert_eq!(card[field].is_string(), present);
-        }
+        let key = pictures.shown(id, Some("Bracket")).unwrap();
+        assert_eq!(next_card(&mut events, id).await[field], key);
+
+        pictures.forget(id);
+        assert_eq!(
+            next_card(&mut events, id).await.get(field),
+            Some(&Value::Null)
+        );
     }
     assert_eq!(last_position(&db.pool).await.unwrap(), before);
 }

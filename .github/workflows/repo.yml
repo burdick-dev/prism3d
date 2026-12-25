@@ -162,6 +162,7 @@ jobs:
       composed-backends: ${{ steps.filter.outputs.composed-backends }}
       standalone-owners: ${{ steps.filter.outputs.standalone-owners }}
       e2e-suites: ${{ steps.filter.outputs.e2e-suites }}
+      image-groups: ${{ steps.filter.outputs.image-groups }}
       coverage-owners: ${{ steps.filter.outputs.coverage-owners }}
       rust-integration: ${{ steps.filter.outputs.rust-integration }}
       rust-lanes: ${{ steps.filter.outputs.rust-lanes }}
@@ -452,10 +453,58 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.COVERAGE_RETENTION_DAYS }}
 
+  # Share only immutable image archives, never a daemon, database or test result.
+  images:
+    name: Images (${{ matrix.group }})
+    needs: changes
+    if: needs.changes.outputs.image-groups != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.image-groups) }}
+    env:
+      GROUP: ${{ matrix.group }}
+      E2E_SUITES: ${{ needs.changes.outputs.e2e-suites }}
+    outputs:
+      workshop: ${{ steps.record.outputs.workshop }}
+      projects: ${{ steps.record.outputs.projects }}
+      identity: ${{ steps.record.outputs.identity }}
+      filament: ${{ steps.record.outputs.filament }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Get the selected sandbox build targets from Compose
+        run: python3 -m tools.e2e.images plan "$GROUP"
+      - name: Build the sandbox images
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: ${{ runner.temp }}/sandbox.json
+          targets: default
+          set: "*.cache-from=type=gha,scope=e2e-rust"
+          load: true
+      - name: Save the selected image tags
+        run: python3 -m tools.e2e.images save "$GROUP"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-images-${{ matrix.group }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ matrix.group }}.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+      - id: record
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: printf '%s=%s\n' "$GROUP" "$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+
   # Real owner and combined suites have separate state and completion receipts.
   e2e:
     name: E2E (${{ matrix.suite }})
-    needs: changes
+    needs: [changes, images]
     if: needs.changes.outputs.e2e-suites != '[]'
     runs-on: ubuntu-latest
     strategy:
@@ -469,17 +518,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Get the selected sandbox build targets from Compose
-        run: python3 -m tools.e2e.hosted bake "$SUITE" > "$RUNNER_TEMP/sandbox.json"
-      - name: Build the sandbox images
-        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+      - id: select
+        env:
+          IMAGE_ARTIFACTS: ${{ toJSON(needs.images.outputs) }}
+        run: python3 -m tools.e2e.images select "$SUITE"
+      - name: Fetch only this run's selected images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          source: .
-          files: ${{ runner.temp }}/sandbox.json
-          targets: default
-          set: "*.cache-from=type=gha,scope=e2e-rust"
-          load: true
+          artifact-ids: ${{ steps.select.outputs.ids }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - name: Load the exact Compose targets for this sandbox
+        run: python3 -m tools.e2e.images restore "$SUITE"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
@@ -514,7 +565,7 @@ jobs:
   # This is the one GitHub Actions check Protect main should require from this workflow.
   repository:
     name: Repository
-    needs: [changes, scripts, lint, package, rust-lint, service, rust-report, web-build, web-release, app-browser, e2e, coverage]
+    needs: [changes, scripts, lint, package, rust-lint, service, rust-report, web-build, web-release, app-browser, images, e2e, coverage]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}

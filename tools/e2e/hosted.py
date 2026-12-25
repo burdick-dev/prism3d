@@ -35,16 +35,18 @@ def printers_web() -> None:
     run(["bun", "run", "--filter", "@prism3d/host", "build:printers-only"], cwd=ROOT)
 
 
-def bake(name: str) -> None:
-    """Write the selected sandbox's Compose targets to stdout, never start its services."""
+def bake(name: str, project: str) -> str:
+    """Resolve the selected sandbox's Compose targets without starting its services."""
     suite = sandbox.SUITES[name]
     files = [arg for path in suite.files for arg in ("-f", path)]
     # Compose interpolates even runtime-only bindings during build --print.
     env = dict(os.environ) | sandbox.published(suite, range(1, len(suite.ports) + 1))
+    if name == "printers":
+        env["PRISM3D_E2E_PRINTERS_DIST"] = str(PRINTERS_DIST)
     # Never read a real session key into the build plan. Sandbox generates fresh keys at runtime.
     env.update(dict.fromkeys(suite.secrets, "build-only"))
-    compose = ["docker", "compose", "--env-file", "/dev/null", "-p", env[sandbox.COMPOSED_IMAGE_PROJECT]]
-    run([*compose, *files, "build", "--print"], cwd=ROOT, env=env)
+    compose = ["docker", "compose", "--env-file", "/dev/null", "-p", project]
+    return run([*compose, *files, "build", "--print"], cwd=ROOT, env=env, capture=True).stdout
 
 
 def main(argv: Sequence[str]) -> int:
@@ -55,13 +57,14 @@ def main(argv: Sequence[str]) -> int:
 
     def execute() -> None:
         args = sandbox_args(argv[1])
-        if not os.environ.get(sandbox.COMPOSED_IMAGE_PROJECT):
+        if not (project := os.environ.get(sandbox.COMPOSED_IMAGE_PROJECT)):
             raise ToolError("Hosted browser jobs require a private image project")
+        if argv[0] == "bake":
+            print(bake(args[0], project), end="")
+            return
         if args[0] == "printers":
             os.environ["PRISM3D_E2E_PRINTERS_DIST"] = str(PRINTERS_DIST)
-        if argv[0] == "bake":
-            bake(args[0])
-        elif sandbox.main([*args, *argv[2:]]):
+        if sandbox.main([*args, *argv[2:]]):
             raise ToolError(f"Sandbox failed: {argv[1]}")
 
     return exit_status(execute)

@@ -9,7 +9,7 @@ from tools.ci.gate import InvalidChangesError, Unexpected, receipts, selection, 
 ALWAYS = {"changes"}
 SERVICE = {"rust-lint", "service", "rust-report"}
 WEB = {"web-build", "web-release"}
-JOBS = ALWAYS | SERVICE | WEB | {"app-browser", "e2e", "coverage", "scripts", "lint", "package"}
+JOBS = ALWAYS | SERVICE | WEB | {"app-browser", "images", "e2e", "coverage", "scripts", "lint", "package"}
 
 
 def results(plan: Selection, success: set[str]) -> dict[str, Any]:
@@ -26,22 +26,25 @@ class Gate(unittest.TestCase):
             ([".github/actions/setup-rust-coverage/action.yml"], SERVICE | {"scripts", "lint", "coverage"}),
             (["tools/ci/web_owners.py"], WEB | {"scripts", "lint", "coverage"}),
             (["tools/ci/coverage/reports.py"], SERVICE | WEB | {"scripts", "lint", "coverage"}),
-            (["tools/e2e/sandbox.py"], {"scripts", "e2e"}),
-            (["e2e/printers-owner.browser.ts"], {"scripts", "lint", "e2e"}),
+            (["tools/e2e/sandbox.py"], {"scripts", "images", "e2e"}),
+            (["e2e/printers-owner.browser.ts"], {"scripts", "lint", "images", "e2e"}),
             (["tools/e2e/tests/sandbox_test.py"], {"scripts"}),
-            (["apps/settings/web/src/page.ts"], WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"}),
+            (["apps/settings/web/src/page.ts"], WEB | {"scripts", "lint", "app-browser", "images", "e2e", "coverage"}),
             (
                 ["apps/printers/service/src/printers/mod.rs"],
-                SERVICE | {"scripts", "lint", "app-browser", "e2e", "coverage"},
+                SERVICE | {"scripts", "lint", "app-browser", "images", "e2e", "coverage"},
             ),
             (["apps/printers/service/tests/preferences.rs"], SERVICE | {"scripts", "coverage"}),
             (["e2e/apps/printers/fleet.browser.ts"], {"app-browser", "scripts", "lint"}),
-            (["storage/service/src/registry.rs"], SERVICE | {"scripts", "lint", "e2e", "coverage"}),
+            (["storage/service/src/registry.rs"], SERVICE | {"scripts", "lint", "images", "e2e", "coverage"}),
             (
                 ["crates/contracts/src/machines/usage_v1.rs"],
-                SERVICE | WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"},
+                SERVICE | WEB | {"scripts", "lint", "app-browser", "images", "e2e", "coverage"},
             ),
-            (["shared/web/src/runtime/index.ts"], WEB | {"scripts", "lint", "app-browser", "e2e", "coverage"}),
+            (
+                ["shared/web/src/runtime/index.ts"],
+                WEB | {"scripts", "lint", "app-browser", "images", "e2e", "coverage"},
+            ),
             (["deploy/compose/filament.settings.yaml"], {"package"}),
         ):
             with self.subTest(paths=paths):
@@ -87,6 +90,7 @@ class Gate(unittest.TestCase):
             ("composed-backends", '["sqlite"]'),
             ("standalone-owners", '["settings"]'),
             ("e2e-suites", '["printers-postgres"]'),
+            ("image-groups", '["unknown"]'),
             ("rust-lanes", '["prism3d"]'),
             ("rust-integration", '["printers"]'),
             ("checks", '["all"]'),
@@ -106,6 +110,10 @@ class Gate(unittest.TestCase):
 
     def test_a_green_matrix_is_not_evidence_for_a_missing_owner_or_wrong_backend(self) -> None:
         plan = select(["crates/contracts/src/machines/usage_v1.rs"], {})
+        jobs = results(plan, JOBS)
+        jobs["changes"]["outputs"]["image-groups"] = '["workshop"]'
+        with self.assertRaises(InvalidChangesError):
+            selection(jobs)
         jobs = results(plan, JOBS)
         jobs["changes"]["outputs"]["e2e-suites"] = '["printers-sqlite","composed-postgres"]'
         with self.assertRaises(InvalidChangesError):

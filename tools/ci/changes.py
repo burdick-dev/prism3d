@@ -13,6 +13,7 @@ from tools.ci.check_inputs import CHECKS, LINT_CHECKS, PACKAGE_CHECKS, SCRIPT_CH
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
 from tools.e2e.hosted import COMPOSED_BACKENDS, OWNER_ENGINES, STANDALONE
+from tools.e2e.images import groups
 from tools.process import exit_status, output
 
 # Shell `case` patterns, where `*` also matches `/`.
@@ -107,6 +108,7 @@ class Selection:
             "composed-backends": list(self.composed),
             "standalone-owners": sorted(self.standalone),
             "e2e-suites": self.sandboxes,
+            "image-groups": groups(self.sandboxes),
             "coverage-owners": self.coverage,
             "rust-integration": sorted(self.integration),
             "rust-lanes": sorted(self.rust_lanes),

@@ -117,7 +117,8 @@ The checks are:
 - `rust-lint`, `service` and `rust-report`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs; the report combines their selected LLVM coverage inputs
 - `web-build` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `app-browser`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
-- `e2e`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects on SQLite and PostgreSQL, and the [composed Workshop](../../e2e/composed.md) on PostgreSQL. Each selected suite and engine starts in its own job after selection, in parallel with owner checks. The [wider release suites](#temporary-local-only-e2e) remain local
+- `images`: build the [selected sandbox images](#e2e-build-cache) after selection, in parallel with owner checks.
+- `e2e`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects on SQLite and PostgreSQL, and the [composed Workshop](../../e2e/composed.md) on PostgreSQL. Each selected suite and engine starts in its own job after the image matrix succeeds. The [wider release suites](#temporary-local-only-e2e) remain local
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
 
 Only scans of `refs/heads/main` publish GitHub issues. Semgrep scans every push to `main` (including merges), on the daily schedule, and on manual runs. Manual runs on other branches and pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high, and Supply Chain vulnerabilities marked blocking in Semgrep's final scan output. It creates issues of type **Bug** with `semgrep` and a severity label.
@@ -197,6 +198,19 @@ Actions. A fresh coverage task checks selected LLVM and Bun inputs, packs owner 
 them. It never publishes to Codecov or Repowise. Only Actions enforces coverage thresholds and
 checks merge-specific completion receipts. No RWX artifact is accepted by the GitHub gate.
 The [composed sandbox](#rwx-image-builds) reuses build layers, not test results.
+
+On each tested merge, [owner evidence](../../tools/ci/rwx_evidence.py) binds the generated task
+definition to the Git paths, modes and blob IDs covered by its input filters. This includes the
+toolchain definition, lockfiles, test runner and fixture definitions. Engine passes share one
+Rust task; changes to those passes invalidate the whole task. The job PostgreSQL and RustFS images
+are digest-pinned. The shared fallback tests and Chromium jobs run fresh because their PostgreSQL
+tag or system packages can move. RWX also keys the inherited tool and dependency files.
+
+Only a successful owner command records its input fingerprint and the SHA-256 of each raw output.
+The uncached coverage task checks the current plan and every restored file before combining them.
+Missing, changed, extra or symlinked inputs fail the comparison. These receipts check consistency
+within RWX, not the trustworthiness of a PR or its code. They are not signatures or authorization
+to import artifacts into Actions. Use the current run's coverage verdict, never a cached status.
 
 ### Captain results
 
@@ -527,7 +541,23 @@ support both engines still run with their own disposable databases.
 
 [Cache E2E Rust builds](../../.github/workflows/e2e-cache.yml) builds the Dockerfile's `rust-cache` target on `main` when its inputs change. It exports four binary-only layers (three services and the disposable Projects identity Host) and the shared Rust dependency layer to the `e2e-rust` GitHub Actions cache. The seed and runtime images use matching `COPY --link` instructions so a cached executable can be restored without unpacking the Cargo builder. Pull requests read that cache, never write it. A miss builds from source. No test results, databases or workshop volumes are restored.
 
-The `e2e` job gets the image names and targets from `docker compose ... build --print`, builds them with Bake, then starts Compose with `--no-build`. To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the corresponding `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
+The [Actions image planner](../../tools/e2e/images.py) uses `docker compose ... build --print` for
+the selected suites. Bake runs independent groups for Workshop (including schema and mocks),
+Projects, the standalone Projects identity fixture and Filament. Each group builds only the selected
+targets. Both engines use the same build; their database overlays apply at runtime. Identical
+Projects, schema and mock targets are shared with the combined suite. The USB and regular Workshop
+targets stay distinct but Bake can share the underlying service build.
+
+Each successful producer returns an immutable upload ID. Engine jobs request only the IDs they
+need, from the same Actions run, with digest mismatch treated as an error. Each job resolves
+Compose again and must find the tags for its run ID, tested merge, service and exact build plan.
+There is no lookup by branch or fallback to rebuilding in the test job. A missing archive or tag
+blocks the run. Image archives expire after one day; if a failed-jobs rerun needs an expired
+archive, **Re-run all jobs**. Coverage and completion receipts keep their separate retention.
+Each sandbox starts Compose with `--no-build`, fresh storage, and its own credentials and ports.
+Coverage does not wait for image transfer; `Repository` requires both matrices and each engine receipt.
+
+To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the corresponding `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
 
 | Changed input | Rust release builds that should run |
 | --- | --- |

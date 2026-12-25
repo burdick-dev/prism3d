@@ -9,6 +9,7 @@ from pathlib import Path
 from tools.ci.changes import Selection, write_selection
 from tools.ci.rwx_browser import browser_tasks
 from tools.ci.rwx_checks import check_tasks
+from tools.ci.rwx_evidence import bind_inputs
 from tools.ci.rwx_owners import Task, coverage_task, rust_tasks, web_tasks
 from tools.process import ToolError, exit_status
 
@@ -55,6 +56,7 @@ def setup(tasks: Sequence[Task]) -> dict[str, bool]:
 
 def generate(env: Mapping[str, str]) -> None:
     tasks = tasks_for(write_selection(env))
+    bind_inputs(tasks)
     for name, required in setup(tasks).items():
         (Path(env["RWX_VALUES"]) / name).write_text("yes" if required else "no")
     if tasks:

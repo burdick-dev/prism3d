@@ -12,6 +12,7 @@ from tools.ci.changes import APPS, INTEGRATIONS, SERVICES, TOOL_JOBS, WEB, Selec
 from tools.ci.check_inputs import CHECKS
 from tools.ci.rust_owners import LINT_PACKAGES, RUST_LANES
 from tools.e2e.hosted import COMPOSED_BACKENDS, STANDALONE
+from tools.e2e.images import groups
 
 JOBS = frozenset(
     {
@@ -25,6 +26,7 @@ JOBS = frozenset(
         "web-build",
         "web-release",
         "app-browser",
+        "images",
         "e2e",
         "coverage",
     }
@@ -56,6 +58,7 @@ def intended_skips(plan: Selection) -> frozenset[str]:
             "web-build": plan.web,
             "web-release": plan.web,
             "app-browser": plan.browser,
+            "images": plan.sandboxes,
             "e2e": plan.sandboxes,
             "coverage": plan.coverage,
         }.items()
@@ -91,7 +94,9 @@ def selection(jobs: Mapping[str, Any]) -> Selection:
         owners(flags, "checks", CHECKS),
         owners(flags, "standalone-owners", STANDALONE),
     )
+    images = frozenset(groups(plan.sandboxes))
     expected = {
+        "image-groups": (images, images),
         "e2e-suites": (frozenset(plan.sandboxes), frozenset(plan.sandboxes)),
         "coverage-owners": (frozenset(plan.coverage), frozenset(plan.coverage)),
         "rust-lanes": (RUST_LANES, plan.rust_lanes),

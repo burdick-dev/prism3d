@@ -50,6 +50,8 @@ def check_tasks(plan: Selection) -> list[dict[str, object]]:
     tasks = [check_task(plan, job) for job in sorted(plan.tool_jobs)]
     if "migrations" in plan.checks:
         tasks.append({"key": "migrations", "use": "selection", "run": "python3 -B -m tools.ci.migration_numbers"})
+    if "docs" in plan.checks:
+        tasks.append({"key": "docs", "use": "selection", "run": "python3 -B -m tools.ci.docs"})
     return tasks
 
 

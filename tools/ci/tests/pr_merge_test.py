@@ -246,13 +246,13 @@ class PullRequestMerge(unittest.TestCase):
         self.assertNotIn("WEB_HELP", tasks["main-coverage"]["env"])
         self.assertIn("WEB_SETTINGS", tasks["main-coverage"]["env"])
 
-    def test_docs_only_writes_empty_check_lists_without_asking_codecov_for_the_exact_base(self) -> None:
+    def test_docs_only_selects_only_the_docs_check_without_asking_codecov_for_the_exact_base(self) -> None:
         self.git("switch", "-qc", "docs", self.base)
         self.write_source("docs/guides/filament-standalone.md", "# Filament deployment\n")
         checkout, env = self.merge_checkout("docs", self.commit("Edit the guide"))
         with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)
-        self.assertEqual(self.read_outputs(), Selection().outputs())
+        self.assertEqual(self.read_outputs(), Selection(checks=frozenset({"docs"})).outputs())
 
     def test_rust_cache_action_with_docs_and_tooling_tests_only_needs_rust_producers(self) -> None:
         self.git("switch", "-qc", "rust-cache", self.base)
@@ -262,7 +262,7 @@ class PullRequestMerge(unittest.TestCase):
         checkout, env = self.merge_checkout("rust-cache", self.commit("Isolate the Rust cache"))
         with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)
-        expected = Selection(service=SERVICES, checks=frozenset({"python", "workflows"}))
+        expected = Selection(service=SERVICES, checks=frozenset({"docs", "python", "workflows"}))
         self.assertEqual(self.read_outputs(), expected.outputs())
 
     def test_rename_keeps_both_owners_even_when_the_last_commit_changes_only_docs(self) -> None:

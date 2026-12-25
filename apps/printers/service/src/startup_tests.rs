@@ -18,7 +18,7 @@ use prism3d_contracts::host::{
         bind_caller_audience,
     },
 };
-use sea_query::{Expr, ExprTrait, Query};
+use sea_query::{Expr, ExprTrait, Order, Query};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -162,10 +162,11 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
         .column("description")
         .from("_sqlx_migrations")
         .and_where(Expr::col("success").eq(true))
+        .order_by("version", Order::Asc)
         .take();
     let history: Vec<String> =
         query_pool!(&db.pool, statement, query_scalar_with, fetch_all).unwrap();
-    assert_eq!(history, ["machines"]);
+    assert_eq!(history, ["machines", "change journal"]);
     let tables: Vec<String> = match &db.pool {
         Pool::Postgres(pool) => {
             sqlx::query_scalar("select tablename::text from pg_tables where schemaname = 'public'")
@@ -181,6 +182,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
         }
     };
     assert!(tables.iter().any(|name| name == "printers"));
+    assert!(tables.iter().any(|name| name == "printer_change_outbox"));
     assert!(!tables.iter().any(|name| matches!(
         name.as_str(),
         "profiles" | "home_assistant_connection" | "production_queue" | "spools" | "projects"

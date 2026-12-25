@@ -27,6 +27,7 @@ const RELATIONS: &[&str] = &[
     "overlay_tokens",
     "plate_references",
     "print_recording_policy",
+    "printer_change_outbox",
     "printer_positions",
     "printer_power_bindings",
     "printers",
@@ -81,7 +82,9 @@ impl Pool {
                 .await?;
                 if !public
                     || names.iter().any(|(schema, name)| {
-                        schema != "public" || !RELATIONS.contains(&name.as_str())
+                        schema != "public"
+                            || (name != "printer_change_tail"
+                                && !RELATIONS.contains(&name.as_str()))
                     })
                 {
                     return Err(MigrationError::SharedDatabase);
@@ -101,9 +104,7 @@ impl Pool {
                 if names.iter().any(|name| {
                     !matches!(
                         name.as_str(),
-                        "jobs_print_qualification"
-                            | "printer_change_outbox"
-                            | "printers_normalizing"
+                        "jobs_print_qualification" | "printers_normalizing"
                     ) && !RELATIONS.contains(&name.as_str())
                 }) {
                     return Err(MigrationError::SharedDatabase);

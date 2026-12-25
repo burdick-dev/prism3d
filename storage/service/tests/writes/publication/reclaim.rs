@@ -232,30 +232,37 @@ async fn a_missing_aliased_or_substituted_file_cannot_start_removal() {
     .await;
 }
 
+struct Rollback(SqlitePool, Coordinator);
+
+impl ReclaimCoordinator for Rollback {
+    fn fence(&self, target: ReclaimTarget) -> Operation<'_, Box<dyn ReclaimFence>> {
+        Box::pin(async move {
+            // Same installation, same publication, but the restored
+            // catalog predates Storage's acknowledgement of the release.
+            sqlx::query("update storage_writes set release_id = null")
+                .execute(&self.0)
+                .await
+                .unwrap();
+            self.1.fence(target).await
+        })
+    }
+}
+
+async fn sqlite_registry(root: &Path) -> (SqlitePool, LocalRegistry) {
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let roots = [(ROOT.to_owned(), root.canonicalize().unwrap())].into();
+    let registry = LocalRegistry::sqlite(pool.clone(), roots)
+        .await
+        .unwrap()
+        .with_local_quota(ROOT, 4096)
+        .unwrap();
+    (pool, registry)
+}
+
 #[tokio::test]
 async fn a_storage_rollback_while_acquiring_the_fence_invalidates_the_selection() {
-    struct Rollback(SqlitePool, Coordinator);
-
-    impl ReclaimCoordinator for Rollback {
-        fn fence(&self, target: ReclaimTarget) -> Operation<'_, Box<dyn ReclaimFence>> {
-            Box::pin(async move {
-                // Same installation, same publication, but the restored
-                // catalog predates Storage's acknowledgement of the release.
-                sqlx::query("update storage_writes set release_id = null")
-                    .execute(&self.0)
-                    .await
-                    .unwrap();
-                self.1.fence(target).await
-            })
-        }
-    }
-
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().canonicalize().unwrap();
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-    let registry = LocalRegistry::sqlite(pool.clone(), [(ROOT.to_owned(), root)].into())
-        .await
-        .unwrap();
+    let (pool, registry) = sqlite_registry(temp.path()).await;
     let (owner, coordinator, intent, release) = setup(&registry).await;
     let registry = registry.with_reclaim_coordinator(Box::new(Rollback(pool, coordinator)));
     let (grant, access) = bind_owner(owner);
@@ -273,22 +280,15 @@ async fn a_storage_rollback_while_acquiring_the_fence_invalidates_the_selection(
 }
 
 #[tokio::test]
-async fn interrupted_removal_rechecks_the_fence_and_commits_credit_with_the_receipt() {
+async fn an_unconfirmed_removal_intent_leaves_the_original_file_in_place() {
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().canonicalize().unwrap();
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-    let roots = [(ROOT.to_owned(), root.clone())].into();
-    let registry = LocalRegistry::sqlite(pool.clone(), roots)
-        .await
-        .unwrap()
-        .with_local_quota(ROOT, 4096)
-        .unwrap();
-    let (owner, coordinator, intent, release) = setup(&registry).await;
-    let registry = registry.with_reclaim_coordinator(Box::new(coordinator.clone()));
+    let (pool, registry) = sqlite_registry(temp.path()).await;
+    let (owner, coordinator, _, release) = setup(&registry).await;
+    let registry = registry.with_reclaim_coordinator(Box::new(coordinator));
     let (grant, access) = bind_owner(owner);
     let objects = registry.objects(access);
     objects.release(&grant, release).await.unwrap();
-    let path = candidates(&root).pop().unwrap();
+    let path = candidates(temp.path()).pop().unwrap();
     sqlx::query(
         "create trigger skip_intent before update of reclaim on storage_writes
          begin select raise(ignore); end",
@@ -305,6 +305,20 @@ async fn interrupted_removal_rechecks_the_fence_and_commits_credit_with_the_rece
         .execute(&pool)
         .await
         .unwrap();
+    objects.reclaim_local(&grant, release).await.unwrap();
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn interrupted_removal_rechecks_the_fence_and_commits_credit_with_the_receipt() {
+    let temp = tempfile::tempdir().unwrap();
+    let (pool, registry) = sqlite_registry(temp.path()).await;
+    let (owner, coordinator, intent, release) = setup(&registry).await;
+    let registry = registry.with_reclaim_coordinator(Box::new(coordinator.clone()));
+    let (grant, access) = bind_owner(owner);
+    let objects = registry.objects(access);
+    objects.release(&grant, release).await.unwrap();
+    let path = candidates(temp.path()).pop().unwrap();
     sqlx::query(
         "create trigger skip_credit before update of charged_bytes on storage_locations
          begin select raise(ignore); end",

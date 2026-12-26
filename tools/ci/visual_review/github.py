@@ -19,6 +19,10 @@ MARKER = "<!-- prism3d-visual-review -->"
 
 
 def send(path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
+    return api(f"/repos/{REPOSITORY}/{path}", method, payload)
+
+
+def api(path: str, method: str, payload: Document | None) -> Document | list[Document]:
     """Fixed host, no redirects. Neither response bodies nor headers belong in job logs."""
     connection = HTTPSConnection("api.github.com", timeout=20)
     headers = {
@@ -27,7 +31,7 @@ def send(path: str, method: str = "GET", payload: Document | None = None) -> Doc
         "Content-Type": "application/json",
     }
     try:
-        connection.request(method, f"/repos/{REPOSITORY}/{path}", json.dumps(payload) if payload else None, headers)
+        connection.request(method, path, json.dumps(payload) if payload else None, headers)
         response = connection.getresponse()
         data = response.read(MAX_RESPONSE + 1)
         if response.status not in (200, 201) or len(data) > MAX_RESPONSE:
@@ -73,6 +77,27 @@ class Target:
     number: int
     head: str
     run_id: str
+
+
+def linked(pr: Target) -> Document:
+    """Use GitHub's Development links, not arbitrary URLs or mentions in the description."""
+    query = """
+        query($number:Int!) {
+          repository(owner:"burdick-dev",name:"prism3d") {
+            pullRequest(number:$number) {
+              headRefOid body
+              closingIssuesReferences(first:2) { totalCount nodes { number repository { nameWithOwner } } }
+            }
+          }
+        }
+    """
+    data = api("/graphql", "POST", {"query": query, "variables": {"number": pr.number}})
+    if not isinstance(data, dict) or data.get("errors"):
+        raise ValueError
+    pull: Document = data["data"]["repository"]["pullRequest"]
+    if pull["headRefOid"] != pr.head:
+        raise ValueError
+    return pull
 
 
 def target(number: int) -> Target | None:

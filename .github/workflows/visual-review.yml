@@ -42,6 +42,7 @@ jobs:
     permissions:
       contents: read
       statuses: read
+      issues: read
       pull-requests: write
       checks: write
     steps:
@@ -60,4 +61,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.discover.outputs.number }}
           RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
+          VISUAL_REVIEW_PROVIDER: ${{ vars.VISUAL_REVIEW_PROVIDER }}
+          VISUAL_REVIEW_MODEL: ${{ vars.VISUAL_REVIEW_MODEL }}
+          VISUAL_REVIEW_API_KEY: ${{ secrets.VISUAL_REVIEW_API_KEY }}
         run: python3 -B -m tools.ci.visual_review publish

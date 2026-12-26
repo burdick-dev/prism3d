@@ -3,7 +3,7 @@
 import hashlib
 import json
 import tarfile
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -87,13 +87,20 @@ def capture(files: dict[str, bytes], screen: str, profile: str) -> tuple[dict[st
     }, changes
 
 
-def read_report(path: Path, base: str) -> list[Change]:
+@dataclass(frozen=True)
+class Report:
+    changes: list[Change]
+    images: dict[str, bytes]
+
+
+def read_report(path: Path, base: str) -> Report:
     """Cross-check even an empty report against all four pairs. Never trust descriptions."""
     if path.stat().st_size > MAX_ARCHIVE:
         raise ValueError
     files = archive(path)
     report = json.loads(files["report.json"])
-    return verified(files, report, base)
+    changes = verified(files, report, base)
+    return Report(changes, {name: data for name, data in files.items() if name.endswith(".png")})
 
 
 def verified(files: dict[str, bytes], report: dict[str, Any], base: str) -> list[Change]:

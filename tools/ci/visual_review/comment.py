@@ -47,6 +47,18 @@ def literal(value: str) -> str:
     return f"`{safe[:70]}`"
 
 
+def advice(item: Finding) -> str:
+    if item.reason is not Reason.CODE:
+        return ""
+    result = item.assessment
+    label = f"; {result.advice.value}"
+    if result.skip:
+        return f"{label} ({result.skip.value})"
+    if result.summary:
+        return f"{label}. Model summary: {literal(result.summary)}"
+    return label
+
+
 def describe(item: Finding) -> str:
     change = item.change
     if change.element:
@@ -55,9 +67,8 @@ def describe(item: Finding) -> str:
     else:
         detail = "Only the picture changed"
     evidence = " " + literal(item.evidence) if item.evidence else ""
-    advice = f"; {item.advice.value}" if item.advice else ""
     command = f"\n\n  ```\n  {COMMAND}{change.key}\n  ```\n" if item.reason is Reason.UNEXPLAINED else ""
-    return f"- {detail}: **{item.reason.value}**{evidence}{advice}{command}"
+    return f"- {detail}: **{item.reason.value}**{evidence}{advice(item)}{command}"
 
 
 def summary(review: Review) -> str:

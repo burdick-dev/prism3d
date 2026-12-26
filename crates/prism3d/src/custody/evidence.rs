@@ -106,12 +106,6 @@ impl<W: Witness> Session<W> {
             .quarantine
             .lock()
             .map_err(|_poisoned| SnapshotError::Uncertain)?;
-        if self.lineage.is_nil()
-            || Uuid::from(self.history.installation).is_nil()
-            || Uuid::from(self.history.timeline).is_nil()
-        {
-            return Err(SnapshotError::Uncertain);
-        }
         if *quarantine == Some(self.history)
             || proof.history != self.history
             || proof.lineage != self.lineage

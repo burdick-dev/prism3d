@@ -147,6 +147,14 @@ impl<W: Witness> Installation<W> {
         if active.session.upgrade().is_some() {
             return Err(SnapshotError::Conflict);
         }
+        // Provisioning identifiers are fixed for the session. A missing
+        // value must not compare equal to another missing value.
+        if self.lineage.is_nil()
+            || Uuid::from(active.history.installation).is_nil()
+            || Uuid::from(active.history.timeline).is_nil()
+        {
+            return Err(SnapshotError::Uncertain);
+        }
         let inspection = self.witness.hold(Action::Register)?;
         let session = Arc::new(Session {
             history: active.history,

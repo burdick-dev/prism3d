@@ -116,8 +116,8 @@ function editGrant(form: Editor) {
       <p>Saving signs ${own ? "you" : person.name} out and revokes outstanding codes.</p>
       ${draft.notice ? html`<p class="banner" role="alert" data-code=${draft.notice.code}>${draft.notice.message}</p>` : nothing}
       <div class="settings-page-people-row-actions">
-        <button type="button" class="secondary" @click=${close}>Cancel</button>
-        <button type="button" @click=${save}>${busy ? "Saving…" : "Save access"}</button>
+        <button type="button" data-action="secondary" @click=${close}>Cancel</button>
+        <button type="button" data-action="primary" @click=${save}>${busy ? "Saving…" : "Save access"}</button>
       </div>
     </fieldset>`;
 }

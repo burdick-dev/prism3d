@@ -30,13 +30,13 @@ class ImportProject extends LitElement {
   declare runtime: BrowserRuntime | undefined;
   private readonly library = new ResourceController<Library>(this);
   private readonly heading = intakeId("heading");
+  private readonly copyChoice = intakeId("saved-revision");
   private readonly grouped = new GroupedIntake(this);
   private readonly manual = new ManualImport(this);
   private readonly copy = new RevisionCopy(this);
   private activeRuntime: BrowserRuntime | undefined;
   private session: BrowserRuntime["session"] = null;
   private copying = false;
-  private copyTrigger: HTMLElement | undefined;
   private focused = "";
   private announcedScope: string | undefined;
 
@@ -105,7 +105,6 @@ class ImportProject extends LitElement {
     this.copy.clear();
     this.manual.clear();
     this.copying = false;
-    this.copyTrigger = undefined;
     this.focused = "";
   }
 
@@ -166,10 +165,11 @@ class ImportProject extends LitElement {
         <p>Native CAD, STEP, IGES, STL, OBJ, PLY and 3MF</p>
         ${
           canCopy
-            ? html`<button class=${intakeClass("link")} type="button" aria-label="From a saved revision"
-          ?disabled=${device.reading} @click=${(event: MouseEvent) => this.startCopy(event, scope)}>
-          From a saved revision <small>Start a project or a new model from a file already in Library.</small>
-        </button>`
+            ? html`<div>
+          <button id=${this.copyChoice} type="button" data-action="text" aria-describedby=${`${this.copyChoice}-hint`}
+            ?disabled=${device.reading} @click=${() => this.startCopy(scope)}>From a saved revision</button>
+          <p id=${`${this.copyChoice}-hint`} class=${intakeClass("hint")}>Start a project or a new model from a file already in Library.</p>
+        </div>`
             : nothing
         }
         ${projectLink(
@@ -192,8 +192,7 @@ class ImportProject extends LitElement {
     </div>`;
   }
 
-  private startCopy(event: MouseEvent, scope: string) {
-    this.copyTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
+  private startCopy(scope: string) {
     this.copy.begin(scope);
     this.copying = true;
     this.requestUpdate();
@@ -204,11 +203,7 @@ class ImportProject extends LitElement {
     this.copying = false;
     // The chooser was replaced on entry, so find the equivalent new control.
     void this.updateComplete.then(() => {
-      const trigger = this.copyTrigger;
-      const target = trigger?.isConnected
-        ? trigger
-        : this.querySelector<HTMLElement>('button[aria-label="From a saved revision"]');
-      target?.focus({ preventScroll: true });
+      this.querySelector<HTMLButtonElement>(`#${this.copyChoice}`)?.focus({ preventScroll: true });
     });
   };
 

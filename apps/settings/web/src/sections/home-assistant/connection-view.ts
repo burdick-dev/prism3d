@@ -82,7 +82,7 @@ function tokenInput({ id, canKeep, draft, busy, change }: Form) {
 function tokenActions({ draft, busy, change }: Form) {
   return html`<div class="saved-connection-secret settings-page-ha-saved-secret">
             ${draft.replacing ? nothing : html`<span>Saved token will be kept</span>`}
-            <button type="button" class="saved-connection-link settings-page-ha-link" ?disabled=${busy}
+            <button type="button" class="settings-page-ha-link" data-action="text" ?disabled=${busy}
               @click=${() => change({ token: "", replacing: !draft.replacing })}>
               ${draft.replacing ? "Keep saved token" : "Replace token"}
             </button>
@@ -142,7 +142,7 @@ export function savedSummary({ saved, statusId, busy, testing, standalone, notic
         Edit connection
       </button>
     </div>
-    <button type="button" class="saved-connection-link settings-page-ha-link" ?disabled=${disabled} @click=${remove}>Remove connection</button>
+    <button type="button" class="settings-page-ha-link" data-action="text" ?disabled=${disabled} @click=${remove}>Remove connection</button>
   </div>`;
 }
 

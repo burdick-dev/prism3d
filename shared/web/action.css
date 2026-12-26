@@ -1,0 +1,35 @@
+/* Figma Action variants opt in so icon buttons, toggles and chips keep their own geometry. */
+button[data-action] {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: var(--space-10) var(--space-16);
+  font: var(--type-body-strong);
+}
+
+button[data-action="secondary"] {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+button[data-action="text"] {
+  padding-inline: var(--space-2);
+  background: transparent;
+  color: var(--status-printing);
+}
+
+button[data-action]:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+button[data-action="text"]:disabled {
+  background: transparent;
+}
+
+button[data-action]:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}

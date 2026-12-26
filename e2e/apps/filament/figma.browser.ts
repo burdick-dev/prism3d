@@ -13,7 +13,7 @@ test("Filament place controls match the Figma components", async ({ context, pag
     text: page.getByRole("region", { name: "Shelf A" }).getByRole("button", { name: "Edit", exact: true }),
   });
 
-  // The form mixes inventory-wide pills and chips with Places' own field and checkbox styles.
+  // The form mixes shared actions and inventory chips with Places' own field and checkbox styles.
   await page.getByRole("button", { name: "Add a place" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a place" });
   await checkControls(page, "filament-place-form", {

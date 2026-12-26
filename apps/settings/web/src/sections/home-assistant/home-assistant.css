@@ -231,12 +231,7 @@ settings-page .settings-page-ha-detail-line {
 
 settings-page .settings-page-ha-link {
   justify-self: start;
-  padding: 0.3rem var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--status-printing);
   text-align: start;
-  font: inherit;
 }
 
 settings-page .settings-page-ha-link:not(:disabled):hover {

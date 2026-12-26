@@ -78,15 +78,9 @@ help-page .help-page-line:nth-child(3) {
 help-page .help-page-retry {
   justify-self: start;
   min-height: 2.5rem;
-  padding: var(--space-8) var(--space-16);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--ink);
-  font: var(--type-body-strong);
 }
 
-help-page .help-page-retry:hover {
+help-page .help-page-retry:not(:disabled):hover {
   background: var(--sunken);
 }
 

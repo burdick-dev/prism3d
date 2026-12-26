@@ -18,7 +18,9 @@ A change to a token's use is a change to its description in Figma. The Use colum
 
 Any thread with Figma access can do this. Nothing in Figma is changed.
 
-1. Load the `figma-use` skill and call the Figma MCP server's `create_session` for the design file (`E9YEKj0NUFqlP2XJBoXli2`). Pass that session ID and file key to `use_figma` with the script below.
+1. Run the read-only script below in the Prism3D design file (`E9YEKj0NUFqlP2XJBoXli2`) using a tool that runs Figma Plugin API code in an async function and returns its result. If you cannot run the script, ask someone with access for its JSON output.
+
+   With Figma MCP, load Figma's [figma-use guidance](https://github.com/figma/mcp-server-guide/blob/main/skills/figma-use/SKILL.md), call `create_session` once for the task and pass the session ID and file key to `use_figma`.
 2. Save the JSON it returns to a file outside the repository, exactly as returned.
 3. From the repository root, run `python3 -m tools.design.tokens import PATH_TO_THAT_FILE`. It replaces the export and regenerates the three files. If the dump has something the token file cannot hold, it says what and writes nothing.
 4. Read the diff. It should show only what changed in Figma.
@@ -93,8 +95,8 @@ The [exceptions in the design file](https://github.com/burdick-dev/prism3d/issue
 
 ## Component spec
 
-After a master or variant changes, run the following **read-only** script with `use_figma` in
-`E9YEKj0NUFqlP2XJBoXli2`. Save the returned JSON outside the checkout and run
+After a master or variant changes, run the following **read-only** script in the same
+[design file and script environment](#how-to-export). Save the returned JSON outside the checkout and run
 `python3 -m tools.design.components import PATH_TO_JSON`. Review the diff of
 [`figma-components.json`](../../shared/web/figma-components.json), then run
 `python3 -m tools.design.components check --base origin/main` and `sh e2e/run-components.sh`.

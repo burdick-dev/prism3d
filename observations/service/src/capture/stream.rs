@@ -19,7 +19,9 @@ pub(super) struct Stream {
     pub access: ProducerAccess,
     pub consumers: Vec<Consumer>,
     pub phase: Phase,
-    pub since: DateTime<Utc>,
+    // Earliest effective time for the next control change. Not a lower
+    // bound on observation times: late inputs still use each slot's window.
+    pub watermark: DateTime<Utc>,
     pub buffer: VecDeque<Observation>,
     pub rules: Vec<RuleInput>,
     slots: BTreeMap<Purpose, Slot>,
@@ -47,7 +49,7 @@ impl Stream {
             access,
             consumers,
             phase,
-            since: at,
+            watermark: at,
             buffer: VecDeque::new(),
             rules,
             slots: BTreeMap::new(),
@@ -62,7 +64,7 @@ impl Stream {
         at: DateTime<Utc>,
     ) {
         self.phase = phase;
-        self.since = at;
+        self.watermark = at;
         for purpose in PURPOSES {
             let mode = config.resolve(series, phase, purpose).sampling;
             let slot = self
@@ -99,6 +101,13 @@ impl Stream {
         for (&purpose, slot) in &mut self.slots {
             if slot.accepts(input) {
                 selected.insert(purpose);
+                self.watermark = self.watermark.max(input.observed_at);
+            } else if purpose == Purpose::Detector && slot.interrupted {
+                // A lost input breaks continuity even for rules whose
+                // configured sampling remains sufficient.
+                self.rules
+                    .iter_mut()
+                    .for_each(|rule| rule.interrupted = true);
             } else if purpose == Purpose::Archive {
                 // A selectively sampled archive cannot claim received fidelity.
                 slot.interrupted = true;

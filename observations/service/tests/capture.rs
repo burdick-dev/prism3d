@@ -577,6 +577,66 @@ async fn detector_rules_remember_lost_detail_even_when_a_phase_has_no_inputs() {
 }
 
 #[tokio::test]
+async fn a_late_outage_outside_the_current_mode_interrupts_an_otherwise_eligible_rule() {
+    let (mut owner, admin) = fixture();
+    let mut machine = machine(1);
+    machine.requirements.push(Requirement {
+        rule: id(3),
+        detail: Required::EveryChange,
+    });
+    let cell = (Phase::Idle, Purpose::Detector);
+    let mut edit = owner.settings(&admin).await.unwrap();
+    edit.configuration.workshop.insert(cell, Sampling::Full);
+    owner.apply(&admin, edit, at(0)).await.unwrap();
+    let grant = owner
+        .register(meter(1), vec![machine], Phase::Idle, at(0))
+        .unwrap();
+    let mut edit = owner.settings(&admin).await.unwrap();
+    edit.configuration.workshop.insert(cell, Sampling::OnChange);
+    owner.apply(&admin, edit, at(10)).await.unwrap();
+    assert!(!owner.rule_inputs(meter(1)).unwrap()[0].interrupted);
+    let outage = Observation {
+        reading: Reading::Unavailable,
+        ..input(1, 9)
+    };
+    assert_eq!(owner.select(&grant, outage).unwrap(), Selection::new());
+    assert_eq!(owner.interrupted(meter(1), Purpose::Detector), Some(true));
+    let rule = owner.rule_inputs(meter(1)).unwrap()[0];
+    assert_eq!(rule.eligibility, Eligibility::Sufficient);
+    assert!(rule.interrupted);
+}
+
+#[tokio::test]
+async fn a_policy_edit_or_transition_cannot_predate_a_selected_reading() {
+    let (mut owner, admin, grant) = running(Schedule::from([(
+        (Phase::Idle, Purpose::Archive),
+        Sampling::Full,
+    )]))
+    .await;
+    let archive = Selection::from([Purpose::Archive]);
+    assert_eq!(owner.select(&grant, input(1, 100)).unwrap(), archive);
+    assert_eq!(owner.select(&grant, input(1, 20)).unwrap(), archive);
+    let saved = owner.settings(&admin).await.unwrap();
+    let mut edit = saved.clone();
+    edit.configuration.workshop.clear();
+    assert_eq!(
+        owner.apply(&admin, edit.clone(), at(50)).await,
+        Err(PolicyError::Conflict)
+    );
+    assert_eq!(owner.settings(&admin).await.unwrap(), saved);
+    assert_eq!(
+        owner.transition(&grant, meter(1), Phase::Print, at(50)),
+        Err(WriteError::Conflict)
+    );
+    assert_eq!(owner.interrupted(meter(1), Purpose::Archive), Some(false));
+    owner.apply(&admin, edit, at(101)).await.unwrap();
+    assert_eq!(
+        owner.select(&grant, input(1, 102)).unwrap(),
+        Selection::new()
+    );
+}
+
+#[tokio::test]
 async fn monitoring_only_does_not_retain_even_an_available_zero() {
     let (mut owner, _, grant) = running(Preset::MonitoringOnly.schedule()).await;
     let live = input(1, 1);

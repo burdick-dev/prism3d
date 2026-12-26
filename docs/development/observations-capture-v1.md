@@ -45,8 +45,11 @@ and pre-event buffer. Before ending a window, account for any coverage loss.
 These owner operations do not replace source activation, a binding fence,
 or authorization for any read.
 
-- The owner supplies effective times, not the Settings client. Report phase
-  transitions even during silence. A mode change starts a new sampling baseline.
+- The owner supplies effective times, not the Settings client. An edit or
+  transition cannot predate a selected observation in the affected window.
+  Validate source clocks before capture; do not trust future timestamps.
+  Report phase transitions even during silence. A mode change starts a new
+  sampling baseline.
   An unrelated change does not. Inputs older than the current mode window
   cannot fill its gaps. Call `select` once per new normalized input, **not**
   on replay or retry. Feed live safety checks independently of its result.
@@ -64,8 +67,10 @@ or authorization for any read.
   graphed value.
 - `interrupted` records a disabled span even without an input. An archive
   that skipped a reading cannot claim lossless coverage. `rule_inputs`
-  distinguishes current eligibility from a prior policy interruption. A
-  change edge cannot prove periodic evidence and periodic samples cannot
+  distinguishes current eligibility from a prior policy interruption. A late
+  input outside the detector window breaks continuity for its rules without
+  changing their configured eligibility. A change edge cannot prove periodic
+  evidence and periodic samples cannot
   prove every change. Do not raise the capture rate to satisfy a rule.
   Sufficient policy alone says nothing about freshness, outages, successful
   storage or safe operation.

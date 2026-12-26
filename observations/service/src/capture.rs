@@ -99,7 +99,7 @@ impl Capture {
     ) -> Result<Revision, PolicyError> {
         self.validate(caller, &edit).await?;
         if self.applied_at.is_some_and(|last| at < last)
-            || self.streams.values().any(|stream| at < stream.since)
+            || self.streams.values().any(|stream| at < stream.watermark)
         {
             return Err(PolicyError::Conflict);
         }
@@ -160,7 +160,7 @@ impl Capture {
             || self
                 .streams
                 .get(&series)
-                .is_some_and(|stream| at < stream.since)
+                .is_some_and(|stream| at < stream.watermark)
         {
             return Err(WriteError::Conflict);
         }
@@ -182,7 +182,7 @@ impl Capture {
     /// Apply a reported phase transition, including states with no measurements.
     ///
     /// # Errors
-    /// Rejects stale producers and transitions predating the current policy.
+    /// Rejects stale producers and transitions predating the policy or selected evidence.
     pub fn transition(
         &mut self,
         grant: &ProducerGrant,
@@ -192,7 +192,7 @@ impl Capture {
     ) -> Result<(), WriteError> {
         let stream = self.streams.get_mut(&series).ok_or(WriteError::Forbidden)?;
         stream.access.authorize(grant, series)?;
-        if at < stream.since {
+        if at < stream.watermark {
             return Err(WriteError::Conflict);
         }
         stream.configure(series, &self.settings.configuration, phase, at);

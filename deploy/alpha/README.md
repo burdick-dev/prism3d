@@ -1,6 +1,6 @@
 # Public alpha packages
 
-Choose a prerelease on [GitHub Releases](https://github.com/burdick-dev/prism3d/releases).
+Choose a prerelease on [GitHub Releases](https://github.com/prism3d-app/prism3d/releases).
 For calendar releases, download `release.json` and check `products.workshop` or
 `products.filament` for **your product's version**. An `unchanged` entry links to
 an earlier release. Use that release's installation guide, `SHA256SUMS` and
@@ -9,16 +9,23 @@ an earlier release. Use that release's installation guide, `SHA256SUMS` and
 
 Use the product version without a leading `v` for `version` in all examples below.
 The examples show a calendar version, not a promise that it has shipped.
-For the original [v0.1.0-alpha.1](https://github.com/burdick-dev/prism3d/releases/tag/v0.1.0-alpha.1),
+For the original [v0.1.0-alpha.1](https://github.com/prism3d-app/prism3d/releases/tag/v0.1.0-alpha.1),
 use that release's own instructions and assets. An alpha is for evaluation; back up your data
 and keys before changing versions. The [public Install guides](https://prism3d.app/docs/install/)
 are for the beta.
+
+The two prereleases `v0.1.0-alpha.1` and `v2026.12.0-alpha.1` predate the
+organization rename. Their files and signing identities are immutable.
+Verify the original files before changing the registry owner in a working
+copy of the Compose file or overriding the chart's image repositories.
+Use `prism3d-app` to pull packages, but use the original owner recorded in
+`digests.json` for the digest lookup and signing workflow identity.
 
 The four images and three OCI charts are public on GHCR after initial setup.
 Neither a GitHub account nor a registry login is needed to install them.
 Images support Linux on `amd64` and `arm64`.
 
-| Product | Images under `ghcr.io/burdick-dev/` | Charts under `oci://ghcr.io/burdick-dev/charts/` |
+| Product | Images under `ghcr.io/prism3d-app/` | Charts under `oci://ghcr.io/prism3d-app/charts/` |
 | --- | --- | --- |
 | Prism3D workshop | `prism3d`, `prism3d-projects` | `prism3d` |
 | Workshop with a Linux USB camera | `prism3d-usb` instead of `prism3d` | Use the Compose camera overlay for device access |
@@ -39,7 +46,7 @@ Download `SHA256SUMS` and the selected product's `*-compose-*.tar.gz` from
 the same prerelease into an empty directory. For standalone Filament:
 
 ```sh
-version=2026.12.0-alpha.1
+version=2026.12.0-alpha.2
 archive="filament-compose-$version.tar.gz"
 grep -F "  $archive" SHA256SUMS | sha256sum --check -
 tar -xzf "$archive"
@@ -71,8 +78,8 @@ See the [deployment guide](deployment.md#install-with-helm) for local disk
 classes, per-owner PostgreSQL opt-in and optional managed S3 destinations.
 
 ```sh
-version=2026.12.0-alpha.1
-helm install inventory oci://ghcr.io/burdick-dev/charts/filament \
+version=2026.12.0-alpha.2
+helm install inventory oci://ghcr.io/prism3d-app/charts/filament \
   --version "$version" -n inventory --wait \
   --set publicUrl=https://filament.example.org,existingSecret=auth
 ```
@@ -87,11 +94,11 @@ installation; older alpha schemas do not upgrade in place.
 the signature on the image index, not an individual architecture:
 
 ```sh
-version=2026.12.0-alpha.1
-image=ghcr.io/burdick-dev/prism3d-filament
+version=2026.12.0-alpha.2
+image=ghcr.io/prism3d-app/prism3d-filament
 digest=$(jq -er --arg ref "$image:$version" '.[$ref]' digests.json)
 cosign verify "$image@$digest" \
-  --certificate-identity "https://github.com/burdick-dev/prism3d/.github/workflows/publish.yml@refs/tags/v$version" \
+  --certificate-identity "https://github.com/prism3d-app/prism3d/.github/workflows/publish.yml@refs/tags/v$version" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 docker buildx imagetools inspect "$image@$digest" --format '{{json .SBOM}}'
 docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}'
@@ -190,7 +197,7 @@ Previews for `--channel dev`, `beta`, `rc` or `stable` do not enable publication
    No path publishes `edge` or `latest`. Wait for one alpha to finish before
    tagging another.
 3. **First publication:** [GHCR defaults new packages to private](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
-   In the [organization's packages](https://github.com/orgs/burdick-dev/packages),
+   In the [organization's packages](https://github.com/orgs/prism3d-app/packages),
    open each new package's **Package settings → Change visibility → Public**.
    A package admin must do this once per package, including all three charts.
    Visibility applies to the entire package, **not** to individual tags.

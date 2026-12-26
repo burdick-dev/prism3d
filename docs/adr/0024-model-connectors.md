@@ -96,7 +96,7 @@ The handoff needs only a browser. Discover keeps the chosen listing in a [Projec
 
 Saving a reference or supplying attribution never initiates a request to that address. Neither the browser nor Projects resolves the host, follows redirects, unfurls the link or loads a remote thumbnail for a bookmark. A person's **Open on site** action, a search through a configured provider, and acquiring file bytes are separate operations.
 
-Default to a completed file the person selects. This includes MakerWorld and Printables; a search result, a third-party integration or a copied link does not authorize direct access. Do not read a site's page, cookies or download history. The optional [local handoff](https://github.com/burdick-dev/prism3d/issues/300) must not be required for import.
+Default to a completed file the person selects. This includes MakerWorld and Printables; a search result, a third-party integration or a copied link does not authorize direct access. Do not read a site's page, cookies or download history. The optional [local handoff](https://github.com/prism3d-app/prism3d/issues/300) must not be required for import.
 
 > Only dropping or choosing a completed file sends it to Projects.
 

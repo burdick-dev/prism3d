@@ -71,7 +71,7 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   await expect(collapse.getByText("Collapse sidebar", { exact: true })).toBeVisible();
   await expect(collapse.getByRole("tooltip")).toHaveCount(0);
   const github = sidebar.getByRole("link", { name: "Prism3D on GitHub" });
-  await expect(github).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d");
+  await expect(github).toHaveAttribute("href", "https://github.com/prism3d-app/prism3d");
   expect((await bounds(github)).y).toBeLessThan(toggleTop);
   await github.hover();
   const help = sidebar.getByRole("tooltip", { name: "Prism3D on GitHub" });
@@ -244,7 +244,7 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   await expect(about).toBeFocused();
   await expect(about).toBeInViewport({ ratio: 1 });
   expect((await bounds(panel)).y).toBeLessThan((await bounds(about)).y);
-  await expect(report).toHaveAttribute("href", "https://github.com/burdick-dev/prism3d/issues/new/choose");
+  await expect(report).toHaveAttribute("href", "https://github.com/prism3d-app/prism3d/issues/new/choose");
   await expect(report).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: /^Release notes/ })).toBeHidden();
 

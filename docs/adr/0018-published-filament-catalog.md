@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-Prism3D merges the Open Filament Database (OFDB), OpenPrintTag, FilamentColors.xyz and makers' data sheets when the filament service starts, by the rules of ADR 0016. The catalogs are baked into the image, so a catalog is only as new as the image. Makers' data sheets are already scraped and checked in a separate repository, burdick-dev/filament-datasheets. Every Prism3D repeats the same merge, and the merge rules live in Prism3D while the scraping lives elsewhere.
+Prism3D merges the Open Filament Database (OFDB), OpenPrintTag, FilamentColors.xyz and makers' data sheets when the filament service starts, by the rules of ADR 0016. The catalogs are baked into the image, so a catalog is only as new as the image. Makers' data sheets are already scraped and checked in a separate repository, `filament-datasheets`. Every Prism3D repeats the same merge, and the merge rules live in Prism3D while the scraping lives elsewhere.
 
 The catalog should say more than any one source does: what each maker sells, what has been discontinued, and which revision of a product a spool is. 3D Filament Profiles lists 1,252 brands and 38,487 filaments; OFDB has 186 brands and 16,264 colors. A catalog that size needs collecting on its own schedule, from many more sources than Prism3D should know about.
 
@@ -35,7 +35,7 @@ Where is the catalog built, how does it reach Prism3D, and how does a spool of a
 
 Chosen option: "Build the catalog in its own repository, publish it to GHCR, and bundle it into the image at build time", because the catalog is built once and costs nothing to host, and Prism3D fetches nothing while it runs.
 
-**Built in its own repository.** [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog), named burdick-dev/filament-datasheets until 2026-12-12, builds the whole catalog. Which sources it reads, how it collects, stores, versions and checks its data, and its rules, such as which source wins, how colors match, ids and aliases, are that repository's decisions, documented there (ADR 0016 gave it the merge). This record decides only what Prism3D relies on.
+**Built in its own repository.** [prism3d-app/prism3d-filament-catalog](https://github.com/prism3d-app/prism3d-filament-catalog), named `filament-datasheets` until 2026-12-12, builds the whole catalog. Which sources it reads, how it collects, stores, versions and checks its data, and its rules, such as which source wins, how colors match, ids and aliases, are that repository's decisions, documented there (ADR 0016 gave it the merge). This record decides only what Prism3D relies on.
 
 **Changed only by checked pull requests.** The catalog repository's main changes only by pull request, and a version is published only from a commit that passed its checks. Prism3D never writes to the catalog.
 
@@ -46,7 +46,7 @@ Chosen option: "Build the catalog in its own repository, publish it to GHCR, and
 - **Product revisions.** A revision is the maker changing the product: a new revision of its data sheet, a "V2" product, or a reformulation that changes its values under the same name. Each revision keeps its own sheet, results and settings, and the date it appeared. A correction to our data or a new photo is not a revision; it is kept in the catalog's history.
 - **Withdrawn ids.** An entry that never existed, such as a product a source invented, is withdrawn: its id stays, marked withdrawn, and is never reused.
 
-**Published to GHCR.** A `catalog-<version>` tag publishes the catalog at that commit as an OCI artifact, `ghcr.io/burdick-dev/filament-catalog:<version>`, and moves `:latest` to it. The package is public, under the MIT license with every source credited. Each file is one layer:
+**Published to GHCR.** A `catalog-<version>` tag publishes the catalog at that commit as an OCI artifact, `ghcr.io/prism3d-app/filament-catalog:<version>`, and moves `:latest` to it. The package is public, under the MIT license with every source credited. Each file is one layer:
 - `catalog.sqlite`: a plain SQLite copy of the catalog at that commit. This is what Prism3D reads, with an exact schema.
 - `manifest.json`: the version, and the hash of every file.
 - `index.jsonl` and one file per brand, `brands/<brand>.jsonl`: the same catalog as JSONL, for readers other than Prism3D.
@@ -56,7 +56,7 @@ Tagging is a person's step for now; it can be automated after a merge later.
 Each JSONL line is a JSON-LD record. The files share one `@context`, which uses schema.org for products and `Discontinued`, QUDT for units, and the catalog's own published vocabulary for the rest. A reader that ignores `@context` reads plain JSON.
 
 **Bundled into Prism3D's image.**
-- The image build pulls `catalog.sqlite` from `ghcr.io/burdick-dev/filament-catalog`, at the tag and digest pinned in the repository, never `:latest`, checks it against its digest, and puts it in the image. Dependabot proposes each new catalog as a pull request that moves the pin, so a catalog whose schema Prism3D does not read fails that pull request's checks instead of every build.
+- The image build pulls `catalog.sqlite` from `ghcr.io/prism3d-app/filament-catalog`, at the tag and digest pinned in the repository, never `:latest`, checks it against its digest, and puts it in the image. Dependabot proposes each new catalog as a pull request that moves the pin, so a catalog whose schema Prism3D does not read fails that pull request's checks instead of every build.
 - At startup the filament service loads `catalog.sqlite` into an in-memory SQLite database and answers every catalog question from it with SQL. It fetches no catalog while it runs.
 - Prism3D does not show stock or price yet. Showing them, from the stores a workshop chooses and for its region, is a later decision (#158); it will look them up live through the catalog's store links and store nothing about them.
 - A newer catalog reaches a workshop with a newer image. Once images are published on merge, a catalog tag starts a Prism3D image build.
@@ -112,7 +112,7 @@ Each JSONL line is a JSON-LD record. The files share one `@context`, which uses 
 
 This decision changes three earlier ones: [ADR 0016](0016-merged-filament-catalog.md) now runs its merge in the catalog build rather than in Prism3D, [ADR 0007](0007-schema-migrations.md) has a spool keep a copy of its published catalog color and link to it when it has one, and [ADR 0014](0014-spoolman-compatible-api.md) keeps the Spoolman API from changing the catalog.
 
-The shape was proven in burdick-dev/prism3d-filament-catalog #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
+The shape was proven in prism3d-app/prism3d-filament-catalog #8 and #9: a collect run opened its own pull request, the guard passed, it merged itself, and a tag published `catalog-2026.12.12.1` to GHCR.
 
 Look at this again if a hosted catalog service is built, or if discontinued states go stale between images often enough to matter.
 

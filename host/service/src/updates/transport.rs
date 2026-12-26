@@ -8,7 +8,7 @@ use super::inventory;
 use crate::Product;
 
 const PUBLIC_RELEASES: &str =
-    "https://api.github.com/repos/burdick-dev/prism3d/releases?per_page=100";
+    "https://api.github.com/repos/prism3d-app/prism3d/releases?per_page=100";
 // Allow a page of release bodies and asset metadata but never an unbounded response.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 // This is a manual button action; do not leave it waiting for an offline host.
@@ -83,7 +83,7 @@ mod tests {
     fn production_uses_a_fixed_public_resource() {
         assert_eq!(
             Source::GitHub.endpoint(),
-            "https://api.github.com/repos/burdick-dev/prism3d/releases?per_page=100"
+            "https://api.github.com/repos/prism3d-app/prism3d/releases?per_page=100"
         );
     }
 

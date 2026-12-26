@@ -5,10 +5,10 @@ import { repository } from "../../shared/web/__tests__/help/fixtures.ts";
 import { checkLinks } from "../src/links.ts";
 
 test.each([
-  "https://github.com/burdick-dev/prism3d/blob/main/README.md",
-  "//www.github.com/burdick-dev/prism3d/tree/main/docs",
-  "https://github.com:443/BURDICK-DEV/prism3d/%62lob/main/LICENSE",
-  "https://raw.githubusercontent.com/burdick-dev/prism3d/main/compose.yaml",
+  "https://github.com/prism3d-app/prism3d/blob/main/README.md",
+  "//www.github.com/prism3d-app/prism3d/tree/main/docs",
+  "https://github.com:443/PRISM3D-APP/prism3d/%62lob/main/LICENSE",
+  "https://raw.githubusercontent.com/prism3d-app/prism3d/main/compose.yaml",
 ])("a site-only page cannot rely on %s", (link) => {
   const root = repository({ "developers/index.html": `<a href='${link}'>File</a>` });
   expect(checkLinks(root)).toEqual([{ page: "/developers/", code: "repository", link }]);
@@ -16,11 +16,11 @@ test.each([
 
 test("repository, issues, other projects and examples in code are not file dependencies", () => {
   const root = repository({
-    "index.html": `<a href="https://github.com/burdick-dev/prism3d">Source</a>
-      <a href="https://github.com/burdick-dev/prism3d/issues/new">Issue</a>
+    "index.html": `<a href="https://github.com/prism3d-app/prism3d">Source</a>
+      <a href="https://github.com/prism3d-app/prism3d/issues/new">Issue</a>
       <a href="https://example.org/">External</a>
       <a href="https://github.com/example/project/blob/main/example.md">Example</a>
-      <code>&lt;a href="https://github.com/burdick-dev/prism3d/blob/main/README.md"&gt;</code>`,
+      <code>&lt;a href="https://github.com/prism3d-app/prism3d/blob/main/README.md"&gt;</code>`,
   });
   expect(checkLinks(root)).toEqual([]);
 });

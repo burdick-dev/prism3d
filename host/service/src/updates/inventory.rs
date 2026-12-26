@@ -11,7 +11,8 @@ use thiserror::Error;
 
 use crate::Product;
 
-const RELEASES: &str = "https://github.com/burdick-dev/prism3d/releases";
+mod locations;
+
 const MARKER: &str = "<!-- prism3d-release-v1:";
 const LEGACY: &str = "0.1.0-alpha.1";
 
@@ -277,25 +278,26 @@ impl Package {
             Product::Filament => ("filament", &["prism3d-filament", "charts/filament"]),
         };
         let v = &self.version;
+        let owner = locations::publisher(&item.tag_name);
         let valid = refs.iter().all(|name| {
-            let key = format!("ghcr.io/burdick-dev/{name}:{v}");
+            let key = format!("ghcr.io/{owner}/{name}:{v}");
             self.oci.get(&key).is_some_and(|d| digest(d))
         });
         if !valid
             || self.oci.len() != refs.len()
             || self.distributions != ["compose", "helm"]
             || self.downloads.len() != 2
-            || !self.download(item, &format!("{chart}-{v}.tgz"))
-            || !self.download(item, &format!("{chart}-compose-{v}.tar.gz"))
+            || !self.download(item, owner, &format!("{chart}-{v}.tgz"))
+            || !self.download(item, owner, &format!("{chart}-compose-{v}.tar.gz"))
         {
             return Err(Invalid::Package);
         }
         Ok(())
     }
 
-    fn download(&self, item: &Release, name: &str) -> bool {
+    fn download(&self, item: &Release, owner: &str, name: &str) -> bool {
         self.downloads.get(name).is_some_and(|file| {
-            file.url == format!("{RELEASES}/download/v{}/{name}", self.version)
+            file.url == locations::download(owner, &self.version, name)
                 && digest(&file.digest)
                 && (self.status == Status::Unchanged || item.digest(name) == Some(&file.digest))
         })
@@ -387,7 +389,7 @@ pub(super) fn compare(
         Ordering::Equal => Ok(None),
         Ordering::Greater => Ok(Some(Update {
             version: package.version.clone(),
-            notes: format!("{RELEASES}/tag/v{}", package.version),
+            notes: locations::notes(&package.version),
             upgrade,
         })),
     }

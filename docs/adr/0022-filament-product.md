@@ -42,7 +42,7 @@ Filament by Prism3D is the host, the Filament app and the Settings app ([ADR 001
 
 **On its own:**
 - Run a single executable with the host, [Storage](0029-managed-storage.md), [Observations](0013-sampled-readings.md) and Filament modules behind ingress. Include the Filament and Settings screens. Filament's database is SQLite unless it is given Postgres ([ADR 0001](0001-runtime-baseline.md)). Open directly to inventory with add and import paths. General and Filament settings do not require Printers, Projects, Production, an object storage server or search services.
-- On Compose and Helm, the host runs the shared [sign-in implementation](0004-oidc-sign-in.md) and session check with this installation's own profiles and grants. Until the host is split out ([#566](https://github.com/burdick-dev/prism3d/issues/566)), the filament service runs that implementation itself. Keep passkeys, configured providers, bootstrap, last-Admin protection and recovery. Never transfer personal credentials automatically.
+- On Compose and Helm, the host runs the shared [sign-in implementation](0004-oidc-sign-in.md) and session check with this installation's own profiles and grants. Until the host is split out ([#566](https://github.com/prism3d-app/prism3d/issues/566)), the filament service runs that implementation itself. Keep passkeys, configured providers, bootstrap, last-Admin protection and recovery. Never transfer personal credentials automatically.
 - As a [Home Assistant App](0004-oidc-sign-in.md#home-assistant-apps), use only the verified ingress identity. Offer neither a local login nor a manual Home Assistant connection.
 - Start against an empty database using the [standalone baseline](0015-filament-service-process.md). Do not execute printer joins, job-event writes or printer workers. Omit printer slots, AMS discovery and Prism3D job reconciliation. Preserve usage and drying reported by external clients.
 
@@ -90,7 +90,7 @@ Filament by Prism3D is the host, the Filament app and the Settings app ([ADR 001
 
 - [ADR 0004](0004-oidc-sign-in.md), [ADR 0011](0011-settings.md) and [ADR 0015](0015-filament-service-process.md) describe the bundled case. This record adds the standalone case beside it.
 - [ADR 0021](0021-public-filament-api.md) is the public API both products serve.
-- [#478](https://github.com/burdick-dev/prism3d/issues/478) tracks delivery, including Compose and Helm (#16) and the Home Assistant App (#497).
+- [#478](https://github.com/prism3d-app/prism3d/issues/478) tracks delivery, including Compose and Helm (#16) and the Home Assistant App (#497).
 
 ## Amendments
 

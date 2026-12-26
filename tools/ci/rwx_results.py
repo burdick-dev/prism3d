@@ -83,8 +83,8 @@ def captain_env() -> dict[str, str]:
     """Captain requires git/clone's six RWX_GIT fields, even when the checkout used git fetch."""
     return {
         **os.environ,
-        "RWX_GIT_REPOSITORY_NAME": "burdick-dev/prism3d",
-        "RWX_GIT_REPOSITORY_URL": "https://github.com/burdick-dev/prism3d.git",
+        "RWX_GIT_REPOSITORY_NAME": "prism3d-app/prism3d",
+        "RWX_GIT_REPOSITORY_URL": "https://github.com/prism3d-app/prism3d.git",
         "RWX_GIT_COMMIT_SHA": os.environ["REPORT_SHA"],
         "RWX_GIT_COMMIT_MESSAGE": os.environ["REPORT_SUBJECT"] or os.environ["REPORT_SHA"],
         "RWX_GIT_REF": f"refs/heads/{os.environ['REPORT_BRANCH']}",

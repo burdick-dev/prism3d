@@ -1,6 +1,6 @@
 # In-process module contracts
 
-[`prism3d-contracts`](../../crates/contracts) publishes versioned in-process interfaces for the [#535](https://github.com/burdick-dev/prism3d/issues/535) [boundary inventory](module-boundary-inventory.md). This page indexes the contracts and their guarantees. These interfaces and fixtures do not install adapters, move existing callers, or split databases.
+[`prism3d-contracts`](../../crates/contracts) publishes versioned in-process interfaces for the [#535](https://github.com/prism3d-app/prism3d/issues/535) [boundary inventory](module-boundary-inventory.md). This page indexes the contracts and their guarantees. These interfaces and fixtures do not install adapters, move existing callers, or split databases.
 
 ## Version and authority
 
@@ -153,11 +153,11 @@ proves that an attempted execution can release its input.
 
 ## Observations measurements v1
 
-[`observations::measurements_v1`](../../crates/contracts/src/observations/measurements_v1.rs) publishes separate submission, history, and recovery ports under [ADR 0013](../adr/0013-sampled-readings.md). [Measurement scope and recovery](observations-measurements-v1.md) specifies the authority and order rules. The separate [dryer inputs v1](observations-dryer-inputs-v1.md) preserves scoped, commit-ordered power and optional correlated energy evidence through outages and rebinding; it neither joins graphs nor gives a device control right. These are not [#613](https://github.com/burdick-dev/prism3d/issues/613)'s owner or database, [#589](https://github.com/burdick-dev/prism3d/issues/589)'s provider model, or [#590](https://github.com/burdick-dev/prism3d/issues/590)'s routing.
+[`observations::measurements_v1`](../../crates/contracts/src/observations/measurements_v1.rs) publishes separate submission, history, and recovery ports under [ADR 0013](../adr/0013-sampled-readings.md). [Measurement scope and recovery](observations-measurements-v1.md) specifies the authority and order rules. The separate [dryer inputs v1](observations-dryer-inputs-v1.md) preserves scoped, commit-ordered power and optional correlated energy evidence through outages and rebinding; it neither joins graphs nor gives a device control right. These are not [#613](https://github.com/prism3d-app/prism3d/issues/613)'s owner or database, [#589](https://github.com/prism3d-app/prism3d/issues/589)'s provider model, or [#590](https://github.com/prism3d-app/prism3d/issues/590)'s routing.
 
 ## Storage managed objects v1
 
-[`storage::objects_v1`](../../crates/contracts/src/storage/objects_v1.rs) defines the owner-facing byte lifecycle in [ADR 0029](../adr/0029-managed-storage.md) for [#616](https://github.com/burdick-dev/prism3d/issues/616): exact placement reservation, staging and verification, publication of a readable reference, range reads, release and recovery. [Storage lifecycle and conformance](storage-objects-v1.md) specifies authority, retries, restore and pin semantics. It has no database/image operations; [snapshot pin and read](#installation-snapshots-v1) use a distinct scope. This is not #616's registry, credentials, migrations or adapters, #617's caller/move migration, or #618's quota or reclaim engine. It does not add a network API.
+[`storage::objects_v1`](../../crates/contracts/src/storage/objects_v1.rs) defines the owner-facing byte lifecycle in [ADR 0029](../adr/0029-managed-storage.md) for [#616](https://github.com/prism3d-app/prism3d/issues/616): exact placement reservation, staging and verification, publication of a readable reference, range reads, release and recovery. [Storage lifecycle and conformance](storage-objects-v1.md) specifies authority, retries, restore and pin semantics. It has no database/image operations; [snapshot pin and read](#installation-snapshots-v1) use a distinct scope. This is not #616's registry, credentials, migrations or adapters, #617's caller/move migration, or #618's quota or reclaim engine. It does not add a network API.
 
 ## Host consumer configuration v1
 

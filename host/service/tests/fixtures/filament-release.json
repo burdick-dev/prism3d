@@ -9,16 +9,16 @@
       "downloads": {
         "filament-2026.12.0-alpha.2.tgz": {
           "digest": "sha256:4c7ea6b5545d4b378a4cc84a309b5f478a0c94834ef825fb9439edc5880fc28c",
-          "url": "https://github.com/burdick-dev/prism3d/releases/download/v2026.12.0-alpha.2/filament-2026.12.0-alpha.2.tgz"
+          "url": "https://github.com/prism3d-app/prism3d/releases/download/v2026.12.0-alpha.2/filament-2026.12.0-alpha.2.tgz"
         },
         "filament-compose-2026.12.0-alpha.2.tar.gz": {
           "digest": "sha256:74a7049a3d0d76783cac5dad2f9891b8947d3642d39beefbff25f544e85b4de8",
-          "url": "https://github.com/burdick-dev/prism3d/releases/download/v2026.12.0-alpha.2/filament-compose-2026.12.0-alpha.2.tar.gz"
+          "url": "https://github.com/prism3d-app/prism3d/releases/download/v2026.12.0-alpha.2/filament-compose-2026.12.0-alpha.2.tar.gz"
         }
       },
       "oci": {
-        "ghcr.io/burdick-dev/charts/filament:2026.12.0-alpha.2": "sha256:6683d09bc4e81f512e8f43f45e73d098bd88f3a2bc519e2bb551da995a64dbcd",
-        "ghcr.io/burdick-dev/prism3d-filament:2026.12.0-alpha.2": "sha256:469b9561be8ae7ac398c1ab372c41cfb31ca010a6ce6e6e601e05c565eb35bd5"
+        "ghcr.io/prism3d-app/charts/filament:2026.12.0-alpha.2": "sha256:93e3e99f5bc5c3a59b0c400cd210cc952a3bdc7e76c012c0b22773a5059c07b4",
+        "ghcr.io/prism3d-app/prism3d-filament:2026.12.0-alpha.2": "sha256:3451f5829c358d5621fd977b8f99cc314f64cc7b23d06604b52fadf730fe1943"
       },
       "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "status": "updated",
@@ -46,18 +46,18 @@
       "downloads": {
         "prism3d-2026.12.0-alpha.1.tgz": {
           "digest": "sha256:858c39c6b9d326d24d01151529fdb997c5f58158a67fe18282fe4c50b74fcfbf",
-          "url": "https://github.com/burdick-dev/prism3d/releases/download/v2026.12.0-alpha.1/prism3d-2026.12.0-alpha.1.tgz"
+          "url": "https://github.com/prism3d-app/prism3d/releases/download/v2026.12.0-alpha.1/prism3d-2026.12.0-alpha.1.tgz"
         },
         "prism3d-compose-2026.12.0-alpha.1.tar.gz": {
           "digest": "sha256:1c729e426a79aacd9a6c4a70638ae4a8f30d2a04a95c6939188732c8b618f995",
-          "url": "https://github.com/burdick-dev/prism3d/releases/download/v2026.12.0-alpha.1/prism3d-compose-2026.12.0-alpha.1.tar.gz"
+          "url": "https://github.com/prism3d-app/prism3d/releases/download/v2026.12.0-alpha.1/prism3d-compose-2026.12.0-alpha.1.tar.gz"
         }
       },
       "oci": {
-        "ghcr.io/burdick-dev/charts/prism3d:2026.12.0-alpha.1": "sha256:4751d518b0eefdb8c63d31de6d7bc36877d79684c3526a1d864bb6e29e8c7b2c",
-        "ghcr.io/burdick-dev/prism3d-projects:2026.12.0-alpha.1": "sha256:27a8eb525047d1c8fac799270cfe47227200f4f80a5aaefd6321afefb18c6d4e",
-        "ghcr.io/burdick-dev/prism3d-usb:2026.12.0-alpha.1": "sha256:51fa23013883be52552fe7377d23f46b423c4401357512e3d9bf351d00049e13",
-        "ghcr.io/burdick-dev/prism3d:2026.12.0-alpha.1": "sha256:81871ba06b1258174729833cd3d946b5278752a62509d282cc61f4598e811a6f"
+        "ghcr.io/prism3d-app/charts/prism3d:2026.12.0-alpha.1": "sha256:d068bb37768d530287a71550ae065592f7a116d891f277548c94756928248e7c",
+        "ghcr.io/prism3d-app/prism3d-projects:2026.12.0-alpha.1": "sha256:37bd60949ec4e4595687606cbfa3802ce118ee21f035c9bdc5ca3eb596fd4dde",
+        "ghcr.io/prism3d-app/prism3d-usb:2026.12.0-alpha.1": "sha256:93f55d9791202a6bdf1f025bf2a536ef8ba722ed4e471f8d5f07ad93670c627e",
+        "ghcr.io/prism3d-app/prism3d:2026.12.0-alpha.1": "sha256:ede261f0c3e308abbb323d35ea91ba3f6ed0f7e7f9af11c50310c961cd7edff5"
       },
       "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "status": "unchanged",
@@ -79,11 +79,11 @@
       "downloads": {
         "prism3d-postgres-2026.12.0-alpha.1.tgz": {
           "digest": "sha256:b9869cd3317de418a3ba20a8310cf5c9f694d8f19430b7e36e98510c1117983f",
-          "url": "https://github.com/burdick-dev/prism3d/releases/download/v2026.12.0-alpha.1/prism3d-postgres-2026.12.0-alpha.1.tgz"
+          "url": "https://github.com/prism3d-app/prism3d/releases/download/v2026.12.0-alpha.1/prism3d-postgres-2026.12.0-alpha.1.tgz"
         }
       },
       "oci": {
-        "ghcr.io/burdick-dev/charts/prism3d-postgres:2026.12.0-alpha.1": "sha256:6bb2d296036808d65a5e7c7b18f8ebcf923b9264d3c73b8cf7ead9ac2307b37d"
+        "ghcr.io/prism3d-app/charts/prism3d-postgres:2026.12.0-alpha.1": "sha256:3c61ed6428ec5231af5864b9b1fd632d4e935899f04b74fdc41b45b95ff77c30"
       },
       "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "status": "unchanged",

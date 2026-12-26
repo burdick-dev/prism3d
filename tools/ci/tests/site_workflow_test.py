@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from tools.process import output, run
 from tools.workflows import load, step
 
-REPOSITORY = "burdick-dev/prism3d"
+REPOSITORY = "prism3d-app/prism3d"
 # The flags GitHub's runner passes. Without them, a bash started with a socket for its input reads
 # the machine's startup file, which can reset PATH and run the real `gh` instead of the stand-in.
 SHELL = ("bash", "--noprofile", "--norc", "-ec")

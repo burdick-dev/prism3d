@@ -112,7 +112,7 @@ The check is not required. The model advises: it cannot turn a fail from the rul
 
 ## More Information
 
-[#877](https://github.com/burdick-dev/prism3d/issues/877) tracks the work. Related: [ADR 0005](0005-testing-trophy.md) for where a test belongs and [ADR 0008](0008-frontend-composition.md) for the element contract.
+[#877](https://github.com/prism3d-app/prism3d/issues/877) tracks the work. Related: [ADR 0005](0005-testing-trophy.md) for where a test belongs and [ADR 0008](0008-frontend-composition.md) for the element contract.
 
 ## Amendments
 

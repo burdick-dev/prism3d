@@ -102,10 +102,10 @@ test.each([
 });
 
 test.each([
-  "https://github.com/burdick-dev/prism3d/blob/main/deploy/alpha/README.md",
-  "https://github.com/burdick-dev/prism3d/tree/main/docs",
-  "https://raw.githubusercontent.com/burdick-dev/prism3d/main/compose.yaml",
-  "HTTPS://github.com:443/burdick-dev/prism3d/blob/main/README.md",
+  "https://github.com/prism3d-app/prism3d/blob/main/deploy/alpha/README.md",
+  "https://github.com/prism3d-app/prism3d/tree/main/docs",
+  "https://raw.githubusercontent.com/prism3d-app/prism3d/main/compose.yaml",
+  "HTTPS://github.com:443/prism3d-app/prism3d/blob/main/README.md",
 ])("a link to a file in this repository is rejected: %s", (url) => {
   expect(only(`[x](${url})\n`)).toEqual([{ code: "repository-link", url, line: 5 }]);
 });
@@ -119,7 +119,7 @@ test("an address's scheme is read in any case", () => {
 });
 
 test("the repository and its issues can be linked", () => {
-  const body = "[a](https://github.com/burdick-dev/prism3d) [b](https://github.com/burdick-dev/prism3d/issues/new)\n";
+  const body = "[a](https://github.com/prism3d-app/prism3d) [b](https://github.com/prism3d-app/prism3d/issues/new)\n";
   expect(only(body)).toEqual([]);
 });
 

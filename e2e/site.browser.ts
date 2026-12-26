@@ -184,7 +184,7 @@ test("the desktop header remembers overrides, follows System live and marks the 
   await expect(header.locator("[aria-current]")).toHaveAttribute("href", "/");
   await expect(header.getByRole("link", { name: "GitHub" })).toHaveAttribute(
     "href",
-    "https://github.com/burdick-dev/prism3d",
+    "https://github.com/prism3d-app/prism3d",
   );
   await expect(header.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
   await expect(root).toHaveAttribute("data-color-scheme", "dark");

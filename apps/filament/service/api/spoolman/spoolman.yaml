@@ -23,7 +23,7 @@ info:
     and end in `Z`, a color is hex without `#`, and each `extra` value is a JSON-encoded string.
   contact:
     name: Prism3D
-    url: https://github.com/burdick-dev/prism3d
+    url: https://github.com/prism3d-app/prism3d
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later

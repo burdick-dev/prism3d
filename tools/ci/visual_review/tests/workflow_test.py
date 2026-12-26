@@ -17,7 +17,7 @@ from tools.ci.visual_review.tests.rules_test import COLOR, UNCHANGED
 from tools.process import ToolError
 from tools.workflows import load
 
-REPO = "burdick-dev/prism3d"
+REPO = "prism3d-app/prism3d"
 PULL: Document = {
     "number": 17,
     "base": {"ref": "main"},
@@ -36,7 +36,7 @@ RUN = {
 STATUS = {
     "creator": {"login": "rwx-integration[bot]"},
     "state": "success",
-    "target_url": f"https://cloud.rwx.com/cloudscape/runs/{PR.run_id}",
+    "target_url": f"https://cloud.rwx.com/prism3d/runs/{PR.run_id}",
     "context": "RWX: Prism3D",
 }
 REPLY = {"user": {"login": "writer", "type": "User"}, "body": f"/visual intended {COLOR.key}"}

@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 
-export const repository = "https://github.com/burdick-dev/prism3d";
+export const repository = "https://github.com/prism3d-app/prism3d";
 export const filamentBrand = "Filament by Prism3D";
 
 export interface Build {

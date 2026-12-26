@@ -16,7 +16,7 @@ on:
         head-branch: main
     pull_request:
       # RWX requires a maintainer to start each run from a fork.
-      if: ${{ event.github.pull_request.pull_request.base.repo.full_name == 'burdick-dev/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
+      if: ${{ event.github.pull_request.pull_request.base.repo.full_name == 'prism3d-app/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
       status-checks:
         name: Prism3D
       init:
@@ -26,7 +26,7 @@ on:
         head-branch: ${{ event.github.pull_request.pull_request.head.ref }}
 
 concurrency-pools:
-  - id: burdick-dev/prism3d:pr-${{ init.pr-number }}
+  - id: prism3d-app/prism3d:pr-${{ init.pr-number }}
     if: ${{ init.pr-number != 'manual' && init.pr-number != 'main' }}
     capacity: 1
     on-overflow: cancel-running
@@ -54,7 +54,7 @@ tasks:
       PR_NUMBER: ${{ init.pr-number }}
     run: |
       git init -q
-      git fetch --depth=2 --no-tags -- https://github.com/burdick-dev/prism3d.git "$MERGE_REF"
+      git fetch --depth=2 --no-tags -- https://github.com/prism3d-app/prism3d.git "$MERGE_REF"
       git checkout --detach FETCH_HEAD
       GITHUB_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT="$RWX_ARTIFACTS/selection" python3 -B -m tools.ci.rwx
       git show -s --format='%H %P' HEAD > "$RWX_ARTIFACTS/merge"

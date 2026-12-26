@@ -110,7 +110,7 @@ test("the catalog walkthrough connects its producer, catalog reads and workshop 
   const links = Array.from(catalog.querySelectorAll("article a"), (a) => a.getAttribute("href"));
   expect(links).toEqual(
     expect.arrayContaining([
-      "https://github.com/burdick-dev/prism3d-filament-catalog",
+      "https://github.com/prism3d-app/prism3d-filament-catalog",
       "/developers/api/filament/searchCatalog/",
       "/developers/api/filament/getCatalogColor/",
       "/developers/api/filament/getCatalogFilament/",
@@ -184,10 +184,10 @@ test("the label operation carries every format, its default and the binary respo
 
 test("a contributor can run and stop the source checkout without navigating to repository files", () => {
   const contribution = page("contribute");
-  expect(contribution.querySelector("article a")?.getAttribute("href")).toBe("https://github.com/burdick-dev/prism3d");
+  expect(contribution.querySelector("article a")?.getAttribute("href")).toBe("https://github.com/prism3d-app/prism3d");
   expect(Array.from(contribution.querySelectorAll("pre code"), (el) => el.textContent.split("\n"))).toEqual([
     [
-      "git clone https://github.com/burdick-dev/prism3d.git",
+      "git clone https://github.com/prism3d-app/prism3d.git",
       "cd prism3d",
       "docker compose up --build -d --wait",
       "docker compose ps",

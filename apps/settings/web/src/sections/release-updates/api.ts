@@ -55,7 +55,7 @@ function release(value: unknown): value is Release {
     text(version) &&
     version.length <= MAX_VERSION_LENGTH &&
     PUBLIC_VERSION.test(version) &&
-    value["notes"] === `https://github.com/burdick-dev/prism3d/releases/tag/v${version}` &&
+    value["notes"] === `https://github.com/prism3d-app/prism3d/releases/tag/v${version}` &&
     upgrade(value["upgrade"])
   );
 }

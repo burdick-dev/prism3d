@@ -35,14 +35,14 @@ Register the **same Filament module** with the host in both releases. It receive
 **Its database and migrations:**
 
 - Filament has a database of its own, SQLite by default and Postgres by opt-in ([ADR 0001](0001-runtime-baseline.md)), bundled or standalone. No other app's tables are in it, and it reads no other app's database.
-- It has one migration history and one migration path, the same bundled and standalone. From its SQLite port ([#541](https://github.com/burdick-dev/prism3d/issues/541)) it keeps them for both databases ([ADR 0007](0007-schema-migrations.md)). This is not a conversion procedure for existing installations.
+- It has one migration history and one migration path, the same bundled and standalone. From its SQLite port ([#541](https://github.com/prism3d-app/prism3d/issues/541)) it keeps them for both databases ([ADR 0007](0007-schema-migrations.md)). This is not a conversion procedure for existing installations.
 - It applies its own pending migrations before serving requests and refuses to start if one fails.
-- No foreign key points into or out of its tables from another app. A printer, a job or a project is held as that app's id. Machine job identity, measured usage and positions arrive through the Machines contract ([#535](https://github.com/burdick-dev/prism3d/issues/535)), as [ADR 0010](0010-running-services.md#what-535-537-and-569-implement) specifies. Filament alone resolves historical occupancy to spools, applies corrections and writes the inventory ledger. It tolerates an id whose record Machines no longer has; ambiguous occupancy remains unassigned for review.
+- No foreign key points into or out of its tables from another app. A printer, a job or a project is held as that app's id. Machine job identity, measured usage and positions arrive through the Machines contract ([#535](https://github.com/prism3d-app/prism3d/issues/535)), as [ADR 0010](0010-running-services.md#what-535-537-and-569-implement) specifies. Filament alone resolves historical occupancy to spools, applies corrections and writes the inventory ledger. It tolerates an id whose record Machines no longer has; ambiguous occupancy remains unassigned for review.
 
 The fresh PostgreSQL [Filament baseline](../../apps/filament/service/migrations/README.md)
 is shared by bundled, standalone and Supervisor ingress releases. None of
-their admission modes owns identity tables in the inventory database. [#537](https://github.com/burdick-dev/prism3d/issues/537)
-and [#539](https://github.com/burdick-dev/prism3d/issues/539) retire the shared
+their admission modes owns identity tables in the inventory database. [#537](https://github.com/prism3d-app/prism3d/issues/537)
+and [#539](https://github.com/prism3d-app/prism3d/issues/539) retire the shared
 database, separate migration histories and bundle-only steps. No existing
 inventory is converted.
 
@@ -54,7 +54,7 @@ inventory is converted.
 - ~~`prism3d` answers one session check: `GET /api/session/check` returns 204 when the caller is let in, the same rule as its own API, and 401 when not.~~
 - ~~For every request to `/filament`, `/api/filament/`, `/projects` and `/api/projects/`, the proxy asks that check first, passing the caller's cookies. It forwards the request only on 204.~~
 - Today's separate listeners trust `X-Prism3D-Profile` only from the proxy after its session check, never from the caller. Within the application, the host passes a verified identity through the contract, not through a caller-controlled header. Sharing a process grants no permissions.
-- The target is that in every release the filament service has no sign-in, identity provider or session key of its own: the host has them, and on Compose and Helm the host runs the shared sign-in implementation. One interim exception stands until [#566](https://github.com/burdick-dev/prism3d/issues/566) splits the host out: standalone Filament on Compose and Helm runs that shared implementation inside the filament service ([ADR 0022](0022-filament-product.md)). Bundled Filament never does. A Home Assistant App accepts [verified ingress identity only](0004-oidc-sign-in.md#home-assistant-apps). Filament by Prism3D has the host and no printer service, so the routes above never make Filament depend on Printers.
+- The target is that in every release the filament service has no sign-in, identity provider or session key of its own: the host has them, and on Compose and Helm the host runs the shared sign-in implementation. One interim exception stands until [#566](https://github.com/prism3d-app/prism3d/issues/566) splits the host out: standalone Filament on Compose and Helm runs that shared implementation inside the filament service ([ADR 0022](0022-filament-product.md)). Bundled Filament never does. A Home Assistant App accepts [verified ingress identity only](0004-oidc-sign-in.md#home-assistant-apps). Filament by Prism3D has the host and no printer service, so the routes above never make Filament depend on Printers.
 - `/spoolman/` skips the session check. The filament service checks its client-IP allowlist there, using the client address the proxy reports (ADR 0014).
 - `/api/filament/v1/` skips the session check too. Its clients are integrations, not people: the filament service checks the client-credentials tokens it issued itself ([ADR 0021](0021-public-filament-api.md)).
 
@@ -70,7 +70,7 @@ inventory is converted.
 
 - Compose publishes only the proxy's port.
 - An end-to-end test signs in through the proxy, reaches the filament API, and is refused without a session. A test shows `/spoolman/` refusing an address that is not on the allowlist, and one shows an `X-Prism3D-Profile` sent by the caller never reaching the filament service.
-- Review rejects a sign-in, session key or identity table read in the printer service, in the bundled filament service, and, once [#566](https://github.com/burdick-dev/prism3d/issues/566) has split the host out, in the standalone filament service too. Until then standalone Filament may run the shared sign-in implementation, and nothing else of its own. Review also rejects a migration or query in another app that names a filament table, a filament migration or query that names another app's table, a foreign key between apps, and a migration that runs only bundled or only standalone.
+- Review rejects a sign-in, session key or identity table read in the printer service, in the bundled filament service, and, once [#566](https://github.com/prism3d-app/prism3d/issues/566) has split the host out, in the standalone filament service too. Until then standalone Filament may run the shared sign-in implementation, and nothing else of its own. Review also rejects a migration or query in another app that names a filament table, a filament migration or query that names another app's table, a foreign key between apps, and a migration that runs only bundled or only standalone.
 
 ## Pros and Cons of the Options
 
@@ -95,7 +95,7 @@ inventory is converted.
 - #123 sets out the filament service. #10, #11 and #12 are its parts.
 - ADR 0004, ADR 0006, ADR 0007, ADR 0008, ADR 0010 and ADR 0014 set sign-in, packaging, migrations, the origin, the services and the Spoolman API.
 - SQLx 0.9 lets a migrator use a history table other than `_sqlx_migrations`.
-- [#566](https://github.com/burdick-dev/prism3d/issues/566) extracts the shared host implementation, not a second executable.
+- [#566](https://github.com/prism3d-app/prism3d/issues/566) extracts the shared host implementation, not a second executable.
 
 ## Amendments
 
@@ -113,10 +113,10 @@ The proxy still passes cookies only to the host and forwards requests only on 20
 
 ### Mount Filament in the separated workshop
 
-> Today, until [#539](https://github.com/burdick-dev/prism3d/issues/539),
+> Today, until [#539](https://github.com/prism3d-app/prism3d/issues/539),
 > Filament still shares a database with `prism3d` when bundled.
 
-The Machines–Filament boundary cutover ([#537](https://github.com/burdick-dev/prism3d/issues/537))
+The Machines–Filament boundary cutover ([#537](https://github.com/prism3d-app/prism3d/issues/537))
 mounts Filament in `prism3d` and gives it a dedicated PostgreSQL pool. Host
 admits the same private document and inventory routes directly. The proxy
 passes caller addresses over its private ingress socket; it does not

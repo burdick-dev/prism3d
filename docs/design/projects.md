@@ -2,7 +2,7 @@
 
 ## Library and Workspace
 
-Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7468&starting-point-node-id=750-7468&scaling=scale-down) and [phone](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7469&starting-point-node-id=750-7469&scaling=scale-down) walkthroughs for [#363](https://github.com/burdick-dev/prism3d/issues/363). Use page 18 for destinations and personal work. The review guide, scenario switches and sample data are not product controls.
+Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7468&starting-point-node-id=750-7468&scaling=scale-down) and [phone](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7469&starting-point-node-id=750-7469&scaling=scale-down) walkthroughs for [#363](https://github.com/prism3d-app/prism3d/issues/363). Use page 18 for destinations and personal work. The review guide, scenario switches and sample data are not product controls.
 
 In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settings**, in that order on desktop and in the phone menu. Keep the workshop landing on Printers. [Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7470) opens **Projects** with **Discover** alongside it. [Workspace](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7512) opens **My Designs**. Show **Production Queue** alongside it only when the shared workflow is available. Keep configuration in Settings and open tools from the work they act on.
 
@@ -36,11 +36,11 @@ Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=
 
 ### Print uploads
 
-[Print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) lists a person's own sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. The frames also show actions that need features Projects doesn't have yet: **Choose plates & copies**, **View print** and printer names arrive with [#31](https://github.com/burdick-dev/prism3d/issues/31). Don't show them, or tell people to print or attach a file, before they work. The frames for turning automatic removal off don't apply, because the periods are fixed.
+[Print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) lists a person's own sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. The frames also show actions that need features Projects doesn't have yet: **Choose plates & copies**, **View print** and printer names arrive with [#31](https://github.com/prism3d-app/prism3d/issues/31). Don't show them, or tell people to print or attach a file, before they work. The frames for turning automatic removal off don't apply, because the periods are fixed.
 
 ## Library intake beyond one 3MF
 
-For [#33](https://github.com/burdick-dev/prism3d/issues/33), iterate on the [Library intake screens](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=783-12228) through the Prism3D Figma thread. Dropping or choosing files starts [review, not upload](../development/library-intake.md#transition-from-immediate-3mf-uploads), in both **Projects → Add to Library** and Discover results.
+For [#33](https://github.com/prism3d-app/prism3d/issues/33), iterate on the [Library intake screens](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=783-12228) through the Prism3D Figma thread. Dropping or choosing files starts [review, not upload](../development/library-intake.md#transition-from-immediate-3mf-uploads), in both **Projects → Add to Library** and Discover results.
 
 - A locally authored design can start without a community account, a source URL or a printer. A saved URL is a private reference, not a download. Keep **Open on site** separate from choosing a completed file.
 - Before a transfer, show what leaves the device, where it will be stored and who can access it. Distinguish a device-only action from a server folder. Show file sizes as information, not a cutoff. Distinguish unpacking limits from incomplete downloads, malformed archives and storage errors.
@@ -51,7 +51,7 @@ For [#33](https://github.com/burdick-dev/prism3d/issues/33), iterate on the [Lib
 
 ## Discover search and model details
 
-For [#426](https://github.com/burdick-dev/prism3d/issues/426), use the [desktop gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-12116), [phone gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-14740) and [walkthrough notes](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=953-13914).
+For [#426](https://github.com/prism3d-app/prism3d/issues/426), use the [desktop gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-12116), [phone gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-14740) and [walkthrough notes](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=953-13914).
 
 - **Search with** picks one provider. **Search in** selects community sites. Keep the query, sites and current results when the provider changes; only Search submits the new selection. Label the results with the provider that answered. Load more and retry belong to that search, even after the controls change. Don't automatically spend credits.
 - Show each distinct listing once, retaining MakerWorld profile links. Count loaded results, not a guessed total. Leave existing results visible when a later page fails.
@@ -62,7 +62,7 @@ For [#426](https://github.com/burdick-dev/prism3d/issues/426), use the [desktop 
 
 ## Review a Discover download
 
-Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](https://prism3d.app/docs/projects/storage-locations/).
+Discover import for [#33](https://github.com/prism3d-app/prism3d/issues/33) and storage locations following [#15](https://github.com/prism3d-app/prism3d/issues/15). For setup, see the [Library guide](https://prism3d.app/docs/projects/storage-locations/).
 
 The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=632-6303) works with the existing bucket. It doesn't depend on additional locations, an Inbox, an extension or a desktop app.
 
@@ -126,7 +126,7 @@ Show the relative path, size, change and base revision where known. Require a de
 
 ## Revision policies
 
-For [#360](https://github.com/burdick-dev/prism3d/issues/360), use **Settings → Library → Project configuration → Revision policies**. The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-341) frames show the **Library** category; keep `/settings?category=projects` and omit preview-only controls.
+For [#360](https://github.com/prism3d-app/prism3d/issues/360), use **Settings → Library → Project configuration → Revision policies**. The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-341) frames show the **Library** category; keep `/settings?category=projects` and omit preview-only controls.
 
 In **Policy scope**, let signed-in members choose **Workshop** or a named storage location. For **Project**, require an explicit selection from projects the member can write to. Edit one file kind at a time, and show the target, effective rule and its source before **Save policy**. Project rules override location rules, which override workshop rules. **Reset policy** restores inheritance for that file kind. Never replace someone else's edit silently. Saving or resetting a policy must not start a scan or delete revisions.
 

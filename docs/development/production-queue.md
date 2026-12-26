@@ -66,7 +66,7 @@ Machines records physical prints regardless of whether the queue is installed.
 The observer does not read old acknowledgements, and `recorded_prints`
 contains only physical print facts.
 
-The [#539](https://github.com/burdick-dev/prism3d/issues/539) owner baselines
+The [#539](https://github.com/prism3d-app/prism3d/issues/539) owner baselines
 omit the obsolete Workshop `production_submissions`,
 `production_requests`, `production_jobs`, `production_bed_reviews`, and
 `production_start_authorizations` tables and their types, indexes, and

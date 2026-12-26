@@ -1,4 +1,4 @@
-//! The filament catalog Prism3D reads: the one burdick-dev/prism3d-filament-catalog builds and
+//! The filament catalog Prism3D reads: the one prism3d-app/prism3d-filament-catalog builds and
 //! publishes, bundled into the image as `catalog.sqlite.gz` with its `manifest.json` (ADR 0018). It
 //! is checked and loaded into an in-memory SQLite database once, and every question is answered
 //! from it with SQL. Prism3D never writes to it. Each value names the source it came from

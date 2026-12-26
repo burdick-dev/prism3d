@@ -155,7 +155,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ### Separate admission, identity and workshop permissions
 
-Proposed for [#365](https://github.com/burdick-dev/prism3d/issues/365). This amendment describes the target policy, not the permissions of an existing installation. See the [capability matrix and upgrade procedure](../development/workshop-permissions.md).
+Proposed for [#365](https://github.com/prism3d-app/prism3d/issues/365). This amendment describes the target policy, not the permissions of an existing installation. See the [capability matrix and upgrade procedure](../development/workshop-permissions.md).
 
 > Every profile may operate the workshop, invite people, issue recovery codes and remove any profile. There is no role split yet. Roles, such as one that can watch prints but not start them, come in a later decision.
 

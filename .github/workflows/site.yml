@@ -18,7 +18,7 @@ jobs:
   build:
     # Only publish.yml calls this workflow on a push, after creating an alpha.
     if: >-
-      github.repository == 'burdick-dev/prism3d' && vars.SITE_PUBLISH == 'true' &&
+      github.repository == 'prism3d-app/prism3d' && vars.SITE_PUBLISH == 'true' &&
       github.ref_type == 'tag' && github.ref_protected &&
       (github.event_name == 'release' || github.event_name == 'push')
     runs-on: ubuntu-24.04

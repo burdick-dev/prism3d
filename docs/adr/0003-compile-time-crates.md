@@ -38,7 +38,7 @@ Prism3D stays one repository:
 
 - A contract change lands with its callers in one pull request.
 - Shared code needs no published packages.
-- Linting, formatting, tests and CI are configured once, and each app still gets its own test suite and CI target ([#560](https://github.com/burdick-dev/prism3d/issues/560)).
+- Linting, formatting, tests and CI are configured once, and each app still gets its own test suite and CI target ([#560](https://github.com/prism3d-app/prism3d/issues/560)).
 
 Isolation between apps comes from build checks, not from separate repositories.
 
@@ -66,7 +66,7 @@ shared/                              code more than one app uses
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `apps/production/service/` holds Production's library crate. Only the full release registers it ([ADR 0010](0010-running-services.md)).
 
-The [code-structure guide](../development/code-structure.md#repository-layout) lists where each of today's crates and web folders goes, and the names of the Cargo and web workspace members. Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches into this layout. There is no separate move of everything at once.
+The [code-structure guide](../development/code-structure.md#repository-layout) lists where each of today's crates and web folders goes, and the names of the Cargo and web workspace members. Each restructuring issue under [#564](https://github.com/prism3d-app/prism3d/issues/564) moves the code it touches into this layout. There is no separate move of everything at once.
 
 ### Consequences
 

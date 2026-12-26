@@ -1,7 +1,47 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { card, overview, page as results } from "../../../apps/filament/web/src/catalog/__tests__/fixtures";
 import type { Group } from "../../../apps/filament/web/src/data/spools";
 import { listed } from "../../../apps/filament/web/src/my-spools/__tests__/fixtures";
+import { places } from "../../../apps/filament/web/src/places/__tests__/answers";
 import { emptyStock, fixture, json } from "./api";
+
+async function enlargeText(page: Page) {
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "24px";
+    await document.fonts.ready;
+  });
+}
+
+test.describe("large text on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the reusable spool heading and add-type button do not overlap", async ({ context, page }) => {
+    await fixture(context, { "GET /api/filament/places": json(places) });
+    await page.goto("/filament/places");
+    const reusable = page.getByRole("region", { name: "Reusable spools" });
+    const heading = reusable.getByRole("heading");
+    const button = reusable.getByRole("button", { name: "+ Type" });
+    await expect(button).toBeVisible();
+    await enlargeText(page);
+    const title = await heading.boundingBox();
+    const action = await button.boundingBox();
+    if (!title || !action) throw new Error("Expected a visible heading and add-type button");
+    const overlapX = Math.min(title.x + title.width, action.x + action.width) - Math.max(title.x, action.x);
+    const overlapY = Math.min(title.y + title.height, action.y + action.height) - Math.max(title.y, action.y);
+    expect(Math.min(overlapX, overlapY)).toBeLessThanOrEqual(0);
+  });
+
+  test("catalog temperature tiles fit without sideways scrolling", async ({ context, page }) => {
+    await fixture(context, {
+      "GET /api/filament/catalog": json(overview),
+      "GET /api/filament/catalog/filaments": json(results([card("polymaker-polyterra-pla", "PolyTerra PLA")])),
+    });
+    await page.goto("/filament/catalog");
+    await expect(page.getByRole("definition").nth(2)).toBeVisible();
+    await enlargeText(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
 
 const materials = [
   ["ABS", 6],

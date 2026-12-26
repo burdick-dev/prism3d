@@ -153,13 +153,14 @@ filament-catalog .filament-catalog-link::after {
   border-radius: 16px;
 }
 filament-catalog .filament-catalog-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-8);
   margin: 0;
 }
 filament-catalog .filament-catalog-tile {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-8) var(--space-10);

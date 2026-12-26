@@ -15,3 +15,11 @@ function previewBuild() {
 export const preview = previewBuild();
 export const version = preview?.commit ?? process.env["PRISM3D_SITE_VERSION"];
 export const buildDate = new Date().toISOString().slice(0, 10);
+
+export const publicSite = "https://prism3d.app";
+
+// Astro reports generated pages relative to the site root, including the
+// /docs/ bookmark redirect. Only content pages belong in the public index.
+export function indexable(path: string) {
+  return !preview && !["/404/", "/404.html", "/docs/", "/docs/search/"].includes(path);
+}

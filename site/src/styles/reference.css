@@ -59,7 +59,7 @@
   text-underline-offset: 0.25rem;
 }
 
-.operation summary {
+:is(.operation, .api-code) summary {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -67,11 +67,11 @@
   list-style: none;
 }
 
-.operation summary::-webkit-details-marker {
+:is(.operation, .api-code) summary::-webkit-details-marker {
   display: none;
 }
 
-.operation summary::before {
+:is(.operation, .api-code) summary::before {
   content: "";
   flex: none;
   width: 0.5rem;
@@ -82,7 +82,7 @@
   transform: rotate(-45deg);
 }
 
-.operation details[open] > summary::before {
+:is(.operation details, .api-code)[open] > summary::before {
   transform: translateY(-0.125rem) rotate(45deg);
 }
 

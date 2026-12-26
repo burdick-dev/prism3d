@@ -33,6 +33,7 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct IdentityFixture {
     pub(crate) denied: AtomicBool,
+    pub(crate) admin: AtomicBool,
 }
 
 type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -57,7 +58,17 @@ impl Identity for IdentityFixture {
 
 impl Authority for IdentityFixture {
     fn current<'a>(&'a self, _: &'a HeaderMap) -> Decision<'a, Option<Access>> {
-        Box::pin(async { Ok((!self.denied.load(Ordering::SeqCst)).then_some(Access::Guest)) })
+        Box::pin(async {
+            let access = if self.admin.load(Ordering::SeqCst) {
+                Access::Admin {
+                    profile: Uuid::nil(),
+                    version: 0,
+                }
+            } else {
+                Access::Guest
+            };
+            Ok((!self.denied.load(Ordering::SeqCst)).then_some(access))
+        })
     }
 
     fn session<'a>(&'a self, _: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
@@ -133,19 +144,20 @@ pub(crate) async fn test_runtime(
     identity: Arc<IdentityFixture>,
     equipment: Equipment,
 ) -> Runtime {
+    Runtime::initialize(test_ports(pool, identity), equipment)
+        .await
+        .unwrap()
+}
+
+pub(crate) fn test_ports(pool: &Pool, identity: Arc<IdentityFixture>) -> Ports {
     let (grant, _) = bind_source_configuration();
-    Runtime::initialize(
-        Ports {
-            pool: pool.clone(),
-            identity,
-            source_configuration: SourceConfiguration::new(Arc::new(NoSource), grant),
-            power_provider: Arc::new(NoSource),
-            http: reqwest::Client::new(),
-        },
-        equipment,
-    )
-    .await
-    .unwrap()
+    Ports {
+        pool: pool.clone(),
+        identity,
+        source_configuration: SourceConfiguration::new(Arc::new(NoSource), grant),
+        power_provider: Arc::new(NoSource),
+        http: reqwest::Client::new(),
+    }
 }
 
 async fn configured_runtime(pool: &Pool) -> Runtime {
@@ -166,7 +178,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
         .take();
     let history: Vec<String> =
         query_pool!(&db.pool, statement, query_scalar_with, fetch_all).unwrap();
-    assert_eq!(history, ["machines", "change journal"]);
+    assert_eq!(history, ["machines", "change journal", "clip storage"]);
     let tables: Vec<String> = match &db.pool {
         Pool::Postgres(pool) => {
             sqlx::query_scalar("select tablename::text from pg_tables where schemaname = 'public'")

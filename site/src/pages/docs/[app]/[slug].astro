@@ -1,5 +1,5 @@
 ---
-import { articles } from "../../../catalog.ts";
+import { articles, firstWorkshop } from "../../../catalog.ts";
 import Docs from "../../../layouts/Docs.astro";
 
 export function getStaticPaths() {
@@ -13,7 +13,30 @@ interface Props {
   readonly page: (typeof articles)[number];
 }
 const { page } = Astro.props;
+// These are task suggestions, not an ordering of the pages in the sidebar.
+const related: Record<string, string[]> = {
+  "help.workshop": ["printers.connect", "filament.add-spool", "projects.import"],
+  "help.first-sign-in": ["printers.connect", "help.backups"],
+  "printers.connect": ["printers.print-history", "help.troubleshooting"],
+  "printers.monitor": ["printers.print-history", "printers.cameras-view"],
+  "filament.add-spool": ["filament.labels", "filament.places"],
+  "projects.import": ["projects.revisions", "projects.my-designs"],
+};
+const tasks = (related[page.id] ?? []).map((id) => {
+  const target = articles.find((item) => item.id === id);
+  if (!target) throw new Error(`Missing related guide: ${id}`);
+  return target;
+});
 ---
 <Docs page={page}>
+  {page.id === "help.workshop" && (
+    <p class="help-link-box" data-pagefind-ignore>New to Prism3D? Set up <a href={firstWorkshop.href}>your first workshop</a>.</p>
+  )}
   <Fragment set:html={page.html} />
+  {tasks.length > 0 && (
+    <section class="help-link-box" aria-labelledby="related" data-pagefind-ignore>
+      <h2 id="related">Related tasks</h2>
+      <ul>{tasks.map(({ href, title }) => <li><a href={href}>{title}</a></li>)}</ul>
+    </section>
+  )}
 </Docs>

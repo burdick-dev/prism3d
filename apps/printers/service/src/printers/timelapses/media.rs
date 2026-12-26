@@ -4,9 +4,11 @@ mod store;
 
 use std::ops::Range;
 
-use prism3d_contracts::storage::objects_v1::{ByteStream, Operation, StorageError};
+use prism3d_contracts::storage::objects_v1::{
+    ByteRange, ByteStream, Content, ObjectRef, Operation, StorageError,
+};
 
-use super::MAX_VIDEO;
+use super::{ClipStorage, MAX_VIDEO};
 use crate::database::Pool;
 pub(super) use store::Video;
 
@@ -14,11 +16,36 @@ pub(super) use store::Video;
 const CHUNK_SIZE: usize = 512 * 1024;
 
 impl Video {
-    pub(super) fn open(self, pool: Pool, bytes: Range<i32>) -> Result<ClipReader, StorageError> {
+    pub(super) async fn open(
+        self,
+        pool: Pool,
+        storage: Option<&ClipStorage>,
+        bytes: Range<i32>,
+    ) -> Result<ClipReader, StorageError> {
         if bytes.start < 0 || bytes.is_empty() || bytes.end > self.size {
             return Err(StorageError::InvalidRange);
         }
         let remaining = bytes.len();
+        if let Some(object) = self.media_id {
+            let storage = storage.ok_or(StorageError::Unavailable)?;
+            let reference = ObjectRef {
+                object: object.into(),
+                content: Content {
+                    bytes: u64::try_from(self.size)
+                        .map_err(|_negative| StorageError::Unverified)?,
+                    sha256: self
+                        .sha256
+                        .and_then(|digest| digest.try_into().ok())
+                        .ok_or(StorageError::Unverified)?,
+                },
+            };
+            let range = ByteRange {
+                offset: u64::try_from(bytes.start)
+                    .map_err(|_negative| StorageError::InvalidRange)?,
+                length: remaining as u64,
+            };
+            return ClipReader::new(storage.open(reference, range).await?, remaining);
+        }
         ClipReader::new(
             Box::new(Inline {
                 pool,

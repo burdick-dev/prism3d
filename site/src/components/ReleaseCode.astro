@@ -1,17 +1,18 @@
 ---
 interface Props {
   readonly title: string;
-  /** Import the packaged file with ?raw. A missing include fails the build. */
   readonly content: string;
+  readonly labelledBy?: string;
 }
-const { title, content } = Astro.props;
+const { title, content, labelledBy } = Astro.props;
+const buttonId = labelledBy && `copy-${labelledBy}`;
 ---
 <figure class="release-code">
   <figcaption>
     {title}
-    <button type="button" aria-live="polite">Copy</button>
+    <button type="button" id={buttonId} aria-labelledby={labelledBy && `${buttonId} ${labelledBy}`} aria-live="polite">Copy</button>
   </figcaption>
-  <pre><code>{content}</code></pre>
+  <pre tabindex="0" aria-labelledby={labelledBy}><code>{content}</code></pre>
 </figure>
 
 <script>

@@ -1,0 +1,33 @@
+---
+import { docsHome } from "../catalog.ts";
+import Search from "../components/Search.astro";
+import Site from "../layouts/Site.astro";
+---
+<Site title="Page not found">
+  <main class="landing missing">
+    <p class="label">404</p>
+    <h1>Page not found</h1>
+    <p>The link may be out of date. Search for a task or choose where to start.</p>
+    <Search scope="all" />
+    <nav aria-label="Find a page">
+      <a href={docsHome.href}><strong>Docs</strong>Set up your workshop and find help with everyday tasks.</a>
+      <a href="/developers/"><strong>Developers</strong>Explore integration guides and the API reference.</a>
+    </nav>
+  </main>
+</Site>
+
+<style>
+  .missing { max-width: 46rem; padding-block: 4rem; }
+  p { color: var(--muted); }
+  nav { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
+  .missing a {
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: 0.875rem;
+    background: var(--surface);
+    color: var(--muted);
+    text-decoration: none;
+  }
+  strong { display: block; color: var(--ink); font: var(--type-card-title); margin-bottom: 0.5rem; }
+  .missing a:hover strong { text-decoration: underline; }
+</style>

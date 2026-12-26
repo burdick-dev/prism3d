@@ -216,7 +216,10 @@ References must resolve within the document; the build never fetches schemas.
 Astro consumes the [shared converter](../adr/0030-help-and-published-docs.md)
 and checks the generated HTML for broken local destinations, fragments, images and links to
 repository files. It doesn't crawl the internet. Pagefind indexes only marked docs and
-developer bodies. Serve `site/dist/` as the origin root, including `pagefind/`; there is
+developer bodies. Searches from Docs and Developers default to their own Pagefind filter;
+the results page can switch areas or show all results. Keep recovery and search pages out of
+the index. Serve `site/dist/` as the origin root, including `pagefind/` and the top-level
+`404.html` that prevents Pages from falling back to the homepage for unknown paths. There is
 no server process, client framework or external search service. `site/src/` isn't an app
 coverage owner. Run the [browser tests](testing.md#which-suite-proves-it) on the same output.
 
@@ -227,9 +230,9 @@ serves `site/dist/` with search.
 The product page builds **before the beta** by default. To check the launch layout,
 run `PRISM3D_SITE_STAGE=beta bun run build:site` and
 `(cd e2e && PRISM3D_SITE_STAGE=beta bunx playwright test -c site.config.ts)`.
-Rebuild without the variable before running `bun test site/__tests__`: those tests
-check the default output and build the beta separately. The switch changes the
-product page and navigation, not what is available to install.
+The site tests exercise both stages. The switch changes the product page and navigation,
+not what is available to install. Standalone Printers stays marked coming soon until its
+own package is verified, separately from the workshop's printer support.
 
 Keep the Install tabs at **coming soon** until the beta ships installable files. At that
 point, import the release's packaged Compose file and start instructions in the Astro page
@@ -309,6 +312,19 @@ these steps before the first public release:
    Do not put it in a build, preview, PR, repository file or command line.
 3. Set the **repository variable** `SITE_PUBLISH` to `true` last. Leave it unset or set it
    to `false` to disable future runs. This does not enable package publishing.
+
+#### Beta launch checklist
+
+- [ ] Verify the candidate's packages and [Install guides](https://github.com/burdick-dev/prism3d/issues/858)
+  for each shipping product, then check the [release notes](https://github.com/burdick-dev/prism3d/issues/866).
+- [ ] Build and test the beta layout as above. With release-owner approval, set the GitHub
+  **repository variable** `PRISM3D_SITE_STAGE` to `beta` before publishing the first eligible release.
+  Leave it unset for pre-beta. The tag, `SITE_PUBLISH` and preview settings do not select a stage.
+- [ ] Review the built artifact before approving `site-production`: verify available products,
+  installation links, version and date. After deployment check the public sitemap and a missing
+  docs path (HTTP 404). Changing the variable affects future builds only, not an existing artifact.
+
+#### Release verification
 
 The `release: published` event covers releases and prereleases, not drafts. An alpha created
 by `github.token` doesn't trigger another workflow, so [Publish public packages](../../.github/workflows/publish.yml)

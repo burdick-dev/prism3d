@@ -4,9 +4,14 @@ import DocsShell from "../../layouts/DocsShell.astro";
 import "../../styles/search.css";
 ---
 <DocsShell title="Search results" label="Search" href="">
-  <Search />
-  <section class="results" aria-live="polite">
-    <h1>Search</h1>
+  <Search scope="all" />
+  <h1 aria-live="polite">Search</h1>
+  <nav class="scopes" aria-label="Search scope" hidden>
+    <a data-scope="all" href="/docs/search/">All</a>
+    <a data-scope="docs" href="/docs/search/?scope=docs">User docs</a>
+    <a data-scope="developers" href="/docs/search/?scope=developers">Developers</a>
+  </nav>
+  <section class="results">
     <noscript>Enable JavaScript to search the docs.</noscript>
   </section>
 </DocsShell>
@@ -14,9 +19,21 @@ import "../../styles/search.css";
 <script>
   import { showResults } from "../../search.ts";
   const results = document.querySelector<HTMLElement>(".results");
-  const query = new URLSearchParams(location.search).get("q")?.trim();
-  if (query && results) {
+  const heading = document.querySelector<HTMLElement>("main h1");
+  const scopes = document.querySelector<HTMLElement>(".scopes");
+  const params = new URLSearchParams(location.search);
+  const query = params.get("q")?.trim() ?? "";
+  const requested = params.get("scope");
+  const scope = requested === "docs" || requested === "developers" ? requested : "all";
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="scope"]')) input.value = scope;
+  if (query && results && heading && scopes) {
     for (const input of document.querySelectorAll<HTMLInputElement>('input[name="q"]')) input.value = query;
-    void showResults(query, results);
+    for (const link of scopes.querySelectorAll("a")) {
+      const value = link.dataset["scope"] ?? "all";
+      link.search = new URLSearchParams({ q: query, scope: value }).toString();
+      if (scope === value) link.setAttribute("aria-current", "page");
+    }
+    scopes.hidden = false;
+    void showResults(query, scope, heading, results);
   }
 </script>

@@ -1,0 +1,24 @@
+---
+import "../styles/reference.css";
+import ReleaseCode from "./ReleaseCode.astro";
+
+interface Props {
+  readonly curl: string;
+  readonly python: string;
+  readonly javascript: string;
+}
+const { curl, python, javascript } = Astro.props;
+const examples = [
+  { language: "cURL", tools: "cURL 8.3+ and jq", content: curl },
+  { language: "Python", tools: "Python 3 with Requests", content: python },
+  { language: "JavaScript", tools: "Node.js 22+ (.mjs)", content: javascript },
+];
+---
+<h2 id="examples">Server-side examples</h2>
+<p>Replace <code>workshop.example</code> with your HTTPS host. <slot /></p>
+{examples.map(({ language, tools, content }) => (
+  <details class="api-code" open={language === "cURL"} data-pagefind-ignore>
+    <summary id={language}>{language}</summary>
+    <ReleaseCode labelledBy={language} title={tools} content={content} />
+  </details>
+))}

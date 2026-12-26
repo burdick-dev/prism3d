@@ -51,6 +51,7 @@ x509-parser = "0.18"
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
+prism3d-storage = { path = "../../../storage/service" }
 rcgen = "0.14"
 rumqttd = "=0.20.0"
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs"] }

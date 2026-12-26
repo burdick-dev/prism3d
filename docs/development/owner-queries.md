@@ -144,7 +144,10 @@ state back on that writer when SQLite `RETURNING` would show the earlier row.
 Host still owns identity and source grants; acquire those holds before the
 Machines writer when a command or edit requires both.
 
-Readings, job history, camera and timelapse metadata and bytes stay in Machines.
+Readings, job history, camera and timelapse metadata stay in Machines.
+Machines also owns temporary frames, inline video and the journal for
+[managed clips](README.md#managed-clip-transition). It accesses managed bytes
+only through the Storage port, never through a query against another owner.
 The [fleet relay](../../apps/printers/service/src/printers/changes/journal.rs)
 follows the most recent 1,024 committed changes on both engines. Readers do
 not delete notices. SQLite's single writer orders them. [PostgreSQL](../../apps/printers/service/migrations/postgres/0002_change_journal.sql)

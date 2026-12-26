@@ -138,6 +138,37 @@ authorization to execute a move. Any transfer must independently reserve,
 copy, verify and recheck the current policy, ownership and bindings before
 switching. Projects must switch the entire project, not individual objects.
 
+### Preparing a private tier copy
+
+Migration 11 adds `storage_transfers`. An owner can prepare one independent,
+finalized version under its accepted assignment. This is an internal operation,
+not a scheduler or a way to move individual members of a project. The owner
+must authorize the selection, exclude active captures and journal the exact
+`TransferRequest` with a fresh ID in its write namespace. Finalization times
+are stored as nonnegative signed 64-bit nanoseconds since the Unix epoch.
+
+`reserve_transfer` checks the rule, live source and destination budget. The
+transfer record, private candidate and destination charge commit together.
+An exact retry finds that reservation even if it used the last free slot.
+No second transfer can claim the same source. `transfer_status` reports
+historical progress, not a current integrity or authorization decision.
+
+`copy_transfer` streams from a protected reader and verifies the destination
+length and SHA-256. If interrupted, retry the same operation:
+
+| Last confirmed state | Behavior |
+| --- | --- |
+| Reserved | Copy only from the original live version and binding. |
+| Staged or verified | Verify the same candidate again, never overwrite it. |
+| Staging without a confirmed result | Report `Uncertain`; keep the charge and do not repeat I/O. |
+
+The owner cannot publish or abandon the private copy through the ordinary
+write port. The source remains authoritative; an outstanding transfer blocks
+physical reclamation even if the owner releases its live reference. Policy
+changes stop further preparation, not the protection of existing copies.
+Switching placement and retiring or reconciling outstanding transfers are
+separate work. No packaged release starts these operations.
+
 ### Staging and publication
 
 Staging claims the reservation before opening an exclusive private file relative

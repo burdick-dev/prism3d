@@ -14,23 +14,7 @@ filament-inventory > .empty {
 }
 
 filament-inventory .filament-inventory-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-6) var(--space-12);
-  border: 1px solid var(--field);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--muted);
-  font: var(--type-body);
-  text-decoration: none;
   white-space: nowrap;
-}
-
-filament-inventory .filament-inventory-chip:is([aria-current="page"], [aria-pressed="true"], .on) {
-  border-color: var(--ink);
-  background: var(--sunken);
-  color: var(--ink);
-  font: var(--type-body-strong);
 }
 
 filament-inventory select.filament-inventory-chip {

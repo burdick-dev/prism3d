@@ -1,5 +1,3 @@
-filament-place-form | Chip | selected=false | root.gap | 6px 6px -> 0px 0px
-filament-place-form | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
 filament-place-form | Field | state=default | input.fill | --bg -> --surface
 filament-place-form | Field | state=default | input.padding | 10px 12px 10px 12px -> 9px 12px 9px 12px
 filament-place-form | Field | state=default | label.color | --ink -> --muted
@@ -109,12 +107,6 @@ printers-card | Printer card | layout=fleet, size=wide, printer=offline | root.w
 printers-card | Printer card | layout=fleet, size=wide, printer=u1 | root.gap | 12px 12px -> 0px 0px
 printers-card | Printer card | layout=fleet, size=wide, printer=u1 | root.radius | 14px -> 16px
 printers-card | Printer card | layout=fleet, size=wide, printer=u1 | root.width | 526.6599731445312 -> 600
-printers-card | Status chip | state=default | label.color | --ink -> --muted
-printers-card | Status chip | state=default | root.fill | --sunken -> none
-printers-card | Status chip | state=default | root.gap | 4px 4px -> 5.6px 5.6px
-printers-card | Status chip | state=default | root.padding | 4px 8px 4px 8px -> 3.52px 8px 3.52px 8px
-printers-card | Status chip | state=default | root.radius | 6px -> 32px
-printers-card | Status chip | state=default | root.stroke | none -> --line
 printers-editor | Field | state=default | input.padding | 10px 12px 10px 12px -> 8.8px 12px 8.8px 12px
 printers-editor | Field | state=default | label.color | --ink -> --muted
 printers-editor | Field | state=default | label.text | --type-body-strong -> normal 400 14.4px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
@@ -239,69 +231,6 @@ printers-prusa | Field | state=focus | root.gap | 6px 6px -> 4.8px 4.8px
 printers-prusa | Field | state=focus | root.width | 320 -> 368
 printers-prusa | Field | state=focus | value.color | --muted -> rgb(0, 0, 0)
 printers-prusa | Field | state=focus | value.text | --type-body -> normal 400 14.4px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-readings | Reading tile | kind=detail, size=large, active=false | root.gap | 2px 2px -> 1.6px 1.6px
-printers-readings | Reading tile | kind=detail, size=large, active=false | root.padding | 8px 8px 8px 8px -> 9px 9px 9px 9px
-printers-readings | Reading tile | kind=detail, size=large, active=false | root.width | 219 -> 274.8
-printers-readings | Reading tile | kind=detail, size=large, active=true | caption.color | --thermal-heat -> --muted
-printers-readings | Reading tile | kind=detail, size=large, active=true | root.gap | 2px 2px -> 1.6px 1.6px
-printers-readings | Reading tile | kind=detail, size=large, active=true | root.padding | 8px 8px 8px 8px -> 9px 9px 9px 9px
-printers-readings | Reading tile | kind=detail, size=large, active=true | root.width | 105.5 -> 133.4
-printers-readings | Reading tile | kind=detail, size=small, active=false | root.gap | 1px 1px -> 1.6px 1.6px
-printers-readings | Reading tile | kind=detail, size=small, active=false | root.padding | 8px 8px 8px 8px -> 7px 7px 7px 7px
-printers-readings | Reading tile | kind=detail, size=small, active=true | caption.color | --thermal-heat -> --muted
-printers-readings | Reading tile | kind=detail, size=small, active=true | root.gap | 1px 1px -> 1.6px 1.6px
-printers-readings | Reading tile | kind=detail, size=small, active=true | root.padding | 8px 8px 8px 8px -> 7px 7px 7px 7px
-printers-settings | Toggle | checked=false, state=default | knob.fill | --surface -> --muted
-printers-settings | Toggle | checked=false, state=default | root.fill | --muted -> --sunken
-printers-settings | Toggle | checked=false, state=default | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-printers-settings | Toggle | checked=false, state=default | root.stroke | none -> --line
-printers-settings | Toggle | checked=false, state=default | root.width | 40 -> 44
-printers-settings | Toggle | checked=false, state=disabled | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-printers-settings | Toggle | checked=false, state=disabled | root.stroke | none -> --line
-printers-settings | Toggle | checked=false, state=disabled | root.width | 40 -> 44
-printers-settings | Toggle | checked=false, state=focus | knob.fill | --surface -> --muted
-printers-settings | Toggle | checked=false, state=focus | root.fill | --muted -> --sunken
-printers-settings | Toggle | checked=false, state=focus | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-printers-settings | Toggle | checked=false, state=focus | root.stroke | none -> --line
-printers-settings | Toggle | checked=false, state=focus | root.width | 40 -> 44
-printers-settings | Toggle | checked=true, state=default | knob.fill | --on-accent -> --surface
-printers-settings | Toggle | checked=true, state=default | root.fill | --accent -> --ink
-printers-settings | Toggle | checked=true, state=default | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-printers-settings | Toggle | checked=true, state=default | root.stroke | none -> --line
-printers-settings | Toggle | checked=true, state=default | root.width | 40 -> 44
-printers-settings | Toggle | checked=true, state=disabled | knob.fill | --muted -> --surface
-printers-settings | Toggle | checked=true, state=disabled | root.fill | --sunken -> --ink
-printers-settings | Toggle | checked=true, state=disabled | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-printers-settings | Toggle | checked=true, state=disabled | root.stroke | none -> --line
-printers-settings | Toggle | checked=true, state=disabled | root.width | 40 -> 44
-printers-settings | Toggle | checked=true, state=focus | knob.fill | --on-accent -> --surface
-printers-settings | Toggle | checked=true, state=focus | root.fill | --accent -> --ink
-printers-settings | Toggle | checked=true, state=focus | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-printers-settings | Toggle | checked=true, state=focus | root.stroke | none -> --line
-printers-settings | Toggle | checked=true, state=focus | root.width | 40 -> 44
-printers-timelapses | Chip | selected=false | label.color | --muted -> --ink
-printers-timelapses | Chip | selected=false | label.text | --type-body -> normal 600 14px 20px "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-timelapses | Chip | selected=false | root.gap | 6px 6px -> 0px 0px
-printers-timelapses | Chip | selected=false | root.padding | 6px 12px 6px 12px -> 8.8px 22px 8.8px 22px
-printers-timelapses | Chip | selected=false | root.radius | 999px -> 10px
-printers-timelapses | Chip | selected=false | root.stroke | --field -> --line
-printers-timelapses | Chip | selected=true | label.color | --ink -> --on-accent
-printers-timelapses | Chip | selected=true | label.text | --type-body-strong -> normal 600 14px 20px "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-timelapses | Chip | selected=true | root.fill | --sunken -> --accent
-printers-timelapses | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
-printers-timelapses | Chip | selected=true | root.padding | 6px 12px 6px 12px -> 8.8px 22px 8.8px 22px
-printers-timelapses | Chip | selected=true | root.radius | 999px -> 10px
-printers-timelapses | Chip | selected=true | root.stroke | --ink -> none
-projects-project-detail | Badge | kind=type | label.text | --type-label -> --type-secondary
-projects-project-detail | Badge | kind=type | root.padding | 6px 8px 6px 8px -> 3px 10px 3px 10px
-projects-project-detail | Chip | selected=false | label.color | --muted -> --ink
-projects-project-detail | Chip | selected=false | label.text | --type-body -> --type-body-strong
-projects-project-detail | Chip | selected=false | root.gap | 6px 6px -> 0px 0px
-projects-project-detail | Chip | selected=false | root.padding | 6px 12px 6px 12px -> 7.2px 12px 7.2px 12px
-projects-project-detail | Chip | selected=false | root.radius | 999px -> 10.4px
-projects-project-detail | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
-projects-project-detail | Chip | selected=true | root.padding | 6px 12px 6px 12px -> 7.2px 12px 7.2px 12px
-projects-project-detail | Chip | selected=true | root.radius | 999px -> 10.4px
 projects-project-detail | Field | state=default | input.padding | 10px 12px 10px 12px -> 10.4px 12px 10.4px 12px
 projects-project-detail | Field | state=default | input.radius | 10px -> 11.2px
 projects-project-detail | Field | state=default | label.color | --ink -> --muted
@@ -329,28 +258,3 @@ projects-project-detail | Field | state=focus | root.gap | 6px 6px -> 12px 12px
 projects-project-detail | Field | state=focus | root.width | 320 -> 478
 projects-project-detail | Field | state=focus | value.color | --muted -> --ink
 projects-project-detail | Field | state=focus | value.text | --type-body -> normal 400 14.4px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-ha-sensors | Chip | selected=false | label.color | --muted -> --ink
-settings-ha-sensors | Chip | selected=false | label.text | --type-body -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-ha-sensors | Chip | selected=false | root.gap | 6px 6px -> 0px 0px
-settings-ha-sensors | Chip | selected=false | root.padding | 6px 12px 6px 12px -> 8.8px 14.4px 8.8px 14.4px
-settings-ha-sensors | Chip | selected=true | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-ha-sensors | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
-settings-ha-sensors | Chip | selected=true | root.padding | 6px 12px 6px 12px -> 8.8px 14.4px 8.8px 14.4px
-settings-sign-in | Toggle | checked=false, state=default | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-settings-sign-in | Toggle | checked=false, state=disabled | knob.fill | --muted -> --surface
-settings-sign-in | Toggle | checked=false, state=disabled | root.fill | --sunken -> --muted
-settings-sign-in | Toggle | checked=false, state=disabled | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-settings-sign-in | Toggle | checked=false, state=focus | focus.offset | 2px -> 0px
-settings-sign-in | Toggle | checked=false, state=focus | focus.outline | 2px -> 1px
-settings-sign-in | Toggle | checked=false, state=focus | focus.ring | --accent -> auto
-settings-sign-in | Toggle | checked=false, state=focus | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-settings-sign-in | Toggle | checked=true, state=default | knob.fill | --on-accent -> --surface
-settings-sign-in | Toggle | checked=true, state=default | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-settings-sign-in | Toggle | checked=true, state=disabled | knob.fill | --muted -> --surface
-settings-sign-in | Toggle | checked=true, state=disabled | root.fill | --sunken -> --accent
-settings-sign-in | Toggle | checked=true, state=disabled | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
-settings-sign-in | Toggle | checked=true, state=focus | focus.offset | 2px -> 0px
-settings-sign-in | Toggle | checked=true, state=focus | focus.outline | 2px -> 1px
-settings-sign-in | Toggle | checked=true, state=focus | focus.ring | --accent -> auto
-settings-sign-in | Toggle | checked=true, state=focus | knob.fill | --on-accent -> --surface
-settings-sign-in | Toggle | checked=true, state=focus | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px

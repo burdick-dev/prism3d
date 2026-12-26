@@ -12,7 +12,7 @@ export function toggle(enabled: boolean | null, disabled = true, change?: () => 
       <p class="settings-page-release-label">Check for new releases</p>
       <p class="settings-page-release-small">${enabled === null ? "Admin only" : enabled ? "On" : "Off"}</p>
     </div>
-    <button type="button" class="switch settings-page-release-switch" role="switch" aria-label="Check for new releases"
+    <button type="button" class="switch" role="switch" aria-label="Check for new releases"
       aria-checked=${enabled ? "true" : "false"} ?disabled=${disabled} @click=${change}></button>
   </div>`;
 }

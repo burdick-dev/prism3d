@@ -113,9 +113,8 @@ function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, 
   }
 }
 
-function pseudoElement(part: string, tag: string) {
-  if (part === "knob") return tag === "printers-settings" ? "::before" : "::after";
-  return part === "tick" ? "::after" : null;
+function pseudoElement(part: string) {
+  return part === "knob" || part === "tick" ? "::after" : null;
 }
 
 function requirePaint(
@@ -128,7 +127,7 @@ function requirePaint(
 }
 
 export async function measure(locator: Locator, part: string, tag: string) {
-  const pseudo = pseudoElement(part, tag);
+  const pseudo = pseudoElement(part);
   const facts = await locator.evaluate(readStyles, {
     css,
     second,

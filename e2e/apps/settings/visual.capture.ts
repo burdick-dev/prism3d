@@ -118,6 +118,8 @@ test("capture every General card an Admin sees", async ({ page }, info) => {
     "shared/web/settings-card.css",
     "shared/web/help-controls.css",
     "shared/web/links.css",
+    "shared/web/chip.css",
+    "shared/web/toggle.css",
   ];
   const section = (name: string, view: string, css: string) => [
     `${root}/sections/${name}/${view}`,
@@ -133,6 +135,7 @@ test("capture every General card an Admin sees", async ({ page }, info) => {
   await capture(page, info, "settings", {
     categories: { locator: page.getByRole("navigation", { name: "Settings categories" }), sources: general },
     "sign-in-card": { locator: page.locator("#sign-in"), sources: section("sign-in", "sign-in.ts", "sign-in.css") },
+    "sign-in-toggle": { locator: page.getByRole("switch", { name: "Require sign-in" }), sources: shared },
     "appearance-card": { locator: card("Appearance"), sources: general },
     "theme-picker": { locator: page.getByRole("radiogroup", { name: "Theme" }), sources: general },
     "people-card": { locator: people, sources: peopleSources },

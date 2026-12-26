@@ -111,7 +111,7 @@ export function gallery(library: Library, controls: GalleryControls) {
   return html`<fieldset class="printers-timelapses-chips" aria-label="Filter by printer">
       ${chips.map(
         ([id, name]) => html`
-        <button class="printers-timelapses-button printers-timelapses-chip" type="button" aria-pressed=${active === id} @click=${() => controls.setFilter(id)}>${name}</button>
+        <button class="chip" type="button" aria-pressed=${active === id} @click=${() => controls.setFilter(id)}>${name}</button>
       `,
       )}
     </fieldset>

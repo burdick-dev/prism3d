@@ -99,11 +99,11 @@ export class FileBrowser {
       <input class="projects-project-detail-input" type="search" aria-label="Find files" placeholder="Find files, models or paths" .value=${query}
         @input=${(event: Event) => this.filter({ query: fieldValue(event) })}>
       <div class="projects-project-detail-browser-filters">
-        <button type="button" class="projects-project-detail-chip" aria-pressed=${pinned} @click=${() => this.filter({ pinned: !pinned })}>Pinned</button>
-        <button type="button" class="projects-project-detail-chip" aria-pressed=${branched} @click=${() => this.filter({ branched: !branched })}>Branched</button>
+        <button type="button" class="chip" aria-pressed=${pinned} @click=${() => this.filter({ pinned: !pinned })}>Pinned</button>
+        <button type="button" class="chip" aria-pressed=${branched} @click=${() => this.filter({ branched: !branched })}>Branched</button>
         <details><summary>${kind || "Type"}</summary><div class="browser-kinds">
           ${kinds.map(
-            (value) => html`<button type="button" class="projects-project-detail-chip" aria-pressed=${kind === value}
+            (value) => html`<button type="button" class="chip" aria-pressed=${kind === value}
             @click=${() => this.filter({ kind: kind === value ? "" : value })}>${value}</button>`,
           )}
         </div></details>
@@ -112,8 +112,8 @@ export class FileBrowser {
 
   private groupSwitch(folders: boolean) {
     return html`<fieldset aria-label="Group files by" class="projects-project-detail-browser-mode">
-      <button type="button" class="projects-project-detail-chip" aria-pressed=${!folders} @click=${() => this.changeGrouping(false)}>Models</button>
-      <button type="button" class="projects-project-detail-chip" aria-pressed=${folders} @click=${() => this.changeGrouping(true)}>Folders</button>
+      <button type="button" class="chip" aria-pressed=${!folders} @click=${() => this.changeGrouping(false)}>Models</button>
+      <button type="button" class="chip" aria-pressed=${folders} @click=${() => this.changeGrouping(true)}>Folders</button>
     </fieldset>`;
   }
 

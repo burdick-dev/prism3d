@@ -190,6 +190,22 @@ test("a newly reported printing state prevents submission even before the existi
   expect(view.writes).toEqual([]);
 });
 
+test("the active tool stays named with and without a reported target", async () => {
+  const dual = (target: number | null) =>
+    printer({
+      settable: ["Left", "Right"],
+      toolheads: [
+        { label: "Left", temperature: 30, target: 0, active: false },
+        { label: "Right", temperature: 221, target, active: true },
+      ],
+    });
+  const view = mount(dual(225));
+  const right = await view.screen.findByRole("button", { name: "Right 221° active · → 225°" });
+  expect(right.getAttribute("aria-expanded")).toBe("false");
+  view.element.printer = dual(null);
+  expect(await view.screen.findByRole("button", { name: "Right 221° active" })).toBe(right);
+});
+
 test("a tile marks a target reached only if it saw the heater approach it, for one minute", async () => {
   const at = (temperature: number) => printer({ toolheads: [{ label: "T1", temperature, target: 220, active: true }] });
   const view = mount(at(220));

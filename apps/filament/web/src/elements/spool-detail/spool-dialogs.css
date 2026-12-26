@@ -114,24 +114,6 @@ filament-spool-detail .filament-spool-detail-strong.danger {
   color: var(--danger);
 }
 
-filament-spool-detail .filament-spool-detail-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-6) var(--space-12);
-  border: 1px solid var(--field);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--muted);
-  font: var(--type-body);
-}
-
-filament-spool-detail .filament-spool-detail-chip.on {
-  border-color: var(--ink);
-  background: var(--sunken);
-  color: var(--ink);
-  font: var(--type-body-strong);
-}
-
 filament-spool-detail .filament-spool-detail-reason,
 filament-spool-detail .filament-spool-detail-bought-as {
   display: flex;

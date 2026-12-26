@@ -1,8 +1,9 @@
 use prism3d_contracts::storage::objects_v1::{LocationId, OwnerId, StorageError};
-use sea_query::{InsertStatement, LockType};
+use sea_query::{InsertStatement, LockType, SelectStatement};
 
 use super::{
-    Disposition, Expr, ExprTrait, OnConflict, Query, Store, Uuid, WRITES, Write, uncertain,
+    Disposition, Expr, ExprTrait, OnConflict, Query, State, Store, Uuid, WRITES, Write, exact,
+    uncertain,
 };
 use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, TransferRequest};
 use crate::registry::store::policies;
@@ -85,12 +86,47 @@ pub(super) fn journal(
         .take())
 }
 
+fn intent(owner: OwnerId, copy: TransferRequest) -> Result<SelectStatement, StorageError> {
+    let assignment = copy.assignment;
+    Ok(Query::select()
+        .column("source_location_id")
+        .from(TRANSFERS)
+        .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
+        .and_where(Expr::col("write_id").eq(Uuid::from(copy.id)))
+        .and_where(Expr::col("source_object_id").eq(Uuid::from(copy.reference.object)))
+        .and_where(Expr::col("subject_id").eq(assignment.subject.0))
+        .and_where(Expr::col("assignment_revision").eq(assignment.revision))
+        .and_where(Expr::col("policy_id").eq(assignment.policy.id))
+        .and_where(Expr::col("policy_revision").eq(assignment.policy.revision))
+        .and_where(Expr::col("finalized_ns").eq(copy.finalized_ns()?))
+        .take())
+}
+
+fn verified(write: &Write) -> Expr {
+    exact(write)
+        .and(Expr::col("state").eq(State::Verified as i16))
+        .and(Expr::col("sha256").eq(write.sha256.clone()))
+        .and(Expr::col("stamp").eq(write.stamp.clone()))
+        .and(Expr::col("release_id").is_null())
+}
+
+pub(in crate::registry) struct Transfer {
+    pub source: Write,
+    pub copy: Write,
+}
+
+impl Transfer {
+    pub fn switched(&self) -> bool {
+        self.source.backing_object_id == Some(self.copy.object_id)
+    }
+}
+
 impl Store {
     pub(in crate::registry) async fn transfer(
         &self,
         owner: OwnerId,
         copy: TransferRequest,
-    ) -> Result<Option<(Write, LocationId)>, StorageError> {
+    ) -> Result<Option<Transfer>, StorageError> {
         let id = Uuid::from(copy.id);
         let Some(write) = self.find_write(owner, Expr::col("write_id").eq(id)).await? else {
             return Ok(None);
@@ -98,26 +134,89 @@ impl Store {
         if !write.is_transfer || write.reference()?.content != copy.reference.content {
             return Err(StorageError::Conflict);
         }
-        let assignment = copy.assignment;
-        let query = Query::select()
-            .column("source_location_id")
-            .from(TRANSFERS)
-            .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
-            .and_where(Expr::col("write_id").eq(id))
-            .and_where(Expr::col("source_object_id").eq(Uuid::from(copy.reference.object)))
-            .and_where(Expr::col("subject_id").eq(assignment.subject.0))
-            .and_where(Expr::col("assignment_revision").eq(assignment.revision))
-            .and_where(Expr::col("policy_id").eq(assignment.policy.id))
-            .and_where(Expr::col("policy_revision").eq(assignment.policy.revision))
-            .and_where(Expr::col("finalized_ns").eq(copy.finalized_ns()?))
-            .take();
+        let query = intent(owner, copy)?;
         with_pool!(self, query, |pool, sql, args| {
             let location: Uuid = sqlx::query_scalar_with(sql, args)
                 .fetch_optional(pool)
                 .await
                 .map_err(uncertain)?
                 .ok_or(StorageError::Conflict)?;
-            Ok(Some((write, location.into())))
+            let source = self
+                .publication(owner, copy.reference.object)
+                .await?
+                .ok_or(StorageError::Uncertain)?;
+            if source.location_id != location || source.reference()? != copy.reference {
+                return Err(StorageError::Uncertain);
+            }
+            Ok(Some(Transfer {
+                source,
+                copy: write,
+            }))
         })
+    }
+
+    /// One statement orders the switch against release and concurrent switches.
+    /// PostgreSQL locks the accepted policy and assignment through the update;
+    /// SQLite serializes writers. No database lock spans backend I/O.
+    pub(in crate::registry) async fn switch(
+        &self,
+        owner: OwnerId,
+        request: TransferRequest,
+        transfer: &Transfer,
+    ) -> Result<bool, StorageError> {
+        let Transfer { source, copy } = transfer;
+        let mut policy = policies::accepted(owner, request.assignment);
+        policy
+            .and_where(Expr::col("initial_id").eq(source.location_id))
+            .and_where(Expr::col("destination_id").eq(copy.location_id));
+        let candidate = Query::select()
+            .column("object_id")
+            .from(WRITES)
+            .and_where(verified(copy))
+            .and_where(Disposition::Pending.predicate())
+            .lock(LockType::Share)
+            .take();
+        let mut update = Query::update();
+        update
+            .table(WRITES)
+            .value("backing_object_id", copy.object_id)
+            .and_where(verified(source))
+            .and_where(Disposition::Published.predicate())
+            .and_where(Expr::col("backing_object_id").is_null())
+            .and_where(Expr::col("location_id").in_subquery(intent(owner, request)?))
+            .and_where(Expr::exists(policy))
+            .and_where(Expr::exists(candidate));
+        with_pool!(self, update, |pool, sql, args| {
+            sqlx::query_with(sql, args)
+                .execute(pool)
+                .await
+                .map(|row| row.rows_affected() == 1)
+                .map_err(uncertain)
+        })
+    }
+
+    /// Follow only the private write journaled for this publication, never
+    /// another owner's object or a fallback to the retained original.
+    pub(in crate::registry) async fn backing(&self, source: Write) -> Result<Write, StorageError> {
+        let Some(backing) = source.backing_object_id else {
+            return Ok(source);
+        };
+        let selected = Query::select()
+            .column("write_id")
+            .from(TRANSFERS)
+            .and_where(Expr::col("owner_id").eq(source.owner_id))
+            .and_where(Expr::col("source_object_id").eq(source.object_id))
+            .and_where(Expr::col("source_location_id").eq(source.location_id))
+            .take();
+        let predicate = Expr::col("object_id")
+            .eq(backing)
+            .and(Expr::col("write_id").in_subquery(selected))
+            .and(Expr::col("state").eq(State::Verified as i16))
+            .and(Disposition::Pending.predicate())
+            .and(Expr::col("bytes").eq(source.bytes))
+            .and(Expr::col("sha256").eq(source.sha256));
+        self.find_write(source.owner_id.into(), predicate)
+            .await?
+            .ok_or(StorageError::Uncertain)
     }
 }

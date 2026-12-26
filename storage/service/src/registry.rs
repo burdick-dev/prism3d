@@ -25,6 +25,7 @@ pub use workspace::{
 };
 pub use writes::{LocalObjects, ReclaimCoordinator, ReclaimFence, ReclaimTarget};
 pub use writes::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
+pub use writes::{TierOutcome, TierStep, TieringOwner};
 pub use writes::{TransferRequest, TransferStatus};
 
 use std::collections::BTreeMap;

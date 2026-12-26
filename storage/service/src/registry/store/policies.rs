@@ -90,12 +90,14 @@ pub(super) fn accepted(owner: OwnerId, assignment: PolicyAssignment) -> sea_quer
         .column("subject_id")
         .from(ASSIGNMENTS)
         .and_where(assignment_is(owner, assignment))
+        .lock(sea_query::LockType::Share)
         .take();
     Query::select()
         .columns(COLUMNS)
         .from(POLICIES)
         .and_where(version_is(assignment.policy))
         .and_where(Expr::exists(selected))
+        .lock(sea_query::LockType::Share)
         .take()
 }
 

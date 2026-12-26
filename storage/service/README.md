@@ -95,7 +95,7 @@ the same thin-provisioned pool.
 
 Storage migration 10 starts with no policies or assignments. It does not
 change any existing location, default, reservation or publication. These
-in-process capabilities are not a Settings screen or a transfer worker.
+in-process capabilities do not start a worker or expose a Settings screen.
 
 Only `Admin` can list, save or remove named policies. Tiers must be distinct
 enrolled locations. Saving does not require the backend to be online; preview
@@ -161,13 +161,53 @@ length and SHA-256. If interrupted, retry the same operation:
 | Reserved | Copy only from the original live version and binding. |
 | Staged or verified | Verify the same candidate again, never overwrite it. |
 | Staging without a confirmed result | Report `Uncertain`; keep the charge and do not repeat I/O. |
+| Switched | Return the saved result without opening either backend. |
 
 The owner cannot publish or abandon the private copy through the ordinary
-write port. The source remains authoritative; an outstanding transfer blocks
-physical reclamation even if the owner releases its live reference. Policy
-changes stop further preparation, not the protection of existing copies.
-Switching placement and retiring or reconciling outstanding transfers are
-separate work. No packaged release starts these operations.
+write port. The source stays authoritative until `switch_transfer` succeeds.
+
+### Switching a finalized version
+
+Migration 12 adds a nullable backing object ID to the original publication.
+Existing publications keep serving their own bytes. The owner must confirm
+the selection is still authorized before requesting a switch. Storage opens
+the source and rechecks the destination bytes, then conditionally sets the
+backing ID in one statement against the live publication, verified candidate,
+transfer request, policy and owner assignment. The original `ObjectRef`,
+write receipts and owner release path do not change.
+
+After an ambiguous result, check `transfer_status` with the exact request.
+`Verified` still needs an authorized switch; `Switched` is a historical
+receipt, not proof of current availability. Admitted readers keep their
+original version. New reads use only the selected backing, even if it goes
+offline. Neither a switch nor a release frees either charge: the transfer
+continues to protect the original, and the private copy is not independently
+releasable. Transfer retirement is separate work.
+
+### Running an owner’s tiering worker
+
+`LocalObjects::run_tiering` is an opt-in background loop for independent
+versions. The release must pair the owner’s grant with its `TieringOwner`,
+supervise the task and signal shutdown before joining it. No packaged owner
+starts this loop yet. Projects must use its verified whole-project move.
+
+After each nonzero interval the worker asks for at most one journaled intent.
+The owner selects fairly, controls retry timing and supplies a permit for
+the exact finalized version. Storage checks the policy and reserves only for
+new work. It resumes confirmed progress without repeating an upload, obtains
+fresh owner approval before switching, and reports the result against the
+same request. Shutdown waits for the current attempt and report.
+
+- `Stay`: no move was due or the owner excluded new work, such as an active capture.
+- `Blocked`: the report names the failed step and `StorageError`, not a backend
+  path or credential. Lost eligibility after reservation is a block, not a
+  completed skip. Keep the intent and charge until reconciled.
+- `Switched`: the switch committed, possibly on a previous attempt. A lost
+  report can be replayed even when the destination is offline.
+
+A blocked item does not stop the loop. If the owner cannot select or durably
+record a result, the loop returns that error to its supervisor. Restart with
+the original journal and a fresh process grant, never a replacement write ID.
 
 ### Staging and publication
 

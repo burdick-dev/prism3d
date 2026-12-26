@@ -1,5 +1,5 @@
-//! Owner-requested preparation of an independent, finalized version. A copy
-//! never becomes a second publication and never switches the live binding.
+//! Owner-requested placement of an independent, finalized version.
+//! Only an explicit switch changes the backing of the original publication.
 
 use std::ops::Deref;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -8,7 +8,8 @@ use prism3d_contracts::storage::objects_v1::{
     ByteRange, LocationId, ObjectRef, OwnerGrant, OwnerId, StorageError, WriteId, WriteRequest,
 };
 
-use super::{LocalObjects, Reservation, State, TierPreview, TierUnit, Write};
+use super::{LocalObjects, Reservation, State, TierPreview, TierUnit, saved_stamp};
+use crate::registry::store::Transfer;
 use crate::registry::{LocalRegistry, PolicyAssignment};
 
 /// The owner journals this exact intent before asking Storage to copy.
@@ -40,10 +41,14 @@ pub enum TransferStatus {
     Reserved,
     Staged,
     Verified,
+    Switched,
 }
 
-fn progress(write: &Write) -> Result<TransferStatus, StorageError> {
-    match write.state {
+fn progress(transfer: &Transfer) -> Result<TransferStatus, StorageError> {
+    if transfer.switched() {
+        return Ok(TransferStatus::Switched);
+    }
+    match transfer.copy.state {
         State::Reserved => Ok(TransferStatus::Reserved),
         State::Staging => Err(StorageError::Uncertain),
         State::Staged => Ok(TransferStatus::Staged),
@@ -67,8 +72,8 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
     ) -> Result<Option<TransferStatus>, StorageError> {
         let owner = self.access.authorize(grant)?;
         let store = &self.registry.store;
-        if let Some((write, _)) = store.transfer(owner, request).await? {
-            return progress(&write).map(Some);
+        if let Some(transfer) = store.transfer(owner, request).await? {
+            return progress(&transfer).map(Some);
         }
         let policy = self.resolve_policy(grant, request.assignment).await?;
         let unit = TierUnit::Finalized {
@@ -81,7 +86,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             // In particular its reservation can consume the last free bytes.
             TierPreview::Blocked { reason, .. } => {
                 return match store.transfer(owner, request).await? {
-                    Some((write, _)) => progress(&write).map(Some),
+                    Some(transfer) => progress(&transfer).map(Some),
                     None => Err(reason),
                 };
             }
@@ -130,8 +135,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         request: TransferRequest,
     ) -> Result<TransferStatus, StorageError> {
         let owner = self.access.authorize(grant)?;
-        let (write, _) = self.transfer(owner, request).await?;
-        progress(&write)
+        progress(&self.transfer(owner, request).await?)
     }
 
     /// Copy from the live reader and verify the private destination. A staged
@@ -146,8 +150,13 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         request: TransferRequest,
     ) -> Result<(), StorageError> {
         let owner = self.access.authorize(grant)?;
-        let (mut write, source) = self.transfer(owner, request).await?;
-        let status = progress(&write)?;
+        let transfer = self.transfer(owner, request).await?;
+        let status = progress(&transfer)?;
+        if status == TransferStatus::Switched {
+            return Ok(());
+        }
+        let source = transfer.source.location();
+        let mut write = transfer.copy;
         self.check_transfer(grant, owner, request, source, write.location())
             .await?;
         if status == TransferStatus::Reserved {
@@ -158,18 +167,65 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             let mut reader = self.open_range(grant, request.reference, range).await?;
             self.stage_write(owner, &write, &mut *reader).await?;
             drop(reader);
-            (write, _) = self.transfer(owner, request).await?;
+            write = self.transfer(owner, request).await?.copy;
         }
         self.verify_write(owner, &write).await?;
         self.check_transfer(grant, owner, request, source, write.location())
             .await
     }
 
+    /// Commit a verified placement, or acknowledge an exact prior commit.
+    /// The owner must still authorize the finalized version. This receipt
+    /// does not imply the reference remains live or either copy can be freed.
+    ///
+    /// # Errors
+    /// Refuses unverified, released or changed selections and unavailable or
+    /// mismatched backends. Reconcile an ambiguous commit by transfer ID.
+    pub async fn switch_transfer(
+        &self,
+        grant: &OwnerGrant,
+        request: TransferRequest,
+    ) -> Result<(), StorageError> {
+        let owner = self.access.authorize(grant)?;
+        let transfer = self.transfer(owner, request).await?;
+        match progress(&transfer)? {
+            TransferStatus::Switched => return Ok(()),
+            TransferStatus::Reserved | TransferStatus::Staged => {
+                return Err(StorageError::Conflict);
+            }
+            TransferStatus::Verified => (),
+        }
+        if !transfer.source.is_live() {
+            return Err(StorageError::Missing);
+        }
+        let source = self
+            .destination(owner, transfer.source.location())
+            .await?
+            .readable(request.reference, saved_stamp(&transfer.source)?, ())
+            .await?;
+        let copy = &transfer.copy;
+        let candidate = self
+            .destination(owner, copy.location())
+            .await?
+            .verified_copy(copy.reference()?, saved_stamp(copy)?)
+            .await?;
+        let committed = self
+            .registry
+            .store
+            .switch(owner, request, &transfer)
+            .await?;
+        drop((source, candidate));
+        if committed || self.transfer(owner, request).await?.switched() {
+            return Ok(());
+        }
+        Err(StorageError::Conflict)
+    }
+
     async fn transfer(
         &self,
         owner: OwnerId,
         request: TransferRequest,
-    ) -> Result<(Write, LocationId), StorageError> {
+    ) -> Result<Transfer, StorageError> {
         self.registry
             .store
             .transfer(owner, request)

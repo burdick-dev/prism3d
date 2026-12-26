@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from tools.ci.visual_review import anthropic, evidence, github, https
 from tools.ci.visual_review.github import Document, Target
-from tools.ci.visual_review.report import read_report
+from tools.ci.visual_review.report import CAPTURES, MAX_JSON, read_report
 from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
 from tools.ci.visual_review.tests.rules_test import CARD, COLOR, NEW, OLD
 from tools.design.figma_tokens import to_text
@@ -112,6 +112,16 @@ class Evidence(unittest.TestCase):
         (change,) = evidence.review(PR, {}).findings
         self.assertEqual((change.change, change.reason), (COLOR, Reason.FIGMA))
 
+    def test_a_change_to_every_measurement_on_every_screen_still_fits_the_reader(self) -> None:
+        sources = [CARD, *(f"apps/printers/web/src/elements/card/a-long-source-name-{i}.css" for i in range(4))]
+        for screen, profile in CAPTURES:
+            for side, value in (("before", "0px none rgb(35, 38, 45)"), ("after", "0px none rgb(95, 100, 110)")):
+                row = {"sources": sources, "properties": {f"border-property-{i}": value for i in range(21)}}
+                path = self.root / side / screen / f"{profile}.json"
+                path.write_text(json.dumps({f"mapped-element-{i}": row for i in range(8)}))
+        self.render()
+        self.assertEqual(len(evidence.review(PR, {}).findings), len(CAPTURES) * 8 * 21)
+
     def test_verified_code_changes_receive_advice_but_the_provider_cannot_erase_an_unexplained_failure(self) -> None:
         self.files[0]["patch"] = "@@ -1 +1 @@\n-.card {display:grid}\n+.card {display:flex}"
         for side in ("before", "after"):
@@ -207,7 +217,7 @@ class Evidence(unittest.TestCase):
                 bundle.add(report, arcname=name)
             with self.assertRaises(KeyError):
                 read_report(archive, BASE)
-        report.write_bytes(report.read_bytes() + b" " * 524288)
+        report.write_bytes(report.read_bytes() + b" " * MAX_JSON)
         self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
 
     def test_empty_report_must_agree_with_measurements(self) -> None:

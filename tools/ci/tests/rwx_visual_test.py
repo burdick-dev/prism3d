@@ -62,6 +62,7 @@ class VisualSelection(unittest.TestCase):
             "tools/e2e/visual.py",
             "e2e/apps/printers/visual.capture.ts",
             "apps/filament/web/src/my-spools/__tests__/fixtures.ts",
+            "host/web/src/release-manifest.ts",
             "target/visual/main.zip",
         ):
             with self.subTest(path=path):

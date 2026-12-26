@@ -15,7 +15,7 @@ from tools.e2e.visual_report import Element, differences, read_element
 CAPTURES = tuple(product(SCREENS, ("desktop-light", "phone-dark")))
 SIDES = ("before", "after")
 MAX_ARCHIVE = 16 * 1024 * 1024
-MAX_JSON = 512 * 1024
+MAX_JSON = 3 * 1024 * 1024  # A report that reaches MAX_CHANGES, each naming several source paths.
 MAX_CHANGES = 3200  # 63 mapped targets x 2 profiles x 21 measurements today, with some headroom.
 
 

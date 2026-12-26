@@ -35,7 +35,7 @@ printers-readings .printers-readings-target-label {
   justify-content: center;
   gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-8) 0.875rem;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
 }
@@ -83,7 +83,7 @@ printers-readings .printers-readings-target-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
-  padding: 0.3125rem var(--space-10);
+  padding: var(--space-4) var(--space-10);
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--sunken);
@@ -130,7 +130,7 @@ printers-readings .printers-readings-target-actions {
 }
 
 printers-readings .printers-readings-target-action {
-  padding: 0.5625rem var(--space-16);
+  padding: var(--space-10) var(--space-16);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: transparent;

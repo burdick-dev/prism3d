@@ -3,7 +3,7 @@ printers-filament .printers-filament-assign {
   max-height: calc(100% - 4rem);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
@@ -35,7 +35,7 @@ printers-filament .printers-filament-assign-note {
 printers-filament .printers-filament-assign-reported {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--space-6);
 }
 
 printers-filament .printers-filament-assign-swatch {
@@ -49,7 +49,7 @@ printers-filament .printers-filament-assign-swatch {
 printers-filament .printers-filament-only {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--space-6);
   font: var(--type-secondary);
 }
 
@@ -66,8 +66,8 @@ printers-filament .printers-filament-assign-list {
 printers-filament .printers-filament-assign-row {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.45rem 0.6rem;
+  gap: var(--space-10);
+  padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-md);
   cursor: pointer;
 }
@@ -93,7 +93,7 @@ printers-filament .printers-filament-assign-actions {
 }
 
 printers-filament .printers-filament-assign-button {
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-10) var(--space-16);
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--accent);

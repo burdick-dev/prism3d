@@ -1,16 +1,16 @@
 printers-camera .printers-camera-floating {
   position: fixed;
   z-index: 20;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-xl);
   background: var(--scrim);
   box-shadow: 0 0.75rem 1.75rem color-mix(in srgb, var(--ink) 25%, transparent);
-  --camera-overlay-inset: clamp(0.4rem, 2.5cqi, 1rem);
+  --camera-overlay-inset: clamp(var(--space-6), 2.5cqi, var(--space-16));
   --camera-name-size: clamp(0.6875rem, 2.8cqi, 1rem);
   --camera-headline-size: clamp(0.8rem, 3.7cqi, 1.4rem);
   --camera-detail-size: clamp(0.625rem, 2.5cqi, 0.875rem);
   --camera-light-size: clamp(1.75rem, 9cqi, 3.25rem);
   --floating-control-size: clamp(1.5rem, 6.6cqi, 2.4rem);
-  --floating-control-gap: clamp(0.3rem, 1.8cqi, 0.75rem);
+  --floating-control-gap: clamp(var(--space-4), 1.8cqi, var(--space-12));
   --camera-identity-clearance: calc(
     3 *
     var(--floating-control-size) +
@@ -43,7 +43,7 @@ printers-camera[presentation="floating"] .printers-camera-feed-button {
   height: auto;
   aspect-ratio: 1;
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
 }
@@ -105,11 +105,11 @@ printers-camera:has(.printers-camera-feed:is(:fullscreen, [data-camera-fullscree
 /* The tile and floating viewer share the same overlays. */
 printers-camera .printers-camera-identity {
   position: absolute;
-  inset: var(--camera-overlay-inset, 0.75rem) auto auto var(--camera-overlay-inset, 0.75rem);
+  inset: var(--camera-overlay-inset, var(--space-12)) auto auto var(--camera-overlay-inset, var(--space-12));
   max-inline-size: calc(100% - var(--camera-identity-clearance, 9.5rem));
   display: grid;
   justify-items: start;
-  gap: 0.35rem;
+  gap: var(--space-6);
   pointer-events: none;
 }
 
@@ -120,11 +120,11 @@ printers-camera .printers-camera-notice {
 printers-camera .printers-camera-identity-pill {
   display: flex;
   align-items: center;
-  gap: 0.5em;
+  gap: var(--space-6);
   max-inline-size: 100%;
   min-inline-size: 0;
-  padding: 0.35em 0.75em;
-  border-radius: 2rem;
+  padding: var(--space-4) var(--space-10);
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--scrim) 83%, transparent);
   color: var(--on-scrim);
   font-size: var(--camera-name-size, 0.875rem);
@@ -163,7 +163,7 @@ printers-camera .printers-camera-print-overlay {
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: 2.2rem var(--camera-overlay-inset, var(--space-12)) calc(var(--camera-overlay-inset, var(--space-12)) + 3px);
+  padding: var(--space-32) var(--camera-overlay-inset, var(--space-12)) calc(var(--camera-overlay-inset, var(--space-12)) + var(--space-4));
   background: linear-gradient(transparent, color-mix(in srgb, var(--scrim) 92%, transparent));
   color: var(--on-scrim);
   pointer-events: none;

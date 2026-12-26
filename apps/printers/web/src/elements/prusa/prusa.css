@@ -11,8 +11,8 @@ printers-prusa:empty {
 printers-prusa .printers-prusa-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.4rem var(--space-16);
-  margin: 0 0 0.6rem;
+  gap: var(--space-6) var(--space-16);
+  margin: 0 0 var(--space-10);
   font: var(--type-body);
 }
 
@@ -107,7 +107,7 @@ printers-prusa .printers-prusa-dialog {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px color-mix(in srgb, var(--ink) 18%, transparent);
 }
 
@@ -117,8 +117,8 @@ printers-prusa .printers-prusa-dialog::backdrop {
 
 printers-prusa .printers-prusa-dialog-body {
   display: grid;
-  gap: 0.9rem;
-  padding: 1.75rem;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 printers-prusa .printers-prusa-title {
@@ -138,12 +138,14 @@ printers-prusa .printers-prusa-dialog-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-8);
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
 }
 
 printers-prusa .printers-prusa-form {
   display: grid;
   gap: var(--space-16);
+  /* Share the original inset with the dialog so the fields keep their width. */
+  padding: var(--space-20);
 }
 
 printers-prusa .printers-prusa-link {

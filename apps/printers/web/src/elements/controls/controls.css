@@ -42,7 +42,7 @@ printers-controls .printers-controls-stop {
   gap: var(--space-4);
   min-block-size: 2.75rem;
   border: 1px solid var(--field);
-  border-radius: 0.55rem;
+  border-radius: var(--radius-md);
 }
 
 printers-controls .printers-controls-icon-button {
@@ -53,7 +53,7 @@ printers-controls .printers-controls-icon-button {
 }
 
 printers-controls .printers-controls-stop {
-  padding: var(--space-4) 0.6rem;
+  padding: var(--space-4) var(--space-10);
   border-color: var(--danger);
   background: var(--danger-bg);
   color: var(--danger);
@@ -86,7 +86,7 @@ printers-controls .printers-controls-tooltip {
   inset-block-end: 100%;
   inset-inline-start: 0;
   border-block-end: 0.3rem solid transparent;
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
   padding: var(--space-4) var(--space-8);
   background: var(--accent) padding-box;
   color: var(--on-accent);
@@ -170,9 +170,9 @@ printers-controls .printers-controls-monitoring {
 }
 
 printers-controls .printers-controls-notice {
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--danger);
-  border-radius: 0.55rem;
+  border-radius: var(--radius-md);
   color: var(--danger);
   background: var(--danger-bg);
 }
@@ -183,7 +183,7 @@ printers-controls .printers-controls-confirm {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
 }
 
@@ -193,8 +193,8 @@ printers-controls .printers-controls-confirm::backdrop {
 
 printers-controls .printers-controls-confirm-body {
   display: grid;
-  gap: 0.9rem;
-  padding: 1.75rem;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 printers-controls .printers-controls-confirm-title {
@@ -212,5 +212,5 @@ printers-controls .printers-controls-confirm-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-8);
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
 }

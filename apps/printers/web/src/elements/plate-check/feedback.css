@@ -2,8 +2,8 @@ printers-plate-check .printers-plate-check-banner {
   margin: 0;
   color: var(--danger);
   background: var(--danger-bg);
-  border-radius: 0.7rem;
-  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
 }
 
 printers-plate-check .printers-plate-check-dialog {
@@ -12,7 +12,7 @@ printers-plate-check .printers-plate-check-dialog {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
 }
 
@@ -26,8 +26,8 @@ printers-plate-check .printers-plate-check-dialog::backdrop {
 
 printers-plate-check .printers-plate-check-dialog-body {
   display: grid;
-  gap: 0.9rem;
-  padding: 1.75rem;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 printers-plate-check .printers-plate-check-dialog-title {
@@ -38,7 +38,7 @@ printers-plate-check .printers-plate-check-dialog-title {
 
 printers-plate-check .printers-plate-check-dialog-actions {
   justify-content: flex-end;
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
 }
 
 printers-plate-check .printers-plate-check-danger:enabled {

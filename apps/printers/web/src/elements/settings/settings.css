@@ -39,7 +39,7 @@ printers-settings .printers-settings-dialog {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
 }
 
@@ -50,7 +50,7 @@ printers-settings .printers-settings-dialog::backdrop {
 printers-settings .printers-settings-dialog-body,
 printers-settings .printers-settings-options {
   display: grid;
-  gap: 0.875rem;
+  gap: var(--space-12);
 }
 
 printers-settings .printers-settings-controls {
@@ -59,7 +59,7 @@ printers-settings .printers-settings-controls {
 }
 
 printers-settings .printers-settings-dialog-body {
-  padding: clamp(var(--space-20), 4vw, var(--space-24));
+  padding: var(--space-24);
   font: var(--type-body);
 }
 
@@ -67,9 +67,15 @@ printers-settings .printers-settings-dialog-title {
   font: var(--type-headline);
 }
 
+@media (width < 600px) {
+  printers-settings .printers-settings-dialog-body {
+    padding: var(--space-20);
+  }
+}
+
 printers-settings .printers-settings-option {
   min-height: 2.75rem;
-  padding: var(--space-10) 0.875rem;
+  padding: var(--space-10) var(--space-12);
   border: 0;
   border-radius: var(--radius-lg);
   background: var(--sunken);

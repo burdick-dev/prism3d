@@ -13,20 +13,22 @@ def notes(tag: str) -> str:
     return f"Alpha build. Check release.json for your product's version. See {guide} for installation and verification."
 
 
+def owned(item: dict[str, Any], tag: str) -> bool:
+    return bool(
+        item["prerelease"]
+        and item["name"] == f"Prism3D {tag}"
+        and item["author"]["login"] == "github-actions[bot]"
+        and (item["body"] or "").startswith(notes(tag))
+    )
+
+
 def find(tag: str) -> dict[str, Any] | None:
     matches = [item for item in history.releases(include_drafts=True) if item["tag_name"] == tag]
     if not matches:
         return None
-    item = matches[0]
-    if (
-        len(matches) != 1
-        or not item["prerelease"]
-        or item["name"] != f"Prism3D {tag}"
-        or item["author"]["login"] != "github-actions[bot]"
-        or not (item["body"] or "").startswith(notes(tag))
-    ):
+    if len(matches) != 1 or not owned(matches[0], tag):
         raise EvidenceError(f"Unexpected release or draft for {tag}; inspect it before retrying")
-    return item
+    return matches[0]
 
 
 def missing(item: dict[str, Any], expected: dict[str, str]) -> list[str]:
@@ -40,13 +42,10 @@ def missing(item: dict[str, Any], expected: dict[str, str]) -> list[str]:
     return absent
 
 
-def publish(tag: str, directory: Path, downloads: dict[str, str]) -> None:
-    """Resume matching drafts, never overwrite an asset, and accept an exact completed retry."""
-    expected = {**downloads}
-    for name in ("SHA256SUMS", "digests.json", "release.json"):
-        expected[name] = sha256((directory / name).read_bytes())
-    target = [tag, "--repo", products.REPOSITORY]
-    flags = ["--verify-tag", "--prerelease", "--latest=false"]
+FLAGS = ("--verify-tag", "--prerelease", "--latest=false")
+
+
+def prepare(tag: str) -> dict[str, Any]:
     item = find(tag)
     if item is None:
         process.run(
@@ -54,8 +53,10 @@ def publish(tag: str, directory: Path, downloads: dict[str, str]) -> None:
                 "gh",
                 "release",
                 "create",
-                *target,
-                *flags,
+                tag,
+                "--repo",
+                products.REPOSITORY,
+                *FLAGS,
                 "--draft",
                 "--generate-notes",
                 "--title",
@@ -67,18 +68,29 @@ def publish(tag: str, directory: Path, downloads: dict[str, str]) -> None:
         item = find(tag)
     if item is None:
         raise EvidenceError(f"Cannot confirm draft creation for {tag}")
+    return item
+
+
+def complete(tag: str, release_id: int, expected: dict[str, str]) -> dict[str, Any]:
+    item = find(tag)
+    if not item or item["id"] != release_id or missing(item, expected):
+        raise EvidenceError(f"Cannot confirm uploaded assets for {tag}")
+    return item
+
+
+def publish(tag: str, directory: Path, downloads: dict[str, str]) -> None:
+    """Resume matching drafts, never overwrite an asset, and accept an exact completed retry."""
+    expected = downloads.copy()
+    for name in ("SHA256SUMS", "digests.json", "release.json"):
+        expected[name] = sha256((directory / name).read_bytes())
+    target = [tag, "--repo", products.REPOSITORY]
+    item = prepare(tag)
     absent = missing(item, expected)
-    if not item["draft"]:
-        return
     if absent:
-        expected_id = item["id"]
         process.run(["gh", "release", "upload", *target, *(directory / name for name in absent)])
-        item = find(tag)
-        if not item or item["id"] != expected_id or missing(item, expected):
-            raise EvidenceError(f"Cannot confirm uploaded assets for {tag}")
+        item = complete(tag, item["id"], expected)
     if item["draft"]:
-        process.run(["gh", "release", "edit", *target, *flags, "--draft=false"])
-    published = find(tag)
-    if not published or published["draft"] or published["id"] != item["id"]:
-        raise EvidenceError(f"Cannot confirm publication for {tag}")
-    missing(published, expected)
+        # gh release edit only applies --verify-tag when --tag is explicit.
+        process.run(["gh", "release", "edit", *target, *FLAGS, "--tag", tag, "--draft=false"])
+        if complete(tag, item["id"], expected)["draft"]:
+            raise EvidenceError(f"Cannot confirm publication for {tag}")

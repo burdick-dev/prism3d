@@ -54,6 +54,7 @@ class Announcement(unittest.TestCase):
         else:
             self.assertEqual(args[2], "edit")
             self.assertIn("--draft=false", args)
+            self.assertEqual(args[args.index("--tag") + 1], TAG)
             self.items[0].update(draft=False, immutable=True)
 
     def publish(self) -> None:

@@ -34,15 +34,19 @@ class Request:
     review_unknown: str
 
     def __post_init__(self) -> None:
+        calver.validate(self.month, self.channel, self.revision)
         if (
-            not isinstance(self.month, str)
-            or self.channel not in calver.CHANNELS
-            or (self.revision is not None and type(self.revision) is not int)
-            or not isinstance(self.include, list)
+            not isinstance(self.include, list)
             or any(not isinstance(name, str) for name in self.include)
             or not isinstance(self.exclude, dict)
             or not isinstance(self.review_unknown, str)
-            or any(not isinstance(reason, str) or not reason.strip() for reason in self.exclude.values())
+        ):
+            raise EvidenceError("Invalid release options")
+        self.check_overrides()
+
+    def check_overrides(self) -> None:
+        if (
+            any(not isinstance(reason, str) or not reason.strip() for reason in self.exclude.values())
             or not (set(self.include) | self.exclude.keys()) <= SHIPPING
             or set(self.include) & self.exclude.keys()
         ):
@@ -91,10 +95,21 @@ def select(
             affected = impact.classify(path, consumers)
             if affected is None:
                 unknown.add(path)
-            else:
-                for unit in units & affected:
-                    reasons[unit].append(path)
+                continue
+            for unit in units & affected:
+                reasons[unit].append(path)
     return reasons, sorted(unknown)
+
+
+def apply_review(request: Request, reasons: dict[str, list[str]], unknown: list[str]) -> frozenset[str]:
+    for unit in request.include:
+        reasons[unit].append("explicit inclusion")
+    if unknown:
+        for unit in products.ALL:
+            reasons[unit].append("unclassified inputs require review")
+    if reasons["postgres"] and request.exclude:
+        raise EvidenceError("Cannot exclude a consumer from the initial or shared chart release")
+    return frozenset(unit for unit in products.ALL if reasons[unit] and unit not in request.exclude)
 
 
 def generate(
@@ -107,14 +122,7 @@ def generate(
 ) -> Plan:
     version = calver.propose(tags, request.month, request.channel, request.revision)
     reasons, unknown = select(previous, sha, consumers, diff)
-    for unit in request.include:
-        reasons[unit].append("explicit inclusion")
-    if unknown:
-        for unit in products.ALL:
-            reasons[unit].append("unclassified inputs require review")
-    if reasons["postgres"] and request.exclude:
-        raise EvidenceError("Cannot exclude a consumer from the initial or shared chart release")
-    selected = frozenset(unit for unit in products.ALL if reasons[unit] and unit not in request.exclude)
+    selected = apply_review(request, reasons, unknown)
     prior = entries(previous)
     review = {
         "request": asdict(request),
@@ -128,8 +136,8 @@ def generate(
         "unclassified": unknown,
         "selected": sorted(selected),
         "unavailable": list(UNAVAILABLE),
-        "downloads": sorted(products.archives(version, selected)) if selected else [],
-        "oci": sorted(products.references(version, selected)) if selected else [],
+        "downloads": products.archives(version, selected),
+        "oci": products.references(version, selected),
         "upgrade": ALPHA_UPGRADE if request.channel == "alpha" else None,
     }
     return Plan(review, previous)
@@ -166,10 +174,10 @@ def approved(version: str, sha: str, *, announcing: bool = False) -> Plan:
         request = Request(**review["request"])
     except (TypeError, KeyError) as error:
         raise EvidenceError("Expected a reviewed release plan in the tag annotation") from error
-    if request.channel != "alpha" or calver.alpha_key(version) is None:
+    if request.channel != "alpha":
         raise EvidenceError("Only alpha publication is enabled")
     result = candidate(request, sha, pushed=tag, announcing=announcing)
-    if encoded(review) != encoded(result.review) or review["tag"] != tag:
+    if encoded(review) != encoded(result.review) or result.review["tag"] != tag:
         raise EvidenceError("Stale plan: review the commit, version, inputs and published baseline again")
     if not result.units or (review["unclassified"] and not request.review_unknown.strip()):
         raise EvidenceError("Cannot publish a no-op or unreviewed inputs")
@@ -218,7 +226,9 @@ def main(argv: Sequence[str]) -> int:
         if process.output(["git", "status", "--porcelain"]):
             raise ToolError("Check out a clean reviewed commit before planning")
         sha = process.output(["git", "rev-parse", "HEAD"]).strip()
-        process.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], capture=True)
+        ancestry = ["git", "merge-base", "--is-ancestor", sha, "origin/main"]
+        if process.run(ancestry, capture=True, check=False).returncode:
+            raise ToolError("Release source must be a reviewed commit on origin/main")
         result = candidate(request, sha)
         print(encoded(result.review).rstrip() if args.json else summary(result))
         if result.review["unclassified"] and not request.review_unknown.strip():

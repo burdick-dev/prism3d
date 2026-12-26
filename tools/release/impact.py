@@ -146,26 +146,7 @@ def _non_product(path: str) -> bool:
     )
 
 
-def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | None:
-    """Return affected units, an empty set for a known non-input, or None for owner review."""
-    if path.startswith("deploy/charts/"):
-        return PACKAGE_UNITS.get(path.split("/", 3)[2])
-    for bundle in BUNDLES:
-        if path in bundle.files:
-            return PACKAGE_UNITS.get(bundle.product)
-    if path in FILAMENT_INPUTS:
-        return FILAMENT
-    if path in SHARED_INPUTS:
-        return BOTH
-
-    # Help is packaged content, even when written in Markdown.
-    owner = browser_apps.app_owner(path)
-    if path.startswith("apps/") and owner is None:
-        return None
-    if owner and path.startswith(f"apps/{owner}/help/"):
-        return _installed_in({owner})
-    if _non_product(path):
-        return frozenset()
+def _payload(path: str, owner: str | None, consumers: Mapping[str, set[str]]) -> frozenset[str] | None:
     if path in WORKSHOP_INPUTS or path.startswith(WORKSHOP_TREES):
         return WORKSHOP
     if path.startswith(SHARED_TREES):
@@ -175,3 +156,31 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     if owner and path.startswith((f"apps/{owner}/service/", f"apps/{owner}/web/", "crates/filament/")):
         return _installed_in(browser_apps.publication_owners(path, consumers) or {owner})
     return None
+
+
+def _package(path: str) -> frozenset[str] | None:
+    if path.startswith("deploy/charts/"):
+        return PACKAGE_UNITS.get(path.split("/", 3)[2])
+    for bundle in BUNDLES:
+        if path in bundle.files:
+            return PACKAGE_UNITS.get(bundle.product)
+    if path in FILAMENT_INPUTS:
+        return FILAMENT
+    if path in SHARED_INPUTS:
+        return BOTH
+    return None
+
+
+def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | None:
+    """Return affected units, an empty set for a known non-input, or None for owner review."""
+    if package := _package(path):
+        return package
+    owner = browser_apps.app_owner(path)
+    if path.startswith("apps/") and owner is None:
+        return None
+    # Help is packaged content, even when written in Markdown.
+    if owner and path.startswith(f"apps/{owner}/help/"):
+        return _installed_in({owner})
+    if _non_product(path):
+        return frozenset()
+    return _payload(path, owner, consumers)

@@ -69,8 +69,7 @@ def _next_counter(versions: list[_Version], line: tuple[int, int, int], channel:
     return counter + 1
 
 
-def propose(tags: Iterable[str], month: str, channel: str, revision: int | None = None) -> str:
-    """Continue or promote the latest line this month unless the owner selects a specific revision."""
+def validate(month: str, channel: str, revision: int | None) -> None:
     if not isinstance(month, str) or not MONTH.fullmatch(month):
         raise VersionError(Reason.BAD_MONTH)
     if channel not in CHANNELS:
@@ -78,6 +77,10 @@ def propose(tags: Iterable[str], month: str, channel: str, revision: int | None 
     if revision is not None and (type(revision) is not int or not 0 <= revision < 10**MAX_VERSION_LENGTH):
         raise VersionError(Reason.BAD_REVISION)
 
+
+def propose(tags: Iterable[str], month: str, channel: str, revision: int | None = None) -> str:
+    """Continue or promote the latest line this month unless the owner selects a specific revision."""
+    validate(month, channel, revision)
     year, number = map(int, month.split("."))
     versions = [v for tag in tags if tag.startswith("v") and (v := _parse(tag[1:]))]
     if revision is None:

@@ -339,6 +339,29 @@ def check_unchanged(approved: planner.Plan) -> None:
             raise ReleaseError(Reason.ALIAS_DRIFT, image.repository)
 
 
+def finish(operation: str, directory: Path, evidence: manifest.Evidence, approved: planner.Plan) -> None:
+    """Only public verification creates the matrix. Promotion and announcement must reproduce it."""
+    version, units = evidence.version, evidence.units
+    path = directory / "release.json"
+    if operation == "verify":
+        for public in verify(version, directory, units):
+            print("Public:", public)
+        record = manifest.release(evidence, datetime.now(UTC).date().isoformat(), approved.previous)
+        path.write_text(manifest.encoded(record))
+        return
+    verified = manifest.document(path.read_text())
+    expected = manifest.release(evidence, verified.get("verified_on", ""), approved.previous)
+    if verified != expected:
+        raise ReleaseError(Reason.INCOMPLETE_MANIFEST)
+    if operation == "promote":
+        check_unchanged(approved)
+        promote(version, directory, units)
+    elif operation == "announce":
+        announce.publish(f"v{version}", directory, evidence.downloads)
+    else:
+        raise ReleaseError(Reason.MISSING_CONTEXT)
+
+
 def execute(operation: str, argument: str, version: str, sha: str, approved: planner.Plan) -> None:
     """Every stage uses the same selection, including on a fresh runner after a failure."""
     units = approved.units
@@ -358,24 +381,7 @@ def execute(operation: str, argument: str, version: str, sha: str, approved: pla
         return
     digests = manifest.document((directory / "digests.json").read_text())
     evidence = manifest.Evidence(version, sha, units, downloads, digests)
-    path = directory / "release.json"
-    if operation == "verify":
-        for public in verify(version, directory, units):
-            print("Public:", public)
-        record = manifest.release(evidence, datetime.now(UTC).date().isoformat(), approved.previous)
-        path.write_text(manifest.encoded(record))
-        return
-    verified = manifest.document(path.read_text())
-    expected = manifest.release(evidence, verified.get("verified_on", ""), approved.previous)
-    if verified != expected:
-        raise ReleaseError(Reason.INCOMPLETE_MANIFEST)
-    if operation == "promote":
-        check_unchanged(approved)
-        promote(version, directory, units)
-    elif operation == "announce":
-        announce.publish(f"v{version}", directory, downloads)
-    else:
-        raise ReleaseError(Reason.MISSING_CONTEXT)
+    finish(operation, directory, evidence, approved)
 
 
 def release(operation: str, argument: str | None, env: Mapping[str, str]) -> None:

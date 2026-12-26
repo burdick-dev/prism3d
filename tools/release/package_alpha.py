@@ -354,18 +354,23 @@ def private_output(text: str) -> Path:
     return out
 
 
-def package(version_text: str, out_text: str, root_text: str = ".", units: frozenset[str] = ALL) -> None:
-    """Stage only the selected charts and Compose downloads into an empty output directory."""
-    version = parse_version(version_text)
+def selection(root: Path, units: frozenset[str]) -> tuple[list[Chart], list[Bundle]]:
     if not products.valid_selection(units):
         raise PackagingError(Reason.INVALID_SELECTION)
-    root = Path(os.path.realpath(root_text))
     charts = [chart for chart in CHARTS if chart.name in products.charts(units)]
     bundles = [bundle for bundle in BUNDLES if bundle.product in products.bundles(units)]
     for chart in charts:
         path = root / "deploy" / "charts" / chart.source / "Chart.yaml"
         if not path.is_file():
             raise PackagingError(Reason.MISSING_CHART, str(path))
+    return charts, bundles
+
+
+def package(version_text: str, out_text: str, root_text: str = ".", units: frozenset[str] = ALL) -> None:
+    """Stage only the selected charts and Compose downloads into an empty output directory."""
+    version = parse_version(version_text)
+    root = Path(os.path.realpath(root_text))
+    charts, bundles = selection(root, units)
     if not re.search(r"mikefarah.*yq.*version v4\.", process.output(["yq", "--version"])):
         raise PackagingError(Reason.WRONG_YQ)
     env = {**os.environ, "LC_ALL": "C", "KUBECONFIG": "/dev/null", "COPYFILE_DISABLE": "1", **images(version, units)}

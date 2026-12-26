@@ -46,15 +46,7 @@ def evidence(version: str, assets: dict[str, str]) -> Evidence:
     return build
 
 
-def baseline(items: list[dict[str, Any]], channel: str) -> dict[str, Any]:
-    """Reconstruct the last actual download per unit and compare with the published matrix."""
-    if channel != "alpha":
-        # Other channels are planning-only. Do not borrow an alpha installation as their history.
-        for item in items:
-            if (channel == "stable" and not item["prerelease"]) or f"-{channel}." in item["tag_name"]:
-                raise EvidenceError(f"Review {channel} release history before enabling this channel")
-        return {}
-
+def alpha_history(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     candidates = {}
     for item in items:
         tag = item["tag_name"]
@@ -66,29 +58,47 @@ def baseline(items: list[dict[str, Any]], channel: str) -> dict[str, Any]:
             raise EvidenceError(f"Unrecognized published alpha: {tag}")
     if not candidates:
         raise EvidenceError("Missing published alpha history; do not infer a baseline from Git tags")
+    return [candidates[key] for key in sorted(candidates, reverse=True)]
 
-    latest = candidates[max(candidates)]
-    records: dict[str, dict[str, Any]] = {}
-    for key in sorted(candidates, reverse=True):
-        item = candidates[key]
+
+def reconstruct(current: Evidence, older: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Fetch digests once per originating release, even after many skipped releases."""
+    records = {unit: current.record(unit, updated=True) for unit in current.units}
+    for item in older:
+        missing = products.ALL - records.keys()
+        if not missing:
+            break
         version = item["tag_name"][1:]
         assets = inventory(item)
-        # At most one download of digests.json per unit, even after many skipped releases.
-        missing = products.ALL - records.keys()
-        if item is not latest and not (assets.keys() & set(products.archives(version, frozenset(missing)))):
+        if assets.keys().isdisjoint(products.archives(version, frozenset(missing))):
             continue
         build = evidence(version, assets)
-        if item is latest:
-            current = build
-            published = {} if version == LEGACY else asset(version, "release.json", assets)
         for unit in missing & build.units:
-            records[unit] = build.record(unit, updated=item is latest)
-        if records.keys() >= products.ALL:
-            break
+            records[unit] = build.record(unit, updated=False)
     if not records.keys() >= products.ALL:
         raise EvidenceError("Incomplete product history; review missing packages")
+    return records
+
+
+def alpha_baseline(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Reconstruct the last actual download per unit and compare with the published matrix."""
+    latest, *older = alpha_history(items)
+    assets = inventory(latest)
+    current = evidence(latest["tag_name"][1:], assets)
+    records = reconstruct(current, older)
+    published = {} if current.version == LEGACY else asset(current.version, "release.json", assets)
     day = published.get("verified_on", latest["published_at"][:10])
     expected = matrix(current, day, records)
     if current.version != LEGACY and (published != expected or day > latest["published_at"][:10]):
         raise EvidenceError("Release matrix does not match immutable package, digest and Git history")
     return {**expected, "published_at": latest["published_at"]}
+
+
+def baseline(items: list[dict[str, Any]], channel: str) -> dict[str, Any]:
+    if channel == "alpha":
+        return alpha_baseline(items)
+    # Other channels are planning-only. Do not borrow an alpha installation as their history.
+    for item in items:
+        if (channel == "stable" and not item["prerelease"]) or f"-{channel}." in item["tag_name"]:
+            raise EvidenceError(f"Review {channel} release history before enabling this channel")
+    return {}

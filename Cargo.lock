@@ -5204,7 +5204,7 @@ name = "prism3d-host"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures-util",
  "prism3d-ai",

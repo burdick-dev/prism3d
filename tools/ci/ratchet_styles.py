@@ -1,4 +1,4 @@
-"""Count raw colors and type in production element styles, not in artwork or application data."""
+"""Count raw color, type, spacing and radius in production element styles."""
 
 import re
 from collections import Counter
@@ -9,6 +9,8 @@ from tools.design.token_outputs import CANVAS, CANVAS_COLOR, STYLESHEET, css_nam
 
 RAW_COLOR = "raw-color"
 RAW_TYPE = "raw-type"
+RAW_SPACING = "raw-spacing"
+RAW_RADIUS = "raw-radius"
 WEB_STYLE = re.compile(r"(?:apps/[^/]+|host|shared)/web/.+\.(?:css|tsx?)")
 FIXTURE = re.compile(r"/(?:__fixtures__|fixtures?)/|[./_-](?:fixtures?|test|spec)\.(?:css|tsx?)$")
 
@@ -45,6 +47,26 @@ TYPE_PROPERTIES = {"font", "font-size", "font-weight", "line-height", "font-fami
 GLOBAL = {"inherit", "initial", "revert", "revert-layer", "unset"}
 TYPE_TOKEN = re.compile(r"(?i:var)\(\s*--(?:type-[\w-]+|font)\s*\)")
 WITH_FALLBACK = re.compile(r"(?i:var)\(\s*--[\w-]+\s*,\s*(.*)\)", re.DOTALL)
+SPACING = re.compile(
+    r"(?:padding|margin)(?:-(?:top|right|bottom|left|(?:block|inline)(?:-start|-end)?))?"
+    r"|(?:grid-)?(?:row-|column-)?gap"
+)
+RADIUS = re.compile(r"border-(?:(?:top|bottom)-(?:left|right)-|(?:start|end)-(?:start|end)-)?radius")
+# A dimension must not be part of a custom property name like --gap-2px. Count lengths,
+# not percentages, unitless factors or angles in functions such as calc() and sin().
+LENGTH = re.compile(
+    r"(?<![\w.-])([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)"
+    r"(?:px|cm|mm|q|in|pc|pt|r?(?:em|ex|cap|ch|ic|lh)|(?:[sld]?v|cq)(?:w|h|i|b|min|max))(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def size_rule(name: str) -> str | None:
+    if SPACING.fullmatch(name):
+        return RAW_SPACING
+    if RADIUS.fullmatch(name):
+        return RAW_RADIUS
+    return None
 
 
 def raw_colors(name: str, value: str) -> int:
@@ -77,7 +99,7 @@ def handwritten_styles(path: str, text: str) -> Iterator[Declaration]:
 
 
 def style_counts(path: str, text: str) -> Counter[str]:
-    """Count each raw color and each fixed type declaration separately."""
+    """Count each raw color, length and fixed type declaration separately."""
     counts: Counter[str] = Counter()
     if not WEB_STYLE.fullmatch(path) or FIXTURE.search(path):
         return counts
@@ -87,4 +109,6 @@ def style_counts(path: str, text: str) -> Counter[str]:
             counts[RAW_COLOR] += raw_colors(name, declaration.value)
         if name in TYPE_PROPERTIES and declaration.exception != RAW_TYPE and raw_type(declaration.value):
             counts[RAW_TYPE] += 1
+        if (rule := size_rule(name)) and declaration.exception != rule:
+            counts[rule] += sum(float(number) != 0 for number in LENGTH.findall(declaration.value))
     return counts

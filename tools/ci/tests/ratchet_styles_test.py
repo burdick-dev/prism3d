@@ -61,7 +61,7 @@ class Colors(unittest.TestCase):
           #abc.white:hover { /* color: blue; */ animation-name: red; grid-area: green;
             content: '}; color: #abc;'; fill: url(#abc);
             background: url("data:image/svg+xml;red,#fff") transparent;
-            color: inherit; stroke: var(--filament-color); padding: 12px; border-radius: 5px }
+            color: inherit; stroke: var(--filament-color); padding: var(--space-12); border-radius: 50% }
         }
         """
         self.assertEqual(counts(css), {})
@@ -95,6 +95,46 @@ class Type(unittest.TestCase):
         self.assertEqual(counts(css), {})
 
 
+class Sizes(unittest.TestCase):
+    def test_each_length_counts_in_shorthands_math_and_fallbacks_even_on_scale(self) -> None:
+        css = """
+        x { padding: 0 .5rem 8px 1EM; margin: auto -2px;
+            gap: clamp(1rem, 3vw, var(--gap, 12px)) calc(var(--space-8) - 1px);
+            border-radius: var(--radius-sm) 8px / 50% 1.2rem 999px }
+        """
+        self.assertEqual(counts(css), {"raw-spacing": 8, "raw-radius": 3})
+
+    def test_physical_logical_and_grid_forms_count_in_static_lit_css(self) -> None:
+        source = """
+        const data = `padding: 10px`;
+        const styles = css`x {
+          margin-block: 2ch; padding-inline-end: 1ex; padding-left: 3px; margin-TOP: -1.5em;
+          column-gap: 1cqi; row-gap: 2dvmin; grid-gap: 1pt; grid-row-gap: 1cm; grid-column-gap: 2mm;
+          border-top-right-radius: ${radius}px 1rem; border-end-start-radius: 1e-2in;
+        }`;
+        """
+        self.assertEqual(counts(source, "host/web/src/item.ts"), {"raw-spacing": 9, "raw-radius": 2})
+
+    def test_only_lengths_in_spacing_and_corner_properties_count(self) -> None:
+        css = """
+        x { margin: auto 0 0px -.0rem; padding: 2% calc(var(--space-8) * 2);
+            gap: normal; padding-block: inherit; margin-inline: revert-layer;
+            gap: var(--custom-2px, var(--space-4)); border-radius: 50% / var(--radius-sm);
+            --gap: 1px; scroll-margin: 2em; scroll-padding: 1rem; inset: 3px; left: 4px;
+            height: 5px; width: 8rem; top: 6px; border-width: 7px; content: 'gap: 1px' }
+        """
+        self.assertEqual(counts(css), {})
+
+    def test_a_reason_exempts_only_that_rule_on_the_next_declaration(self) -> None:
+        css = """
+        x { /* allow-raw-spacing: Fixed phone tile would overflow. */ gap: 1px;
+            gap: 2px; /* allow-raw-radius: Logo artwork. */ border-radius: 1.68px;
+            /* allow-raw-spacing:  */ margin: 1em;
+            /* allow-raw-spacing: Not a corner exception. */ border-radius: 3px }
+        """
+        self.assertEqual(counts(css), {"raw-spacing": 2, "raw-radius": 1})
+
+
 class Scope(unittest.TestCase):
     def test_app_host_and_shared_styles_count_but_tests_fixtures_and_the_site_do_not(self) -> None:
         for root in ("apps/projects/web", "host/web", "shared/web"):
@@ -113,9 +153,8 @@ class Scope(unittest.TestCase):
             "e2e/fake.ts",
         ):
             with self.subTest(path=path):
-                self.assertEqual(
-                    counts("x { color: red }" if path.endswith(".css") else "css`x { color: red }`", path), {}
-                )
+                css = "x { color: red; padding: 1rem; border-radius: 3px }"
+                self.assertEqual(counts(css if path.endswith(".css") else f"css`{css}`", path), {})
 
     def test_only_generated_values_are_exempt_not_handwritten_canvas_rules_or_namesakes(self) -> None:
         css = ":root { --bg: #abcdef; color: red; font-size: 2rem }"
@@ -168,14 +207,14 @@ class StyleBudget(unittest.TestCase):
             run(["git", "init", "-q"], cwd=root)
             sheet = root / SHEET
             sheet.parent.mkdir(parents=True)
-            sheet.write_text("x { color: red; background: blue; font-weight: bold }")
+            sheet.write_text("x { color: red; background: blue; font-weight: bold; gap: 1rem; border-radius: 1px }")
             run(["git", "add", SHEET], cwd=root)
             budget = root / "budget"
             args = ["source", "--budget", str(budget)]
             budget.write_text(f"raw-color {SHEET} 1\n")
             self.assertEqual(main([*args, "--update"]), 1)
             self.assertEqual(parse(budget.read_text()), {("raw-color", SHEET): 1})
-            budget.write_text(f"raw-color {SHEET} 2\nraw-type {SHEET} 1\n")
+            budget.write_text(f"raw-color {SHEET} 2\nraw-type {SHEET} 1\nraw-spacing {SHEET} 1\nraw-radius {SHEET} 1\n")
             self.assertEqual(main(args), 0)
             sheet.write_text("x { color: red; background: var(--surface); font: var(--type-body) }")
             self.assertEqual(main(args), 1)

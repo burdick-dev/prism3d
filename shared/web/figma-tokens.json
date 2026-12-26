@@ -535,5 +535,130 @@
         "app.prism3d.textCase": "ORIGINAL"
       }
     }
+  },
+  "space": {
+    "$type": "dimension",
+    "2": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Hairline gap. Between a label and its value in a tight tile."
+    },
+    "4": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Tight gap. Between an icon or dot and its text."
+    },
+    "6": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "$description": "Small gap. Between items in a compact row."
+    },
+    "8": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Default gap inside a control. Padding of small tiles and chips."
+    },
+    "10": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "$description": "Vertical padding of buttons and fields."
+    },
+    "12": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Gap between parts of a card. Padding of small cards."
+    },
+    "16": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Card padding. Horizontal padding of buttons."
+    },
+    "20": {
+      "$value": {
+        "value": 20,
+        "unit": "px"
+      },
+      "$description": "Gap between sections of a page."
+    },
+    "24": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "Page padding. Gap between cards in a grid."
+    },
+    "32": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "Padding of page sections. Gap between groups on a page."
+    },
+    "40": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      },
+      "$description": "Outer padding of a page on desktop."
+    },
+    "48": {
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      },
+      "$description": "Largest page padding. Space above and below a page footer."
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "sm": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "$description": "Chips, badges, and small inline parts."
+    },
+    "md": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Tiles, fields, and menu items."
+    },
+    "lg": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "$description": "Buttons and inset panels."
+    },
+    "xl": {
+      "$value": {
+        "value": 14,
+        "unit": "px"
+      },
+      "$description": "Cards, dialogs, and sheets."
+    },
+    "pill": {
+      "$value": {
+        "value": 999,
+        "unit": "px"
+      },
+      "$description": "Fully rounded ends. Pills, toggles, and round buttons."
+    }
   }
 }

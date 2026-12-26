@@ -33,9 +33,9 @@ pub use home_assistant::{
 pub use printers::print_records::RecordedPrints;
 pub use printers::usage::UsageFeed;
 pub use printers::{
-    BambuTrust, BuddyTargets, Cameras, Changes, MaterialsPort, NewPrinter, PlacementPort, Protocol,
-    Sessions, buddy_camera_routes, lock_idle, reported_hardware, resume, run_timelapses, transfer,
-    u1,
+    BambuTrust, BuddyTargets, Cameras, Changes, ClipStorage, ClipStorageError, MaterialsPort,
+    NewPrinter, PlacementPort, Protocol, Sessions, buddy_camera_routes, lock_idle,
+    reported_hardware, resume, run_timelapses, transfer, u1,
 };
 #[cfg(unix)]
 pub use printers::{PlateAdvisory, PlateProbe};

@@ -571,7 +571,7 @@ The [U1 review](#u1-bed-clearance-after-transfer) receives only the outcome. For
 
 ## Timelapses
 
-The [timelapse gallery](../../deploy/alpha/discover.md#record-and-edit-timelapses) at `/timelapses` and the API under `/api/printers/timelapses` are Admin-only. Machines owns the per-printer mode, job-linked clips, temporary layer frames and pending edits. These are job records, not Library revisions or standalone sliced artifacts. Compressed media lives in the Machines database (`blob` on SQLite, `bytea` on PostgreSQL); this increases database, WAL and backup size. There is no scheduled deletion or new storage service.
+The [timelapse gallery](../../deploy/alpha/discover.md#record-and-edit-timelapses) at `/timelapses` and the API under `/api/printers/timelapses` are Admin-only. Machines owns the per-printer mode, job-linked clips, temporary layer frames and pending edits. These are job records, not Library revisions or standalone sliced artifacts. The current Workshop package stores MP4s inline (`blob` on SQLite, `bytea` on PostgreSQL). A release supplying the [Storage object port](storage-objects-v1.md) can instead retain verified object references. Neither mode requires Projects.
 
 `GET` returns printer modes and recording metadata. `PUT /settings` applies a batch of `{id, expected, mode}` choices in `printers`, checking the previous modes under lock. The next observed job takes its own snapshot of that choice, camera revision and rotation. This is independent of the print-history recording threshold. A paused printer, duplicate layer or replayed job report does not take another picture. A layer capture joins the shared relay for a new JPEG or independently decodable H.264 picture. At most one picture per printer is pending. A camera change never substitutes a different device mid-print. Layer limits are 8 MiB per JPEG, 10,000 frames and 512 MiB per job.
 
@@ -579,9 +579,36 @@ For Bambu native capture, the service does **not** issue a print command or enab
 
 `GET /{id}/video` supports byte ranges and `download=true`. `POST /{id}/render` requires `X-Prism3D-Timelapse: 1` and `X-Prism3D-Timelapse-Revision` matching the viewed version. Multipart fields: `start`, `end` (seconds), `speed`, `volume`, `replace` and optional `music`. `POST /{id}/cancel` takes the exact `render_id`. `POST /{id}/retry` takes `{}` for failed captures. `DELETE /{id}` removes an inactive clip and its inputs.
 
-Playback and editing use the same revision-checked reader. A render claims its clip and render ID together, then reads the selected video into its private workspace in chunks of at most 512 KiB, outside the claim transaction. A replacement, deletion or incomplete stream interrupts the read instead of splicing revisions or encoding a prefix. This uses the Storage byte-stream interface; existing clip payloads still live in Machines.
+Playback and editing use the same revision-checked reader. A render claims its clip and render ID together, then reads the selected video into its private workspace in chunks of at most 512 KiB, outside the claim transaction. Inline reads reject a changed revision. An admitted Storage reader stays on its immutable version through a replacement. Neither reader accepts a truncated stream.
 
 The single printer-service replica runs one encoder separately from native discovery. Processing and queued/running edits resume from the database after restart. FFmpeg and FFprobe use private temporary files and restricted input formats. Outputs are H.264 MP4 with optional AAC; the job is bounded to ten minutes of processing and 128 MiB of output. An edit publishes only if it can consume the same pending render ID inside the commit. Failed and canceled edits leave the source intact.
+
+### Managed clip transition
+
+Machines migration 3 adds a nullable link, a write journal and the binding to one
+Storage lineage and contract version. Applying it does not move any recordings.
+The release constructs `ClipStorage::new` from its trusted registry, initial
+location and owner-scoped object factory, then passes it to
+`Runtime::initialize_with_storage`. Once bound, omitting the port or using an
+unrelated history fails startup. Do not initialize a second catalog or point
+the Workshop process at the separate Projects process's private storage.
+
+For an explicit transition, back up both histories and stop all users of the
+Machines database. With exclusive access and the intended registry, run
+`ClipStorage::migrate_inline` before starting the runtime. Binding takes
+effect even if copying fails. Each eligible clip commits separately. The
+migration skips pending renders and leaves the inline bytes in place until
+the exact original, revision and eligibility match at commit. Retry with
+the same histories after restoring availability; already linked clips are
+skipped. This is a release integration API, not an HTTP route or a startup
+scan in the default package.
+
+New captures, imports, copies and replacements journal the selected location,
+length, SHA-256 and write ID before I/O. A retry cannot retarget the write.
+Storage publication and a live read check precede the Machines transaction
+that links the object. Equal payloads are not aliases. Unlinked and interrupted
+intents remain recorded for reconciliation; no release or physical deletion
+is inferred from an absent clip, cancellation or storage pressure.
 
 ## Streaming overlays
 

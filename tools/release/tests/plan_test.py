@@ -259,8 +259,9 @@ class ReviewedPipeline(unittest.TestCase):
     def test_manifest_with_duplicate_keys_is_not_the_verified_artifact(self) -> None:
         record = manifest.release(self.evidence, DAY, PREVIOUS)
         self.record.write_text('{"products": {},' + encoded(record)[1:])
-        with self.assertRaises(ghcr.ReleaseError):
+        with patch.object(announce, "publish") as publish, self.assertRaises(EvidenceError):
             self.stage("announce")
+        publish.assert_not_called()
 
     def test_a_failed_prior_promotion_cannot_be_carried_forward_as_unchanged(self) -> None:
         self.record.write_text(encoded(manifest.release(self.evidence, DAY, PREVIOUS)))

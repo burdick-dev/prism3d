@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tools import process
 from tools.process import ToolError
-from tools.release import ghcr
+from tools.release import ghcr, products
 from tools.release.ghcr import Reason, ReleaseError
 
 SHA = "a" * 40
@@ -22,6 +22,10 @@ TAG = f"refs/tags/v{ALPHA}"
 DIGEST = "sha256:" + "b" * 64
 OTHER_DIGEST = "sha256:" + "c" * 64
 IMAGE_REPOS = [f"{ghcr.REGISTRY}/{name}" for name in ghcr.IMAGES.values()]
+FILAMENT = frozenset({"filament"})
+WORKSHOP = frozenset({"workshop"})
+FILAMENT_REPO = "ghcr.io/burdick-dev/prism3d-filament"
+FILAMENT_REFS = [f"{FILAMENT_REPO}:{ALPHA}", f"ghcr.io/burdick-dev/charts/filament:{ALPHA}"]
 RELEASE_EVENT = {
     "GITHUB_REPOSITORY": "burdick-dev/prism3d",
     "GHCR_PUBLISH": "true",
@@ -32,8 +36,34 @@ RELEASE_EVENT = {
 CREATED = {"created": True, "deleted": False}
 
 
+class Evidence(unittest.TestCase):
+    def test_workshop_owns_its_backing_service_and_usb_image(self) -> None:
+        self.assertEqual(
+            products.references(ALPHA, WORKSHOP),
+            [
+                f"ghcr.io/burdick-dev/prism3d:{ALPHA}",
+                f"ghcr.io/burdick-dev/prism3d-projects:{ALPHA}",
+                f"ghcr.io/burdick-dev/prism3d-usb:{ALPHA}",
+                f"ghcr.io/burdick-dev/charts/prism3d:{ALPHA}",
+            ],
+        )
+        self.assertEqual(
+            products.archives(ALPHA, WORKSHOP), [f"prism3d-{ALPHA}.tgz", f"prism3d-compose-{ALPHA}.tar.gz"]
+        )
+
+    def test_the_shared_chart_can_be_tracked_separately_from_the_application(self) -> None:
+        postgres = frozenset({"postgres"})
+        self.assertEqual(products.references(ALPHA, postgres), [f"ghcr.io/burdick-dev/charts/prism3d-postgres:{ALPHA}"])
+        self.assertEqual(products.archives(ALPHA, postgres), [f"prism3d-postgres-{ALPHA}.tgz"])
+        self.assertEqual(products.references(ALPHA, FILAMENT), FILAMENT_REFS)
+        self.assertEqual(
+            products.archives(ALPHA, FILAMENT), [f"filament-{ALPHA}.tgz", f"filament-compose-{ALPHA}.tar.gz"]
+        )
+
+
 class Publishing(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.object(process, "run", side_effect=AssertionError("Unexpected external command")))
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.dist = Path(directory.name)
@@ -150,6 +180,32 @@ class Publishing(unittest.TestCase):
             ghcr.bake(ALPHA, SHA, "riscv64")
         self.assertEqual(refused.exception.reason, Reason.UNKNOWN_ARCHITECTURE)
 
+    def test_only_the_selected_native_targets_are_built(self) -> None:
+        for units, targets in (
+            (WORKSHOP, {"prism3d", "projects", "prism3d-usb"}),
+            (FILAMENT, {"filament"}),
+            (FILAMENT | {"postgres"}, {"filament"}),
+        ):
+            for arch in ("amd64", "arm64"):
+                with self.subTest(units=units, arch=arch):
+                    config = ghcr.bake(ALPHA, SHA, arch, units)
+                    self.assertEqual(set(config["target"]), targets)
+                    self.assertEqual(set(config["group"]["default"]["targets"]), targets)
+
+    def test_no_product_or_an_unknown_unit_cannot_start_a_release_step(self) -> None:
+        for units in (frozenset(), frozenset({"postgres"}), WORKSHOP | {"projects"}):
+            with self.subTest(units=units), self.record_writes():
+                with self.refusal():
+                    ghcr.bake(ALPHA, SHA, "amd64", units)
+                with self.refusal():
+                    ghcr.assemble(ALPHA, SHA, self.dist, units)
+                with self.refusal():
+                    ghcr.verify(ALPHA, self.dist, units)
+                with self.refusal():
+                    ghcr.promote(ALPHA, self.dist, units)
+                self.assertEqual(self.writes, [])
+                self.assertEqual(list(self.dist.iterdir()), [])
+
     def test_an_unused_tag_has_no_digest_and_a_published_one_has_its_own(self) -> None:
         ref = ghcr.references(ALPHA)[0]
         unused = subprocess.CompletedProcess([], 1, stdout="", stderr=f"Error: {ref}: not found\n")
@@ -218,6 +274,42 @@ class Publishing(unittest.TestCase):
         recorded = json.loads((self.dist / "digests.json").read_text())
         self.assertEqual(recorded, dict.fromkeys(ghcr.references(ALPHA), DIGEST))
 
+    def test_a_filament_retry_after_a_chart_failure_reuses_the_index_and_finishes_only_filament(self) -> None:
+        for arch, value in (("amd64", DIGEST), ("arm64", OTHER_DIGEST)):
+            (self.dist / f"{arch}.json").write_text(json.dumps({"filament": {"containerimage.digest": value}}))
+        chart = self.dist / f"filament-{ALPHA}.tgz"
+        chart.write_bytes(b"chart")
+        published: dict[str, str] = {}
+        index, chart_ref = FILAMENT_REFS
+
+        def publish(*command: str) -> None:
+            self.writes.append(command)
+            if command[0] == "docker":
+                self.assertEqual(command[5], index)
+                self.assertEqual(command[-4:-2], (f"{FILAMENT_REPO}@{DIGEST}", f"{FILAMENT_REPO}@{OTHER_DIGEST}"))
+                Path(command[-1]).write_text(json.dumps({"containerimage.descriptor": {"digest": DIGEST}}))
+                published[index] = DIGEST
+            if command[0] == "helm":
+                raise ToolError("interrupted upload")
+
+        with (
+            patch.object(ghcr, "existing_digest", side_effect=published.get),
+            patch.object(ghcr, "check_attestations"),
+            patch.object(ghcr, "read", return_value='{"layers": [1]}'),
+        ):
+            with patch.object(ghcr, "write", side_effect=publish), self.assertRaises(ToolError):
+                ghcr.assemble(ALPHA, SHA, self.dist, FILAMENT)
+            self.assertFalse((self.dist / "digests.json").exists())
+            sign = ("cosign", "sign", "--yes", f"{FILAMENT_REPO}@{DIGEST}")
+            push = ("helm", "push", str(chart), "oci://ghcr.io/burdick-dev/charts")
+            self.assertEqual(self.writes[1:], [sign, push])
+            self.writes.clear()
+            with self.record_writes(), patch.object(ghcr, "resolve", return_value=OTHER_DIGEST):
+                ghcr.assemble(ALPHA, SHA, self.dist, FILAMENT)
+        self.assertEqual(self.writes, [sign, push])
+        recorded = json.loads((self.dist / "digests.json").read_text())
+        self.assertEqual(recorded, {index: DIGEST, chart_ref: OTHER_DIGEST})
+
     def attestations(self, revision: str, sboms: dict[str, Any]) -> None:
         vcs = {"revision": revision, "source": ghcr.SOURCE + ".git"}
         slsa = {"SLSA": {"runDetails": {"metadata": {"buildkit_metadata": {"vcs": vcs}}}}}
@@ -273,6 +365,22 @@ class Publishing(unittest.TestCase):
         self.assertEqual(refused.exception.reason, Reason.CHART_DIFFERS)
         self.assertEqual(refused.exception.subject, f"{ghcr.REGISTRY}/charts/filament:{ALPHA}")
 
+    def test_public_verification_accepts_only_the_selected_artifacts(self) -> None:
+        units = FILAMENT | {"postgres"}
+        refs = [*FILAMENT_REFS, f"ghcr.io/burdick-dev/charts/prism3d-postgres:{ALPHA}"]
+        for chart in ("filament", "prism3d-postgres"):
+            (self.dist / f"{chart}-{ALPHA}.tgz").write_bytes(b"chart")
+        (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(refs, DIGEST)))
+        with self.public_registry():
+            self.assertEqual(ghcr.verify(ALPHA, self.dist, units), refs)
+        copies = {(cmd[4], cmd[5]) for cmd in self.reads if cmd[:2] == ("oras", "cp")}
+        self.assertEqual(copies, {(f"linux/{arch}", f"{FILAMENT_REPO}@{DIGEST}") for arch in ("amd64", "arm64")})
+        self.assertEqual([cmd[2] for cmd in self.reads if cmd[0] == "cosign"], [f"{FILAMENT_REPO}@{DIGEST}"])
+        with self.record_writes(), self.refusal() as refused:
+            ghcr.promote(ALPHA, self.dist, FILAMENT)
+        self.assertEqual(refused.exception.reason, Reason.INCOMPLETE_MANIFEST)
+        self.assertEqual(self.writes, [])
+
     def test_an_incomplete_private_or_replaced_release_is_not_promoted(self) -> None:
         (self.dist / "digests.json").write_text("{}")
         with self.record_writes():
@@ -313,6 +421,60 @@ class Publishing(unittest.TestCase):
             self.promote(f"{ALPHA}\n2026.12.0-alpha.10")
         self.assertEqual(refused.exception.reason, Reason.WOULD_MOVE_BACK)
         self.assertEqual(self.writes, [])
+
+    def test_a_newer_usb_image_blocks_every_workshop_alias_before_the_first_write(self) -> None:
+        refs = ghcr.references(ALPHA, WORKSHOP)
+        (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(refs, DIGEST)))
+        tags = {
+            "ghcr.io/burdick-dev/prism3d": ALPHA,
+            "ghcr.io/burdick-dev/prism3d-projects": ALPHA,
+            "ghcr.io/burdick-dev/prism3d-usb": f"{ALPHA}\n2027.1.0-alpha.1",
+        }
+        with (
+            self.record_writes(),
+            patch.object(ghcr, "resolve", return_value=DIGEST),
+            patch.object(ghcr, "read", side_effect=lambda *command: tags[command[-1]]),
+            self.refusal() as refused,
+        ):
+            ghcr.promote(ALPHA, self.dist, WORKSHOP)
+        self.assertEqual(refused.exception.reason, Reason.WOULD_MOVE_BACK)
+        self.assertEqual(self.writes, [])
+
+    def test_filament_promotes_against_its_own_tag_history_only(self) -> None:
+        (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(FILAMENT_REFS, DIGEST)))
+        tags = {("oras", "repo", "tags", FILAMENT_REPO): f"{ALPHA}\n2027.1.0-beta.1"}
+        with (
+            self.record_writes(),
+            patch.object(ghcr, "resolve", return_value=DIGEST),
+            patch.object(ghcr, "read", side_effect=lambda *command: tags[command]),
+        ):
+            ghcr.promote(ALPHA, self.dist, FILAMENT)
+        self.assertEqual(self.writes, [("oras", "tag", f"{FILAMENT_REPO}@{DIGEST}", "alpha")])
+
+    def test_interrupted_workshop_promotion_can_only_resume_at_the_same_digests(self) -> None:
+        refs = ghcr.references(ALPHA, WORKSHOP)
+        (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(refs, DIGEST)))
+        aliases: dict[str, str] = {}
+
+        def tag(*args: str) -> None:
+            self.assertEqual(args[:2], ("oras", "tag"))
+            if len(aliases) == 1 and interrupted:
+                raise ToolError("lost connection")
+            repository, value = args[2].split("@")
+            aliases[repository] = value
+
+        with (
+            patch.object(ghcr, "write", side_effect=tag),
+            patch.object(ghcr, "resolve", return_value=DIGEST),
+            patch.object(ghcr, "read", return_value=ALPHA),
+        ):
+            interrupted = True
+            with self.assertRaises(ToolError):
+                ghcr.promote(ALPHA, self.dist, WORKSHOP)
+            self.assertEqual(len(aliases), 1)
+            interrupted = False
+            ghcr.promote(ALPHA, self.dist, WORKSHOP)
+        self.assertEqual(aliases, {repo: DIGEST for repo in IMAGE_REPOS if repo != FILAMENT_REPO})
 
     def test_the_newest_release_moves_alpha_on_every_image_by_digest(self) -> None:
         self.promote(f"alpha\n{ALPHA}\n2026.12.0-alpha.8\n0.1.0-alpha.1")

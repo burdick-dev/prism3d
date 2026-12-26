@@ -276,6 +276,63 @@ or published PNG changes. A missing or different published file produces a warni
 listing the paths to review, not a visual regression failure. A failed browser run or
 incomplete capture set is an error. Only a complete local `--write` run replaces assets.
 
+### Selective alpha releases
+
+Follow the [maintainer instructions](../../deploy/alpha/README.md#review-a-release-without-publishing)
+to review a release on a clean checkout. The [planner](../../tools/release/plan.py)
+reads Git history and immutable GitHub releases. It does not write to either.
+Use a complete clone with tags. Publication is limited to approved alpha tags
+under [ADR 0032](../adr/0032-product-releases.md).
+
+- **Version:** tags, including failed attempts, reserve numbers. Continue the current
+  monthly revision or begin a later one if the previous stage closed it. Each stage
+  has a separate counter; stable closes the line. A maintenance release can take a
+  pending revision, in which case replan the candidate. Other channels have no
+  supported publication history yet; never borrow alpha baselines for them.
+- **Baseline:** the first calendar release checks the original alpha's actual assets,
+  checksum file, digest evidence and Git source, then rebuilds the current set. Later
+  plans reconstruct the last release containing each unit's downloads and check it
+  against the newest verified `release.json`. Drafts and unpublished tags are not
+  successful baselines. Missing, mutable or inconsistent evidence stops planning.
+- **Impact:** compare each unit's source with the selected commit, counting renames
+  as removals and additions. [Release inputs](../../tools/release/impact.py) include
+  bundled Help, manifest consumers, contract readers and shipping files, not the
+  set of tests CI selected. A Filament inventory change updates Workshop and
+  Filament. `compose.filament.yaml` updates only Filament. The Workshop includes
+  its USB image and Projects backing service, not a standalone Projects release.
+  The optional Postgres chart is separate; a change to it includes both consumers.
+- **Review:** use `--include workshop` or `--include filament` to force inclusion.
+  `--exclude 'filament=reason'` requires a recorded reason and owner approval;
+  it cannot drop a consumer of a shared chart change. Unknown inputs block the
+  plan until classified or acknowledged with `--review-unknown 'reason'`, which
+  selects the full set. Use the same options for the human and JSON plans.
+- **Approval:** the authorized owner approves the exact plan in the protected tag
+  annotation. Each [publishing job](../../.github/workflows/publish.yml) reconstructs
+  it from the tagged source, all other tags and fresh release history. A changed
+  SHA, version, baseline or selection stops the run. A lightweight tag is not approval.
+
+`release.json` schema 1 records the UTC verification date (`verified_on`), tag, channel,
+source SHA and all four products. Use GitHub's `published_at` for the actual publication
+time. Updated entries include distributions, versioned OCI references and digests,
+download URLs and checksums, and the reviewed fresh-install, backup and recovery
+requirements. Unchanged entries retain those values from the original release.
+Unavailable products have only a status. `support.postgres` describes the optional
+chart. `digests.json` and `SHA256SUMS` describe **only this tag's** new artifacts.
+
+**Recovery:** anonymous verification of both image architectures, signatures and charts
+precedes manifest creation. The promotion job checks the manifest and every selected
+image's own tag history before moving the first alias. Re-run failed jobs with the
+same artifacts; do not rebuild or replace a published version. A retry after a partial
+alias update can reapply the same digests. If promotion succeeds but announcement
+fails, the aliases may already have moved. A retry uploads only missing assets to
+the matching workflow draft and accepts an already published exact match. It stops
+on any conflicting asset or unexpected draft. Finish the same run before starting
+another: a carried image's `alpha` alias must still match its published digest.
+If a newer plan is needed, explicitly include any product with a divergent alias.
+Only an immutable published release
+advances the planner's baseline. If history or artifacts no longer match, stop and
+review a new plan rather than moving a protected tag or an alias backwards.
+
 ### Curate public release notes
 
 `/docs/release-notes/` reads only [`site/src/release-notes.json`](../../site/src/release-notes.json).

@@ -7,24 +7,23 @@ import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from tools import process
 from tools.process import ToolError
+from tools.release import announce, manifest, package_alpha, products
+from tools.release import plan as planner
 from tools.release.calver import alpha_key
+from tools.release.products import ALL
 
-REPOSITORY = "burdick-dev/prism3d"
-REGISTRY = "ghcr.io/burdick-dev"
-SOURCE = f"https://github.com/{REPOSITORY}"
-IMAGES = {
-    "prism3d": "prism3d",
-    "filament": "prism3d-filament",
-    "projects": "prism3d-projects",
-    "prism3d-usb": "prism3d-usb",
-}
-CHARTS = ("prism3d", "filament", "prism3d-postgres")
+REPOSITORY = products.REPOSITORY
+REGISTRY = products.REGISTRY
+SOURCE = products.SOURCE
+IMAGES = {image.target: image.name for image in products.IMAGES}
+CHARTS = products.charts(ALL)
 ARCHES = ("amd64", "arm64")
 
 
@@ -40,6 +39,7 @@ class Reason(enum.Enum):
     WRONG_CHECKOUT = "Checked out commit does not match the event"
     NOT_ON_MAIN = "The commit is not on main"
     TAG_MOVED = "Release tag does not identify this commit"
+    INVALID_SELECTION = "Expected known release units including at least one application"
     UNKNOWN_ARCHITECTURE = "Unknown architecture"
     BAD_DIGEST = "Invalid OCI digest"
     REGISTRY_UNREADABLE = "Cannot tell whether the package exists"
@@ -50,6 +50,7 @@ class Reason(enum.Enum):
     DIGEST_CHANGED = "A published digest changed"
     CHART_DIFFERS = "Chart differs from the release download"
     WOULD_MOVE_BACK = "Refusing to move alpha backwards"
+    ALIAS_DRIFT = "Unselected image alias differs from the published baseline; reconcile or explicitly include it"
 
 
 class ReleaseError(ToolError):
@@ -89,10 +90,10 @@ def version_for(ref: str, sha: str) -> str:
 
 def check_event(env: Mapping[str, str], event: Mapping[str, Any]) -> None:
     """Refuse to plan a release unless this run is the push that created a protected tag here."""
-    if env.get("GITHUB_REPOSITORY") != REPOSITORY:
-        raise ReleaseError(Reason.WRONG_REPOSITORY)
     if env.get("GHCR_PUBLISH") != "true":
         raise ReleaseError(Reason.PUBLISHING_DISABLED)
+    if env.get("GITHUB_REPOSITORY") != REPOSITORY:
+        raise ReleaseError(Reason.WRONG_REPOSITORY)
     pushed_tag = env.get("GITHUB_EVENT_NAME") == "push" and env.get("GITHUB_REF_TYPE") == "tag"
     protected = env.get("GITHUB_REF_PROTECTED") == "true"
     created = event.get("created") is True and event.get("deleted") is False
@@ -112,8 +113,14 @@ def plan(ref: str, sha: str) -> str:
     return version
 
 
-def bake(version: str, sha: str, arch: str) -> dict[str, Any]:
-    """Bake all four targets together on each native runner to share expensive Rust layers."""
+def require_selection(units: frozenset[str]) -> None:
+    if not products.valid_selection(units):
+        raise ReleaseError(Reason.INVALID_SELECTION)
+
+
+def bake(version: str, sha: str, arch: str, units: frozenset[str] = ALL) -> dict[str, Any]:
+    """Bake selected targets together on each native runner to share expensive Rust layers."""
+    require_selection(units)
     if arch not in ARCHES:
         raise ReleaseError(Reason.UNKNOWN_ARCHITECTURE, arch)
     args = {
@@ -128,14 +135,14 @@ def bake(version: str, sha: str, arch: str) -> dict[str, Any]:
         "org.opencontainers.image.version": version,
     }
     targets: dict[str, Any] = {}
-    for target, image in IMAGES.items():
-        targets[target] = {
-            "target": target,
+    for image in products.images(units):
+        targets[image.target] = {
+            "target": image.target,
             "platforms": [f"linux/{arch}"],
             "args": args,
             "labels": labels,
             "attest": ["type=provenance,mode=max", "type=sbom"],
-            "output": [f"type=image,name={REGISTRY}/{image},push-by-digest=true,name-canonical=true,push=true"],
+            "output": [f"type=image,name={image.repository},push-by-digest=true,name-canonical=true,push=true"],
         }
     return {"group": {"default": {"targets": list(targets)}}, "target": targets}
 
@@ -163,30 +170,27 @@ def existing_digest(ref: str) -> str | None:
     return None
 
 
-def references(version: str) -> list[str]:
-    """List every image and chart reference a release publishes."""
-    refs = [f"{REGISTRY}/{name}:{version}" for name in IMAGES.values()]
-    refs.extend(f"{REGISTRY}/charts/{name}:{version}" for name in CHARTS)
-    return refs
+def references(version: str, units: frozenset[str] = ALL) -> list[str]:
+    return products.references(version, units)
 
 
 def chart_matches(ref: str, directory: Path) -> bool:
     """Say whether the published chart has the same bytes as the release download."""
     repo, tag = ref.rsplit(":", 1)
-    name = f"{repo.split('/')[-1]}-{tag}.tgz"
+    name = products.chart_archive(repo.split("/")[-1], tag)
     with TemporaryDirectory() as temp:
         read("helm", "pull", f"oci://{repo}", "--version", tag, "--destination", temp)
         return (Path(temp) / name).read_bytes() == (directory / name).read_bytes()
 
 
-def index_commands(version: str, sha: str, directory: Path) -> dict[str, list[str]]:
+def index_commands(version: str, sha: str, directory: Path, units: frozenset[str] = ALL) -> dict[str, list[str]]:
     """Return the command that joins both architectures into each versioned image index."""
     builds = [json.loads((directory / f"{arch}.json").read_text()) for arch in ARCHES]
     commands = {}
-    for target, image in IMAGES.items():
-        repo = f"{REGISTRY}/{image}"
-        inputs = [f"{repo}@{digest(build[target]['containerimage.digest'])}" for build in builds]
-        ref = f"{repo}:{version}"
+    for image in products.images(units):
+        repo = image.repository
+        inputs = [f"{repo}@{digest(build[image.target]['containerimage.digest'])}" for build in builds]
+        ref = image.reference(version)
         commands[ref] = [
             "docker",
             "buildx",
@@ -218,10 +222,12 @@ def check_attestations(image: str, sha: str) -> None:
             raise ReleaseError(Reason.WRONG_PROVENANCE, f"{image} {platform}")
 
 
-def matching_packages(version: str, directory: Path, commands: Mapping[str, Sequence[str]]) -> dict[str, str]:
+def matching_packages(
+    version: str, directory: Path, commands: Mapping[str, Sequence[str]], units: frozenset[str] = ALL
+) -> dict[str, str]:
     """Check every destination before writing, including on partial-run retries."""
     published = {}
-    for ref in references(version):
+    for ref in references(version, units):
         existing = existing_digest(ref)
         if not existing:
             continue
@@ -236,10 +242,11 @@ def matching_packages(version: str, directory: Path, commands: Mapping[str, Sequ
     return published
 
 
-def assemble(version: str, sha: str, directory: Path) -> None:
+def assemble(version: str, sha: str, directory: Path, units: frozenset[str] = ALL) -> None:
     """Publish and sign the image indexes and push the charts, then record every digest."""
-    commands = index_commands(version, sha, directory)
-    published = matching_packages(version, directory, commands)
+    require_selection(units)
+    commands = index_commands(version, sha, directory, units)
+    published = matching_packages(version, directory, commands, units)
     for ref, command in commands.items():
         repo = ref.rsplit(":", 1)[0]
         if ref not in published:
@@ -249,19 +256,20 @@ def assemble(version: str, sha: str, directory: Path) -> None:
         image = f"{repo}@{published[ref]}"
         check_attestations(image, sha)
         write("cosign", "sign", "--yes", image)
-    for ref in references(version):
+    for chart in products.charts(units):
+        ref = products.chart_reference(chart, version)
         if ref not in published:
-            chart = ref.split("/")[-1].split(":")[0]
-            archive = directory / f"{chart}-{version}.tgz"
+            archive = directory / products.chart_archive(chart, version)
             write("helm", "push", str(archive), f"oci://{REGISTRY}/charts")
             published[ref] = resolve(ref)
     (directory / "digests.json").write_text(json.dumps(published, indent=2) + "\n")
 
 
-def published_refs(version: str, directory: Path) -> dict[str, str]:
+def published_refs(version: str, directory: Path, units: frozenset[str] = ALL) -> dict[str, str]:
     """Return the recorded digests once the registry still serves exactly those."""
+    require_selection(units)
     published: dict[str, str] = json.loads((directory / "digests.json").read_text())
-    if set(published) != set(references(version)):
+    if set(published) != set(references(version, units)):
         raise ReleaseError(Reason.INCOMPLETE_MANIFEST)
     for ref, expected in published.items():
         if resolve(ref) != digest(expected):
@@ -269,10 +277,10 @@ def published_refs(version: str, directory: Path) -> dict[str, str]:
     return published
 
 
-def verify(version: str, directory: Path) -> list[str]:
+def verify(version: str, directory: Path, units: frozenset[str] = ALL) -> list[str]:
     """Run on a fresh runner without GHCR credentials, including for the first alpha."""
     public = []
-    for ref, value in published_refs(version, directory).items():
+    for ref, value in published_refs(version, directory, units).items():
         repo = ref.rsplit(":", 1)[0]
         if "/charts/" in ref:
             if not chart_matches(ref, directory):
@@ -309,55 +317,103 @@ def newest(tags: Sequence[str]) -> str | None:
     return latest[1] if latest else None
 
 
-def promote(version: str, directory: Path) -> None:
-    """Move the rolling alpha tag to this release, never to an older one."""
-    published = published_refs(version, directory)
-    latest = newest(read("oras", "repo", "tags", f"{REGISTRY}/prism3d").splitlines())
-    if version != latest:
-        raise ReleaseError(Reason.WOULD_MOVE_BACK, str(latest))
-    for ref, value in published.items():
-        if "/charts/" not in ref:
-            write("oras", "tag", f"{ref.rsplit(':', 1)[0]}@{value}", "alpha")
+def promote(version: str, directory: Path, units: frozenset[str] = ALL) -> None:
+    """Check every selected image's own alpha history before moving any rolling tag."""
+    published = published_refs(version, directory, units)
+    images = {image.repository: published[image.reference(version)] for image in products.images(units)}
+    for repo in images:
+        latest = newest(read("oras", "repo", "tags", repo).splitlines())
+        if version != latest:
+            raise ReleaseError(Reason.WOULD_MOVE_BACK, f"{repo}: {latest}")
+    for repo, value in images.items():
+        write("oras", "tag", f"{repo}@{value}", "alpha")
+
+
+def check_unchanged(approved: planner.Plan) -> None:
+    """A failed earlier announcement must not leave an orphan alias behind a carried record."""
+    prior = manifest.entries(approved.previous)
+    for image in products.images(ALL - approved.units):
+        original = prior[image.unit]
+        ref = image.reference(original["version"])
+        if resolve(f"{image.repository}:alpha") != original["oci"][ref]:
+            raise ReleaseError(Reason.ALIAS_DRIFT, image.repository)
+
+
+def finish(operation: str, directory: Path, evidence: manifest.Evidence, approved: planner.Plan) -> None:
+    """Only public verification creates the matrix. Promotion and announcement must reproduce it."""
+    version, units = evidence.version, evidence.units
+    path = directory / "release.json"
+    if operation == "verify":
+        for public in verify(version, directory, units):
+            print("Public:", public)
+        record = manifest.release(evidence, datetime.now(UTC).date().isoformat(), approved.previous)
+        path.write_text(manifest.encoded(record))
+        return
+    verified = manifest.document(path.read_text())
+    expected = manifest.release(evidence, verified.get("verified_on", ""), approved.previous)
+    if verified != expected:
+        raise ReleaseError(Reason.INCOMPLETE_MANIFEST)
+    if operation == "promote":
+        check_unchanged(approved)
+        promote(version, directory, units)
+    elif operation == "announce":
+        announce.publish(f"v{version}", directory, evidence.downloads)
+    else:
+        raise ReleaseError(Reason.MISSING_CONTEXT)
+
+
+def execute(operation: str, argument: str, version: str, sha: str, approved: planner.Plan) -> None:
+    """Every stage uses the same selection, including on a fresh runner after a failure."""
+    units = approved.units
+    require_selection(units)
+    if operation == "plan":
+        package_alpha.package(version, argument, units=units)
+        return
+    if operation == "bake":
+        print(json.dumps(bake(version, sha, argument, units)))
+        return
+
+    directory = Path(argument)
+    downloads = manifest.staged_downloads(version, units, directory)
+    if operation == "assemble":
+        check_unchanged(approved)
+        assemble(version, sha, directory, units)
+        return
+    digests = manifest.document((directory / "digests.json").read_text())
+    evidence = manifest.Evidence(version, sha, units, downloads, digests)
+    finish(operation, directory, evidence, approved)
 
 
 def release(operation: str, argument: str | None, env: Mapping[str, str]) -> None:
-    """Run one release step for the tag and commit GitHub Actions describes."""
+    """Check the event, checkout, approved plan and published history on every runner."""
     if "GITHUB_REF" not in env or "GITHUB_SHA" not in env:
         raise ReleaseError(Reason.MISSING_CONTEXT)
     ref, sha = env["GITHUB_REF"], env["GITHUB_SHA"]
-    version = version_for(ref, sha)
-    if operation == "plan":
-        event_path = env.get("GITHUB_EVENT_PATH")
-        if not event_path:
-            raise ReleaseError(Reason.MISSING_CONTEXT)
-        check_event(env, json.loads(Path(event_path).read_text()))
-        print(f"version={plan(ref, sha)}")
-    elif operation == "bake":
-        print(json.dumps(bake(version, sha, argument or "")))
-    elif operation == "verify":
-        for public in verify(version, Path(argument or "")):
-            print("Public:", public)
-    else:
-        if env.get("GHCR_PUBLISH") != "true":
-            raise ReleaseError(Reason.PUBLISHING_DISABLED)
-        if env.get("GITHUB_REPOSITORY") != REPOSITORY:
-            raise ReleaseError(Reason.WRONG_REPOSITORY)
-        if operation == "assemble":
-            assemble(version, sha, Path(argument or ""))
-        else:
-            promote(version, Path(argument or ""))
+    event_path = env.get("GITHUB_EVENT_PATH")
+    if not argument:
+        raise ReleaseError(Reason.MISSING_CONTEXT)
+    try:
+        event = manifest.document(Path(event_path).read_text()) if event_path else {}
+        check_event(env, event)
+        version = plan(ref, sha)
+        approved = planner.approved(version, sha, announcing=operation == "announce")
+        # Only gh needs this for history reads. In particular, public verification is anonymous.
+        if operation != "announce":
+            os.environ.pop("GH_TOKEN", None)
+        execute(operation, argument, version, sha, approved)
+    except (OSError, KeyError, ValueError) as error:
+        raise ToolError(f"Invalid or missing {operation} input: {error}") from error
 
 
 def main(argv: Sequence[str]) -> int:
-    """Parse `plan`, `bake ARCH`, or `assemble|verify|promote DIRECTORY`."""
+    """Parse the operation and its package directory or native architecture."""
     parser = argparse.ArgumentParser(prog="python3 -m tools.release.ghcr", description=__doc__)
     steps = parser.add_subparsers(dest="operation", required=True)
-    steps.add_parser("plan", help="print version=YYYY.M.R-alpha.N for the pushed tag")
     steps.add_parser("bake", help="print the Bake file for one architecture").add_argument("argument", metavar="ARCH")
-    for name in ("assemble", "verify", "promote"):
+    for name in ("plan", "assemble", "verify", "promote", "announce"):
         steps.add_parser(name).add_argument("argument", metavar="DIRECTORY")
     options = parser.parse_args(argv)
-    return process.exit_status(lambda: release(options.operation, getattr(options, "argument", None), os.environ))
+    return process.exit_status(lambda: release(options.operation, options.argument, os.environ))
 
 
 if __name__ == "__main__":

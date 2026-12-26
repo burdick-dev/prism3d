@@ -28,7 +28,7 @@ projects-project-detail .projects-project-detail-snapshot-layout,
 projects-project-detail .projects-project-detail-move-summary {
   display: grid;
   grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr);
-  gap: 0.875rem;
+  gap: var(--space-16);
   align-items: start;
 }
 
@@ -39,7 +39,7 @@ projects-project-detail .projects-project-detail-move-summary {
 projects-project-detail .projects-project-detail-snapshot-release,
 projects-project-detail .projects-project-detail-publication-state {
   border-radius: var(--radius-sm);
-  padding: 0.1875rem var(--space-10);
+  padding: var(--space-4) var(--space-10);
   background: var(--sunken);
   font: var(--type-secondary);
 }
@@ -48,7 +48,7 @@ projects-project-detail .projects-project-detail-snapshot-row,
 projects-project-detail .projects-project-detail-compare,
 projects-project-detail .projects-project-detail-credit,
 projects-project-detail .projects-project-detail-trace-selection {
-  padding: 0.65rem 0;
+  padding: var(--space-10) 0;
 }
 
 projects-project-detail .projects-project-detail-credit-table {

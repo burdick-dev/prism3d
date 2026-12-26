@@ -207,6 +207,73 @@ async fn transfer_verification_reopens_the_same_bucket_candidate_after_restart()
 }
 
 #[tokio::test]
+async fn acceptance_worker_refuses_corrupt_bucket_bytes_and_resumes_without_another_upload() {
+    use prism3d_storage::registry::{TierOutcome, TierStep};
+
+    use super::super::publication::{drain, run_once};
+
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (owner, copy) = bucket_copy(&fixture, &bucket).await;
+        let key = bucket.object_key().await;
+        bucket.mutate(&key, &[0x36; 8192]).await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(bucket.deployment(DEPLOYMENT_KEY, &bucket.name));
+        let (grant, access) = bind_owner(owner);
+        let objects = registry.objects(access);
+        assert_eq!(
+            run_once(&objects, &grant, copy).await,
+            TierOutcome::Blocked {
+                step: TierStep::Switch,
+                reason: StorageError::Unverified,
+            }
+        );
+        let range = ByteRange {
+            offset: 0,
+            length: 8192,
+        };
+        let mut prior = objects
+            .open_range(&grant, copy.reference, range)
+            .await
+            .unwrap();
+        // Repair the fixture externally, then disallow all candidate uploads.
+        // A retry must verify the existing object, not repopulate the bucket.
+        bucket.mutate(&key, FULL_BUCKET).await;
+        bucket.deny_candidate_uploads().await;
+        assert_eq!(
+            run_once(&objects, &grant, copy).await,
+            TierOutcome::Switched
+        );
+        assert_eq!(drain(&mut *prior).await, FULL_BUCKET);
+        drop((prior, registry));
+
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(bucket.deployment(DEPLOYMENT_KEY, &bucket.name));
+        let (grant, access) = bind_owner(owner);
+        let objects = registry.objects(access);
+        let mut current = objects
+            .open_range(&grant, copy.reference, range)
+            .await
+            .unwrap();
+        assert_eq!(drain(&mut *current).await, FULL_BUCKET);
+        assert_eq!(bucket.object_key().await, key);
+        bucket.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            objects
+                .open_range(&grant, copy.reference, range)
+                .await
+                .err(),
+            Some(StorageError::Uncertain)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn switch_to_a_bucket_keeps_the_link_but_never_substitutes_the_local_copy() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;

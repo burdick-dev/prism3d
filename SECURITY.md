@@ -1,6 +1,6 @@
 # Security
 
-If you suspect a vulnerability in Prism3D, [report it privately on GitHub](https://github.com/burdick-dev/prism3d/security/advisories/new). [@coffeehorn](https://github.com/coffeehorn) monitors these reports. The report does not become public when you submit it.
+If you suspect a vulnerability in Prism3D, [report it privately on GitHub](https://github.com/prism3d-app/prism3d/security/advisories/new). [@coffeehorn](https://github.com/coffeehorn) monitors these reports. The report does not become public when you submit it.
 
 Do not post vulnerability details in public issues or pull requests. Examples include unauthorized access to workshop data or unauthorized printer control.
 

@@ -5,8 +5,9 @@ from collections import Counter
 from functools import lru_cache
 from http.client import HTTPException
 
+from tools.ci.coverage.from_rwx import RWX_URL
 from tools.ci.visual_review import github
-from tools.ci.visual_review.github import RWX_URL, Document, Target
+from tools.ci.visual_review.github import Document, Target
 from tools.ci.visual_review.rules import Finding, Reason, Review, Verdict
 from tools.process import ToolError
 

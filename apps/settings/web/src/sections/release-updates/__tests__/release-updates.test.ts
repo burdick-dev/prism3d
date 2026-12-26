@@ -11,7 +11,7 @@ const off: ReleaseSettings = { enabled: false, installed: "2026.12.0-alpha.1", r
 const enabled = { ...off, enabled: true };
 const update: Release = {
   version: "2026.12.0-alpha.2",
-  notes: "https://github.com/burdick-dev/prism3d/releases/tag/v2026.12.0-alpha.2",
+  notes: "https://github.com/prism3d-app/prism3d/releases/tag/v2026.12.0-alpha.2",
   upgrade: {
     breaking_changes: true,
     backup_required: true,
@@ -195,8 +195,8 @@ test.each([
 
 test.each([
   { ...update, notes: "https://example.org/releases/tag/v2026.12.0-alpha.2" },
-  { ...update, notes: "https://github.com/burdick-dev/prism3d/releases/tag/v2026.12.0-alpha.3" },
-  { ...update, version: "2026.01.1", notes: "https://github.com/burdick-dev/prism3d/releases/tag/v2026.01.1" },
+  { ...update, notes: "https://github.com/prism3d-app/prism3d/releases/tag/v2026.12.0-alpha.3" },
+  { ...update, version: "2026.01.1", notes: "https://github.com/prism3d-app/prism3d/releases/tag/v2026.01.1" },
   { ...update, upgrade: { ...update.upgrade, recovery: null } },
 ])("untrusted release metadata never creates a link or upgrade advice", async (candidate) => {
   mount(settings(async () => Response.json({ ...enabled, result: { ...firstCheck, update: candidate } })));

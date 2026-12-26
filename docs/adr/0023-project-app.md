@@ -30,7 +30,7 @@
 Chosen option: "A Projects module with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
 
 **The module and the products:**
-- The `project-service` is the Projects app's service ([ADR 0010](0010-running-services.md)). Projects is files bundled into projects across their life, from CAD source to sliced file, with discovery and import. Plate preparation, the slicer and CAD belong to Production, not to this service ([#568](https://github.com/burdick-dev/prism3d/issues/568)).
+- The `project-service` is the Projects app's service ([ADR 0010](0010-running-services.md)). Projects is files bundled into projects across their life, from CAD source to sliced file, with discovery and import. Plate preparation, the slicer and CAD belong to Production, not to this service ([#568](https://github.com/prism3d-app/prism3d/issues/568)).
 - A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire and keep a model and its files, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
 - Like [Filament](0015-filament-service-process.md), Projects builds independently and owns its migrations. Register it in the standalone Projects executable and the full bundle. Preserve the profile check on `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` when the host serves the [shell document](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). The host supplies trusted sign-in in every release.
 - **Projects by Prism3D** is the release with the host, the Projects app and the Settings app. It includes file storage and access checks, not a printer service, Filament or Production. Plate preparation, slicing, CAD and printing appear with Production, which only the full Prism3D includes. The [distribution](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) supplies the trusted host, including [ingress identity](0004-oidc-sign-in.md#home-assistant-apps) in a Home Assistant App. An installation Admin still has no implicit right to another person's files.
@@ -74,8 +74,8 @@ Chosen option: "A Projects module with immutable file revisions, each with an or
 Decided:
 - Projects keeps the content-addressed store, immutable revisions, the origin of every revision, and edit locks. Nothing Projects has accepted is later replaced, and there are two paths. A file accepted into a project's history is kept as an immutable revision of that file. A [standalone artifact](#standalone-artifacts-and-print-retention) is kept as immutable bytes that belong to the submitting profile, with no project and no revision. This does not promise that every save a desktop program makes outside Projects is captured.
 - Desktop slicers and CAD programs get native access to Projects' files: they open a file the way they open any other, including through their own Open dialog.
-- Projects offers **Open in slicer** and **Open in CAD** links ([#570](https://github.com/burdick-dev/prism3d/issues/570)).
-- An optional folder that desktop programs open comes first, on a local path or a NAS share ([#571](https://github.com/burdick-dev/prism3d/issues/571)). Cloud storage as a target comes later.
+- Projects offers **Open in slicer** and **Open in CAD** links ([#570](https://github.com/prism3d-app/prism3d/issues/570)).
+- An optional folder that desktop programs open comes first, on a local path or a NAS share ([#571](https://github.com/prism3d-app/prism3d/issues/571)). Cloud storage as a target comes later.
 - Plate preparation, the slicer and CAD in the browser belong to Production. They take files from Projects and return results to it in the same way.
 
 Not decided, and not to be built on until it is:
@@ -87,7 +87,7 @@ Not decided, and not to be built on until it is:
 - Whether an edit lock is taken, shown or enforced for a desktop program.
 - How a result returns from an Open link, and how it is tied to the revision that was opened.
 
-[#570](https://github.com/burdick-dev/prism3d/issues/570) and [#571](https://github.com/burdick-dev/prism3d/issues/571) propose answers to several of these. They are proposals until confirmed, and this record does not adopt them.
+[#570](https://github.com/prism3d-app/prism3d/issues/570) and [#571](https://github.com/prism3d-app/prism3d/issues/571) propose answers to several of these. They are proposals until confirmed, and this record does not adopt them.
 
 **Three things that hold files:**
 - The **content-addressed store** is authoritative. It lives at named storage locations, which are S3-compatible buckets or managed filesystem roots, including mounted storage ([Multiple storage locations](#multiple-storage-locations)). A managed filesystem root is a supported backend, so Projects does write to a filesystem, and to a share when a root is mounted from one.
@@ -220,7 +220,7 @@ The workshop uses one bucket for all its profiles. Settings can select an existi
 
 [Storage](0029-managed-storage.md#locations-and-access) registers and verifies named locations. Projects selects one default for new projects and owns each project's binding, content hashes, immutable revisions, permissions and retention rules. It uses the Storage contract for bytes on both filesystem and S3 backends. The browser works through Projects and never needs storage credentials or filesystem access to the server. A managed root is not an Inbox for incoming files.
 
-Each project has a stable location ID, not a reference to whichever destination is currently the default. [#617](https://github.com/burdick-dev/prism3d/issues/617) starts with fresh installations, not importing pre-Milestone 1 databases or adopting preexisting roots or buckets. For a supported future upgrade, preserve the existing destination and project binding without copying or rewriting their data. Never assume an external Library lives in a bundled bucket. A location change cannot retarget an in-use ID. Renaming a location or replacing its credentials keeps its identity.
+Each project has a stable location ID, not a reference to whichever destination is currently the default. [#617](https://github.com/prism3d-app/prism3d/issues/617) starts with fresh installations, not importing pre-Milestone 1 databases or adopting preexisting roots or buckets. For a supported future upgrade, preserve the existing destination and project binding without copying or rewriting their data. Never assume an external Library lives in a bundled bucket. A location change cannot retarget an in-use ID. Renaming a location or replacing its credentials keeps its identity.
 
 An import binds to the displayed location. Recheck it when committing, including when settings change during the transfer. Reject a removed or replaced destination rather than redirecting the upload. Existing revisions, covers and downloads resolve through the project's binding, even when another location becomes the default.
 
@@ -310,7 +310,7 @@ Completing or removing an item changes neither the Library nor a production requ
 
 Record **how the save was obtained** separately from **what it changes**. An updated download can have both a new source record and an exact edit parent. A locally authored design needs no listing URL. A local upload of someone else's file does not make the uploader the author. A project, model, filename, extension or digest is not evidence of origin, ownership or permission.
 
-For [#33](https://github.com/burdick-dev/prism3d/issues/33), one confirmed import writes to **one project at one storage location**. Review a group together, but give each file its own decision and each save its own attribution. Keep a single initial revision for Library presentation, not a project-wide license or a constraint that this file must be a 3MF. An alternate print profile is a separate file unless the person identifies it as an update to a specific save. Starting another project is a separate confirmation, not a partial success of the first one.
+For [#33](https://github.com/prism3d-app/prism3d/issues/33), one confirmed import writes to **one project at one storage location**. Review a group together, but give each file its own decision and each save its own attribution. Keep a single initial revision for Library presentation, not a project-wide license or a constraint that this file must be a 3MF. An alternate print profile is a separate file unless the person identifies it as an update to a specific save. Starting another project is a separate confirmation, not a partial success of the first one.
 
 Keep the existing same-file parent and same-project input rules. Starting a new model or project from an accessible save creates a new file history. Record the exact source revision as provenance, not a cross-project edit parent or a live dependency on another project's storage. Preserve the credit of the source and its inputs. Following the origin back to the source still requires current access. Do not expose private project metadata through the link.
 

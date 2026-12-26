@@ -58,6 +58,25 @@ class PublishedFixture(unittest.TestCase):
 
 
 class History(PublishedFixture):
+    def test_transfer_preserves_the_verified_baseline_but_not_the_old_destinations(self) -> None:
+        item = self.published(self.original, self.first)
+        for entry in item["assets"]:
+            key = item["tag_name"], entry["name"]
+            if key in self.data:
+                self.data[key] = self.data[key].replace(products.OWNER, "burdick-dev")
+                entry["digest"] = sha256(self.data[key].encode())
+        baseline = history.baseline([item], "alpha")
+        self.assertEqual(baseline, {**self.first, "published_at": item["published_at"]})
+        self.assertEqual(manifest.release(self.update, DAY, baseline), self.second)
+
+        later = self.published(self.update, self.second)
+        key = later["tag_name"], "digests.json"
+        self.data[key] = self.data[key].replace(products.OWNER, "burdick-dev")
+        asset = next(entry for entry in later["assets"] if entry["name"] == key[1])
+        asset["digest"] = sha256(self.data[key].encode())
+        with self.assertRaises(EvidenceError):
+            history.baseline([item, later], "alpha")
+
     def test_first_adoption_reads_only_real_packages_without_inventing_an_upgrade_path(self) -> None:
         original = build(LEGACY, "c" * 40)
         baseline = history.baseline([self.published(original)], "alpha")

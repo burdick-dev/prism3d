@@ -27,7 +27,7 @@ IDENTITY = "/idtoken/1"
 EXCHANGE = "/v1/oauth/token"
 MESSAGES = "/v1/messages"
 ISSUE = {"title": "Change the heading", "body": "Use secondary text."}
-NODE = {"number": 42, "repository": {"nameWithOwner": "burdick-dev/prism3d"}}
+NODE = {"number": 42, "repository": {"nameWithOwner": "prism3d-app/prism3d"}}
 PATCH = "@@ -1 +1 @@\n-color: var(--ink);\n+color: var(--muted);"
 PNG = b"\x89PNG\r\n\x1a\n"
 IMAGES = {f"{side}/fleet/desktop-light.png": PNG + side.encode() for side in ("before", "after")}
@@ -402,9 +402,15 @@ class LinkedIssue(unittest.TestCase):
     def test_only_the_current_head_can_supply_the_description_and_linked_issue(self) -> None:
         document = pull(NODE)
         response = {"data": {"repository": {"pullRequest": document}}}
-        with patch.object(github, "api", return_value=response), patch.object(github, "request", return_value=ISSUE):
+        with (
+            patch.object(github, "api", return_value=response) as api,
+            patch.object(github, "request", return_value=ISSUE),
+        ):
             self.assertEqual(
                 prompt.context(PR), prompt.Context("Closes #42", "Change the heading\nUse secondary text.")
+            )
+            self.assertEqual(
+                api.call_args.args[2]["variables"], {"owner": "prism3d-app", "name": "prism3d", "number": PR.number}
             )
             document["headRefOid"] = "a" * 40
             self.assertEqual(judge.linked_context(PR), Skip.CONTEXT)

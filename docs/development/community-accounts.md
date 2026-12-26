@@ -1,6 +1,6 @@
 # Community account permissions
 
-[Issue #426](https://github.com/burdick-dev/prism3d/issues/426) separates authorization from [search and file handoff](../adr/0024-model-connectors.md). Discover includes all five communities below in its default web search filters, regardless of account status. A custom domain adds a filter, not an integration. Only an installed connector gets a sign-in action. An account is not permission to retrieve models.
+[Issue #426](https://github.com/prism3d-app/prism3d/issues/426) separates authorization from [search and file handoff](../adr/0024-model-connectors.md). Discover includes all five communities below in its default web search filters, regardless of account status. A custom domain adds a filter, not an integration. Only an installed connector gets a sign-in action. An account is not permission to retrieve models.
 
 **Connected accounts** are personal, even in an open home workshop. Only the initiating profile can complete sign-in, see or use its grants and manage its named connections. Another person must authorize their own connection, even for the same external account. Sign-in is never needed just to search public listings through an available search provider. Saving work under the usual sharing rules does not share the credentials used to obtain it.
 

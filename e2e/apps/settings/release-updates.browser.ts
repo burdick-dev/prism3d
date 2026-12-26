@@ -4,7 +4,7 @@ import { openSettings } from "./fixture";
 const checked = "2026-12-25T14:02:00Z";
 const update = {
   version: "2026.12.0-alpha.2",
-  notes: "https://github.com/burdick-dev/prism3d/releases/tag/v2026.12.0-alpha.2",
+  notes: "https://github.com/prism3d-app/prism3d/releases/tag/v2026.12.0-alpha.2",
   upgrade: {
     breaking_changes: true,
     backup_required: true,

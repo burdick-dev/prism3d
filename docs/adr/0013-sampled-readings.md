@@ -108,9 +108,9 @@ A specialized server offers time-series queries but adds infrastructure to every
 
 ## More Information
 
-- [#89](https://github.com/burdick-dev/prism3d/issues/89) sets out the printer history view. [ADR 0020](0020-server-data-and-change-stream.md#the-workshops-stream) describes its browser notifications.
+- [#89](https://github.com/prism3d-app/prism3d/issues/89) sets out the printer history view. [ADR 0020](0020-server-data-and-change-stream.md#the-workshops-stream) describes its browser notifications.
 - [ADR 0010](0010-running-services.md#when-an-app-is-absent-or-restored) covers recovery across module databases.
-- The [#612 benchmark](../development/observations-benchmark.md) measures candidate graph layouts, ordered recovery inputs and session archive encodings. It is proxy evidence, not a retention or archive-format decision. [#96](https://github.com/burdick-dev/prism3d/issues/96) can use the chart and archive evidence, and [#543](https://github.com/burdick-dev/prism3d/issues/543) the SQLite range-read and pruning evidence.
+- The [#612 benchmark](../development/observations-benchmark.md) measures candidate graph layouts, ordered recovery inputs and session archive encodings. It is proxy evidence, not a retention or archive-format decision. [#96](https://github.com/prism3d-app/prism3d/issues/96) can use the chart and archive evidence, and [#543](https://github.com/prism3d-app/prism3d/issues/543) the SQLite range-read and pruning evidence.
 
 ## Amendments
 

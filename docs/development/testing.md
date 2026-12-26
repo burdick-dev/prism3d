@@ -185,7 +185,7 @@ A standard browser API, such as `navigator.credentials` for passkeys, is a contr
 
 ### Appearance
 
-[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. The first two checks cover color, type, spacing and radius. [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks the remaining checks.
+[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. The first two checks cover color, type, spacing and radius. [#877](https://github.com/prism3d-app/prism3d/issues/877) tracks the remaining checks.
 
 | Check | Proven by |
 | --- | --- |

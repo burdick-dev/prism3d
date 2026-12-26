@@ -22,7 +22,7 @@ for (const width of [1356, 390]) {
     const article = page.getByRole("article");
     for (const href of [
       "https://prism3d.app/docs/release-notes/",
-      "https://github.com/burdick-dev/prism3d/issues/new/choose",
+      "https://github.com/prism3d-app/prism3d/issues/new/choose",
     ]) {
       const exit = article.locator(`a[href="${href}"]`);
       await expect(exit).toHaveAttribute("target", "_blank");

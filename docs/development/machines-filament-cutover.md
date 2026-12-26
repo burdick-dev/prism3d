@@ -1,6 +1,6 @@
 # Machines–Filament database boundary
 
-[#537](https://github.com/burdick-dev/prism3d/issues/537) mounts the same
+[#537](https://github.com/prism3d-app/prism3d/issues/537) mounts the same
 Filament module in the workshop process. The release supplies separate owner pools, three
 Machines grants (current materials and changes, usage, conditional placement),
 and the existing Host authorization. Only Machines owns equipment sessions.
@@ -57,7 +57,7 @@ broadcasts in process. The second PostgreSQL migrations replace the original
 
 On `reset` or reconnect the browser refreshes that owner's data. This does
 not advance a backend checkpoint or replay a command. Shared routing and
-multi-module recovery remain separate work under [#590](https://github.com/burdick-dev/prism3d/issues/590).
+multi-module recovery remain separate work under [#590](https://github.com/prism3d-app/prism3d/issues/590).
 
 ## Acceptance scenarios
 

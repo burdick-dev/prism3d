@@ -18,12 +18,12 @@ Where does Prism3D's filament catalog come from, and what does Prism3D rely on i
 
 ## Considered Options
 
-- The catalog [burdick-dev/prism3d-filament-catalog](https://github.com/burdick-dev/prism3d-filament-catalog) builds and publishes
+- The catalog [prism3d-app/prism3d-filament-catalog](https://github.com/prism3d-app/prism3d-filament-catalog) builds and publishes
 - OFDB alone
 
 ## Decision Outcome
 
-Chosen option: "The catalog burdick-dev/prism3d-filament-catalog builds and publishes" ([ADR 0018](0018-published-filament-catalog.md)), because it covers more spools than OFDB, and each value still says where it came from.
+Chosen option: "The catalog prism3d-app/prism3d-filament-catalog builds and publishes" ([ADR 0018](0018-published-filament-catalog.md)), because it covers more spools than OFDB, and each value still says where it came from.
 
 Which sources the catalog uses, which one wins a value, how it matches colors, how it checks makers' data, and how it gives ids are that repository's decisions, documented there. Prism3D does not repeat them.
 

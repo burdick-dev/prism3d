@@ -6,13 +6,13 @@ You can help Prism3D by improving documentation, reproducing a bug, or contribut
 
 ## Choose work
 
-Browse the [open issues](https://github.com/burdick-dev/prism3d/issues) or look for a [`good first issue`](https://github.com/burdick-dev/prism3d/labels/good%20first%20issue). Comment if you want to work on an issue so we can coordinate.
+Browse the [open issues](https://github.com/prism3d-app/prism3d/issues) or look for a [`good first issue`](https://github.com/prism3d-app/prism3d/labels/good%20first%20issue). Comment if you want to work on an issue so we can coordinate.
 
 Open an issue before changing behavior and agree on the scope before starting a large change. Typo-only and formatting-only edits do not need an issue.
 
 ## Report a bug or propose a change
 
-Search the open issues before using the [bug or change form](https://github.com/burdick-dev/prism3d/issues/new/choose). For a bug, give the Prism3D version, relevant setup, and the smallest steps that reproduce it. For a change, describe the problem and what a useful outcome would look like.
+Search the open issues before using the [bug or change form](https://github.com/prism3d-app/prism3d/issues/new/choose). For a bug, give the Prism3D version, relevant setup, and the smallest steps that reproduce it. For a change, describe the problem and what a useful outcome would look like.
 
 For setup or usage questions, start with the [user guide](https://prism3d.app/docs/help/workshop/). For a suspected vulnerability, follow [the security policy](SECURITY.md) instead of opening a public bug report.
 
@@ -31,7 +31,7 @@ This installs the locked Bun dependencies, checks the Rust toolchain, and runs t
 
 ## Open a pull request
 
-1. Fork the repository, create a focused branch from the latest upstream `main`, and open a pull request against `burdick-dev/prism3d:main`.
+1. Fork the repository, create a focused branch from the latest upstream `main`, and open a pull request against `prism3d-app/prism3d:main`.
 2. Link the issue for a behavior change. Describe what changed, list the checks you ran and their results, and say what you could not run. Include a regression test where applicable and update the affected docs.
 3. Expect review to focus on scope, correctness, and evidence that the change works. A maintainer merges to `main`; do not push to `main` directly.
 

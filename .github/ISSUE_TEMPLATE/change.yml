@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Search existing issues before opening a new request. This issue will be public.
-        For suspected vulnerabilities, follow the [security policy](https://github.com/burdick-dev/prism3d/security/policy).
+        For suspected vulnerabilities, follow the [security policy](https://github.com/prism3d-app/prism3d/security/policy).
   - type: textarea
     id: change
     attributes:

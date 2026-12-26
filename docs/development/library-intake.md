@@ -1,6 +1,6 @@
 # Library intake contract
 
-Target behavior for [#33](https://github.com/burdick-dev/prism3d/issues/33). The [local design API](README.md#start-a-project-with-a-local-design) and [grouped imports](README.md#import-a-reviewed-group-of-local-designs) accept files with or without [credit](README.md#per-revision-credit). See [ADR 0023](../adr/0023-project-app.md#library-intake-and-per-revision-attribution) and [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests).
+Target behavior for [#33](https://github.com/prism3d-app/prism3d/issues/33). The [local design API](README.md#start-a-project-with-a-local-design) and [grouped imports](README.md#import-a-reviewed-group-of-local-designs) accept files with or without [credit](README.md#per-revision-credit). See [ADR 0023](../adr/0023-project-app.md#library-intake-and-per-revision-attribution) and [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests).
 
 ## What is being imported?
 
@@ -34,7 +34,7 @@ Discover searches through the configured web provider. Neither community has a d
 
 Keep other fragments out of search result identity. A listing is not proof of a file's contents or permission to store it. Preserve the selected URL as supplied credit, read embedded claims separately and never promote a search title, excerpt or profile number to credit. Only Brave's served previews qualify as remote images. A private My Designs bookmark stores text without a preview.
 
-Before enabling any direct operation, record written authorization, the account and operation it covers, credit requirements and retention/deletion limits under [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests). An integration for another app doesn't qualify. Keep the [optional companion](https://github.com/burdick-dev/prism3d/issues/300) separate.
+Before enabling any direct operation, record written authorization, the account and operation it covers, credit requirements and retention/deletion limits under [ADR 0024](../adr/0024-model-connectors.md#listing-links-are-not-download-requests). An integration for another app doesn't qualify. Keep the [optional companion](https://github.com/prism3d-app/prism3d/issues/300) separate.
 
 ## Before transferring bytes
 

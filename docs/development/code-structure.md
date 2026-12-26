@@ -45,7 +45,7 @@ shared/                              code more than one app uses
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `e2e/`, `tools/`, `deploy/` and `docs/` stay at the root. `e2e/apps/` runs each app in isolation, `*.owner.browser.ts` checks real single-owner packages locally, and the bundled scenarios cover what crosses apps. [Tooling languages](ci.md#tooling-languages) says what `tools/` and `deploy/` hold.
 
-Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/issues/564) moves the code it touches and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
+Each restructuring issue under [#564](https://github.com/prism3d-app/prism3d/issues/564) moves the code it touches and updates the size budget, coverage paths and CI job selection that name the old paths. There is no separate move of everything at once.
 
 ### Where today's crates go
 
@@ -66,7 +66,7 @@ Each restructuring issue under [#564](https://github.com/burdick-dev/prism3d/iss
 
 - Each release builds one application executable. The service entries above are independently testable libraries, not processes. A module receives the contracts it needs, never another module's database pool.
 - The printer service implements [Machines](../adr/0010-running-services.md#machines-and-capabilities). The app folder and product still use **Printers**. Model equipment identity and availability once, not once per process it can perform.
-- Production runs inside the full bundle. The [read-only queue](production-queue.md) is registered now. [#569](https://github.com/burdick-dev/prism3d/issues/569) tracks the rest of the [module boundary](../adr/0010-running-services.md#the-services).
+- Production runs inside the full bundle. The [read-only queue](production-queue.md) is registered now. [#569](https://github.com/prism3d-app/prism3d/issues/569) tracks the rest of the [module boundary](../adr/0010-running-services.md#the-services).
 - `designs` in `apps/projects/service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)). Artifact inspection and the protected-input adapter are also Projects responsibilities: they identify and retain existing inputs, not prepare plates.
 - What a service needs in order to trust the caller the host verified is a contract, so it moves from `crates/identity` to `shared/contracts`.
 

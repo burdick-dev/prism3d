@@ -1,6 +1,6 @@
 # Observations storage benchmark
 
-This benchmark supplies proxy measurements for [#612](https://github.com/burdick-dev/prism3d/issues/612)
+This benchmark supplies proxy measurements for [#612](https://github.com/prism3d-app/prism3d/issues/612)
 and [ADR 0013](../adr/0013-sampled-readings.md). It does not install a backend,
 run a workshop, read credentials, or connect to a printer or Home Assistant.
 The workloads are **generated approximations**, not captures from equipment.
@@ -85,7 +85,7 @@ arrival, reconnect bursts, or heterogeneous source capabilities.
 | Idle | One printer, four channels (nozzle, bed, and the two targets), every 60 s. A value that is really zero stays numeric zero. |
 | Long print | One printer, eight channels (the four above, chamber, two fans, and progress), 30 h at 2 s and otherwise at 60 s. Warm-up, changing fans, measured/target separation, and a 4-minute gap with an explicit unavailable marker halfway through the print. |
 | Busy fleet | 24 printers × eight channels, staggered by one hour; each prints 6 h/day at 10 s and is otherwise sampled every 120 s. All feed the same graph database. |
-| Dryer/outage | One generated meter, watts and a separate cumulative-energy register. Every 120 s until the last 8 h, then every 15 s; includes a brief spike, sustained cyclic heat, a 38-minute gap with an explicit unavailable marker and reconnect, and a sustained return to standby. This is a [#495](https://github.com/burdick-dev/prism3d/issues/495)-shaped input, not a detector implementation. |
+| Dryer/outage | One generated meter, watts and a separate cumulative-energy register. Every 120 s until the last 8 h, then every 15 s; includes a brief spike, sustained cyclic heat, a 38-minute gap with an explicit unavailable marker and reconnect, and a sustained return to standby. This is a [#495](https://github.com/prism3d-app/prism3d/issues/495)-shaped input, not a detector implementation. |
 
 ## What is measured
 
@@ -286,7 +286,7 @@ one. RSS comes from a **separate** isolated process per row.
 
 ### Direction for the next slice
 
-- Start [#613](https://github.com/burdick-dev/prism3d/issues/613) with indexed
+- Start [#613](https://github.com/prism3d-app/prism3d/issues/613) with indexed
   samples. Retest dense-only compaction outside the ingest transaction before
   enabling it by default. Measure paced writes, late arrivals, sustained churn,
   multi-reader latency and byte limits with headroom for WAL and pruning.
@@ -305,11 +305,11 @@ one. RSS comes from a **separate** isolated process per row.
   before publishing the manifest. Do not pick a container or archive default
   from this run.
 
-Before closing [#612](https://github.com/burdick-dev/prism3d/issues/612), repeat
+Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612), repeat
 on representative small ARM hardware and deployed storage, use approved traces
 or calibrate the generator, and measure large-WAL recovery, true cold/selective
 reads and interrupted archive publication. The PostgreSQL replay still needs
 concurrent reads, server memory and recovery evidence. Representative hardware
-is not a prerequisite for starting #613. These results inform [#96](https://github.com/burdick-dev/prism3d/issues/96)
-and [#543](https://github.com/burdick-dev/prism3d/issues/543); they do not select
+is not a prerequisite for starting #613. These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
+and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not select
 production limits or a different engine.

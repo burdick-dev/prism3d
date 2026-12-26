@@ -30,7 +30,7 @@ How do we identify a release without making every product release in lockstep?
 
 Chosen option: **one calendar version sequence with selective publication**.
 Use calendar versions starting with the **next alpha**, not at beta. Keep
-[`v0.1.0-alpha.1`](https://github.com/burdick-dev/prism3d/releases/tag/v0.1.0-alpha.1),
+[`v0.1.0-alpha.1`](https://github.com/prism3d-app/prism3d/releases/tag/v0.1.0-alpha.1),
 its artifacts and its installation instructions intact. Never rename or reuse a tag.
 
 ### Version and cadence
@@ -145,7 +145,7 @@ a missed update.
 
 ## More Information
 
-Track rollout in [#949](https://github.com/burdick-dev/prism3d/issues/949).
+Track rollout in [#949](https://github.com/prism3d-app/prism3d/issues/949).
 The [alpha pipeline](../../deploy/alpha/README.md) adopts the numbering first.
 Until selective publishing is verified it still builds the existing package set.
 This decision does not enable additional channels or claim that every target

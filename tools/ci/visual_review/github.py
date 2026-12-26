@@ -9,13 +9,12 @@ from http.client import HTTPSConnection
 from typing import Any
 from urllib.parse import quote
 
-from tools.ci.coverage.from_rwx import REPOSITORY
+from tools.ci.coverage.from_rwx import REPOSITORY, RWX_URL
 from tools.ci.visual_review.rules import Review
 from tools.process import ToolError
 
 Document = dict[str, Any]
 MAX_RESPONSE = 8 * 1024 * 1024
-RWX_URL = "https://cloud.rwx.com/cloudscape/runs/"
 CHECK = "Visual review"
 PUBLISHED = "Visual review published"
 MARKER = "<!-- prism3d-visual-review -->"
@@ -114,8 +113,8 @@ class Target(MergeHead):
 def linked(pr: Target) -> Document:
     """Use GitHub's Development links, not arbitrary URLs or mentions in the description."""
     query = """
-        query($number:Int!) {
-          repository(owner:"burdick-dev",name:"prism3d") {
+        query($owner:String!, $name:String!, $number:Int!) {
+          repository(owner:$owner,name:$name) {
             pullRequest(number:$number) {
               headRefOid body
               closingIssuesReferences(first:2) { totalCount nodes { number repository { nameWithOwner } } }
@@ -123,7 +122,9 @@ def linked(pr: Target) -> Document:
           }
         }
     """
-    data = api("/graphql", "POST", {"query": query, "variables": {"number": pr.number}})
+    owner, name = REPOSITORY.split("/")
+    variables = {"owner": owner, "name": name, "number": pr.number}
+    data = api("/graphql", "POST", {"query": query, "variables": variables})
     if not isinstance(data, dict) or data.get("errors"):
         raise ValueError
     pull: Document = data["data"]["repository"]["pullRequest"]

@@ -1,6 +1,6 @@
 # Observations dryer inputs v1
 
-[`observations::dryer_inputs_v1`](../../crates/contracts/src/observations/dryer_inputs_v1.rs) is the in-process [#535](https://github.com/burdick-dev/prism3d/issues/535) submit and replay contract for Filament's automatic power detector. It does not change [measurements v1](observations-measurements-v1.md), which has one series per grant and cannot associate two readings atomically. [Observations](../../observations/service/src/dryer.rs) implements both ports in the installation owner. No package switches the live publisher or detector to these ports yet.
+[`observations::dryer_inputs_v1`](../../crates/contracts/src/observations/dryer_inputs_v1.rs) is the in-process [#535](https://github.com/prism3d-app/prism3d/issues/535) submit and replay contract for Filament's automatic power detector. It does not change [measurements v1](observations-measurements-v1.md), which has one series per grant and cannot associate two readings atomically. [Observations](../../observations/service/src/dryer.rs) implements both ports in the installation owner. No package switches the live publisher or detector to these ports yet.
 
 ## Owner implementation
 

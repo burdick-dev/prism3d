@@ -58,7 +58,7 @@ Use recorded readings and [disposable databases](0005-testing-trophy.md). Exerci
 
 ## More Information
 
-[#495](https://github.com/burdick-dev/prism3d/issues/495) covers detection and history; [#496](https://github.com/burdick-dev/prism3d/issues/496) covers assisted sessions.
+[#495](https://github.com/prism3d-app/prism3d/issues/495) covers detection and history; [#496](https://github.com/prism3d-app/prism3d/issues/496) covers assisted sessions.
 
 ## Amendments
 

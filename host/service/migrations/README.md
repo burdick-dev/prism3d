@@ -41,7 +41,7 @@ authorization, an active handoff or proof of completed cleanup.
 
 ## Recovery handoff
 
-- **[#622](https://github.com/burdick-dev/prism3d/issues/622):** the
+- **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the
   [Host adapter](../../../docs/development/snapshots-v1.md#host-adapter)
   registers Host once. The [shared image adapter](../../../docs/development/snapshots-v1.md#image-version-1)
   checks the SQLx history and
@@ -54,7 +54,7 @@ authorization, an active handoff or proof of completed cleanup.
   Staging prepends a private image ID; only the subsequent logical bytes are
   copied and hashed. Host caps an image at 64 MiB and refuses larger exports.
   Host owns no managed references today. Protect both image and manifest.
-- **[Packaged Host](https://github.com/burdick-dev/prism3d/issues/544):**
+- **[Packaged Host](https://github.com/prism3d-app/prism3d/issues/544):**
   SQLite uses WAL, foreign keys and one owning process on a local filesystem,
   never a network share. New Unix files are private; protect the directory,
   existing database and sidecars as well. Validate external recovery in

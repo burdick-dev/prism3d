@@ -15,7 +15,7 @@ const sections = [
     That depends on which catalog the workshop runs and whether someone edited the spool.</p>
 
   <h2 id="pipeline">From sheet to spool</h2>
-  <p>The <a href="https://github.com/burdick-dev/prism3d-filament-catalog">prism3d-filament-catalog</a> project
+  <p>The <a href="https://github.com/prism3d-app/prism3d-filament-catalog">prism3d-filament-catalog</a> project
     builds the reference data. Prism3D reads a published copy. No workshop sends its
     inventory back to the catalog.</p>
   <figure>
@@ -43,7 +43,7 @@ const sections = [
     A valid value losing to a higher-priority source is a different case: it isn’t an error.</p>
 
   <h2 id="snapshot">Why ship a snapshot?</h2>
-  <p>The project publishes a versioned package at <code>ghcr.io/burdick-dev/filament-catalog</code>.
+  <p>The project publishes a versioned package at <code>ghcr.io/prism3d-app/filament-catalog</code>.
     Its compressed SQLite database, color index and per-brand JSON Lines files describe the
     same snapshot. If you need the whole dataset with provenance, use the published files
     and their license and credits. They contain no workshop stock counts.</p>

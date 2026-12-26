@@ -1,6 +1,6 @@
 # Machines readiness v1
 
-[`machines::readiness_v1`](../../crates/contracts/src/machines/readiness_v1.rs) publishes two read-only Machines ports for [#535](https://github.com/burdick-dev/prism3d/issues/535). They follow the [in-process version and authority rules](module-contracts.md#version-and-authority): changing a published type, signature, variant or meaning requires a new version. Neither port is an HTTP endpoint. Filament public HTTP v1 and the screen-private routes are unchanged. No caller has moved to these ports.
+[`machines::readiness_v1`](../../crates/contracts/src/machines/readiness_v1.rs) publishes two read-only Machines ports for [#535](https://github.com/prism3d-app/prism3d/issues/535). They follow the [in-process version and authority rules](module-contracts.md#version-and-authority): changing a published type, signature, variant or meaning requires a new version. Neither port is an HTTP endpoint. Filament public HTTP v1 and the screen-private routes are unchanged. No caller has moved to these ports.
 
 | Consumer | Operation | Crossing |
 | --- | --- | --- |

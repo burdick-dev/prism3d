@@ -1,6 +1,6 @@
 # Installation snapshot participation v1
 
-[`snapshots_v1`](../../crates/contracts/src/snapshots_v1.rs) is the private, in-process Rust handoff from [#535](https://github.com/burdick-dev/prism3d/issues/535) for the runtime in [#622](https://github.com/burdick-dev/prism3d/issues/622). It defines request → ready → copy → release under [ADR 0006](../adr/0006-helm-and-compose.md#snapshots-for-external-backup-tools), [ADR 0010](../adr/0010-running-services.md), [ADR 0013](../adr/0013-sampled-readings.md), and [ADR 0029](../adr/0029-managed-storage.md#snapshot-handoff). It is not a Projects revision snapshot, an endpoint, or a backup service. It does not open databases, schedule backups, choose a destination, manage keys or restore anything.
+[`snapshots_v1`](../../crates/contracts/src/snapshots_v1.rs) is the private, in-process Rust handoff from [#535](https://github.com/prism3d-app/prism3d/issues/535) for the runtime in [#622](https://github.com/prism3d-app/prism3d/issues/622). It defines request → ready → copy → release under [ADR 0006](../adr/0006-helm-and-compose.md#snapshots-for-external-backup-tools), [ADR 0010](../adr/0010-running-services.md), [ADR 0013](../adr/0013-sampled-readings.md), and [ADR 0029](../adr/0029-managed-storage.md#snapshot-handoff). It is not a Projects revision snapshot, an endpoint, or a backup service. It does not open databases, schedule backups, choose a destination, manage keys or restore anything.
 
 ## Authority
 
@@ -75,9 +75,9 @@ from missing rows. Released IDs remain reserved.
 Run `HOST_TEST_ENGINE=sqlite cargo test --locked -p prism3d-host --test snapshots`
 and repeat with `HOST_TEST_ENGINE=postgres`. The suite uses real Host images,
 the SQLite Storage pin port, and **test-only** peer images, including an
-Observations inventory. It does not authorize production snapshots. [#613](https://github.com/burdick-dev/prism3d/issues/613)
-and [#620](https://github.com/burdick-dev/prism3d/issues/620) supply Observations
-and its archive inventory. [#478](https://github.com/burdick-dev/prism3d/issues/478)
+Observations inventory. It does not authorize production snapshots. [#613](https://github.com/prism3d-app/prism3d/issues/613)
+and [#620](https://github.com/prism3d-app/prism3d/issues/620) supply Observations
+and its archive inventory. [#478](https://github.com/prism3d-app/prism3d/issues/478)
 tests installed recovery.
 
 ## Release custody and deferred cleanup
@@ -119,7 +119,7 @@ credits quota, once. No preview, timeout, switch or snapshot release does.
 **Not active in the split-process packages.** They have neither an independent
 witness nor a complete deployment writer fence. Do not open another registry,
 install a test witness or substitute a peer for Observations. Installed
-acceptance under [#478](https://github.com/burdick-dev/prism3d/issues/478)
+acceptance under [#478](https://github.com/prism3d-app/prism3d/issues/478)
 also needs the real Observations inventory and recovery tests with all real
 owners. There is no cleanup command, automatic sweep or S3 deletion.
 
@@ -209,7 +209,7 @@ authorizes advertising a ready snapshot.
   #544 must establish the coordinated cut and reconcile divergent histories.
   Being able to reopen either Host engine does not prove a coordinated backup.
 - [Storage objects v1](storage-objects-v1.md#snapshot-pins) supplies `OwnerId`, immutable `ObjectRef` (ID, size, SHA-256), and `LocationId`. The [Storage snapshot port](../../storage/service/README.md#installation-snapshot-pins) protects the exact physical versions selected under the capture fence and verifies them on reopen. A live-reference release stops ordinary reads but does not release pins. A Storage receipt is not a ready installation manifest. Host must still establish the common cut, coordinate owner images, supply independent custody and revalidate the complete inventory before allowing a copy.
-- [Observations measurements v1](observations-measurements-v1.md) grants resource/binding-scoped history and detector replay. Those ports neither confer installation-wide history access nor enumerate archived bytes. They need no widening for snapshots: the Observations owner exports its database and supplies the exact Storage references of committed archives in that view, when archives are implemented. No available graph bucket, replay cursor or session key reconstructs an owner image. Capture-disabled or incomplete measurement coverage stored in the image remains what it was; snapshot completeness is not a promise of complete monitoring coverage. [#613](https://github.com/burdick-dev/prism3d/issues/613) owns the Observations store and its adapters.
-- `cargo test --locked -p prism3d-contracts` pins v1 Rust shapes and tests scope, exact inventories and state decisions. It does not establish any backend or deployment property. Before wiring callers, [#622](https://github.com/burdick-dev/prism3d/issues/622) should exercise a coordinated cut with concurrent writes against disposable SQLite/Postgres owners; interrupted and failed exports; live-reference release followed by tiering and source cleanup while a snapshot is pinned; restart before copy or partway through release; duplicate release with an open reader and other pins; missing or corrupted versions; and an older owner or Storage restore with incomplete evidence. Check that exact copied bytes still match, readers stay protected and live data is never removed by snapshot release. [#544](https://github.com/burdick-dev/prism3d/issues/544) owns package-level external recovery with dependencies and keys.
+- [Observations measurements v1](observations-measurements-v1.md) grants resource/binding-scoped history and detector replay. Those ports neither confer installation-wide history access nor enumerate archived bytes. They need no widening for snapshots: the Observations owner exports its database and supplies the exact Storage references of committed archives in that view, when archives are implemented. No available graph bucket, replay cursor or session key reconstructs an owner image. Capture-disabled or incomplete measurement coverage stored in the image remains what it was; snapshot completeness is not a promise of complete monitoring coverage. [#613](https://github.com/prism3d-app/prism3d/issues/613) owns the Observations store and its adapters.
+- `cargo test --locked -p prism3d-contracts` pins v1 Rust shapes and tests scope, exact inventories and state decisions. It does not establish any backend or deployment property. Before wiring callers, [#622](https://github.com/prism3d-app/prism3d/issues/622) should exercise a coordinated cut with concurrent writes against disposable SQLite/Postgres owners; interrupted and failed exports; live-reference release followed by tiering and source cleanup while a snapshot is pinned; restart before copy or partway through release; duplicate release with an open reader and other pins; missing or corrupted versions; and an older owner or Storage restore with incomplete evidence. Check that exact copied bytes still match, readers stay protected and live data is never removed by snapshot release. [#544](https://github.com/prism3d-app/prism3d/issues/544) owns package-level external recovery with dependencies and keys.
 
 The [in-process compatibility rule](module-contracts.md#version-and-authority) applies to shape and meaning: incompatible Rust fields, variants, signatures or semantics need a new version. This slice does not choose a serialized package format, an HTTP adapter or a package CLI.

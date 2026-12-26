@@ -18,8 +18,8 @@ fn fixture(name: &str) -> PathBuf {
 /// starts from, then every other source it holds, and no source it does not hold.
 const CREDIT: &str = "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
     https://openfilamentdatabase.org), makers' own technical data sheets, each linked from its \
-    filament (gathered by burdick-dev, MIT, \
-    https://github.com/burdick-dev/prism3d-filament-catalog) and OpenPrintTag (Prusa Research, \
+    filament (gathered by prism3d-app, MIT, \
+    https://github.com/prism3d-app/prism3d-filament-catalog) and OpenPrintTag (Prusa Research, \
     MIT, https://openprinttag.org). Each value names the catalog it came from. Wrong color or \
     setting? Correct it at that catalog.";
 

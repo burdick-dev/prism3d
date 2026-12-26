@@ -58,6 +58,9 @@ filament-my-spools .filament-my-spools-spool-group-title,
 filament-my-spools .filament-my-spools-past-title {
   font: var(--type-card-title);
 }
+filament-my-spools .filament-my-spools-spool-group-title {
+  color: var(--muted);
+}
 filament-my-spools .filament-my-spools-spool-note {
   color: var(--muted);
   font: var(--type-secondary);
@@ -81,7 +84,7 @@ filament-my-spools .filament-my-spools-order-row {
 }
 filament-my-spools .filament-my-spools-spool-row {
   gap: var(--space-12);
-  padding: var(--space-10) 0;
+  padding: var(--space-20) 0;
 }
 filament-my-spools .filament-my-spools-spool-row:not(:first-child) {
   border-top: 1px solid var(--line);

@@ -98,17 +98,23 @@ def handwritten_styles(path: str, text: str) -> Iterator[Declaration]:
             yield from declarations(css)
 
 
+def _declaration_counts(declaration: Declaration) -> Counter[str]:
+    name, value = declaration.property.lower(), declaration.value
+    counts = Counter({RAW_COLOR: raw_colors(name, value)})
+    if name in TYPE_PROPERTIES:
+        counts[RAW_TYPE] = int(raw_type(value))
+    if rule := size_rule(name):
+        counts[rule] = sum(float(number) != 0 for number in LENGTH.findall(value))
+    if declaration.exception:
+        del counts[declaration.exception]
+    return counts
+
+
 def style_counts(path: str, text: str) -> Counter[str]:
     """Count each raw color, length and fixed type declaration separately."""
     counts: Counter[str] = Counter()
     if not WEB_STYLE.fullmatch(path) or FIXTURE.search(path):
         return counts
     for declaration in handwritten_styles(path, text):
-        name = declaration.property.lower()
-        if declaration.exception != RAW_COLOR:
-            counts[RAW_COLOR] += raw_colors(name, declaration.value)
-        if name in TYPE_PROPERTIES and declaration.exception != RAW_TYPE and raw_type(declaration.value):
-            counts[RAW_TYPE] += 1
-        if (rule := size_rule(name)) and declaration.exception != rule:
-            counts[rule] += sum(float(number) != 0 for number in LENGTH.findall(declaration.value))
+        counts.update(_declaration_counts(declaration))
     return counts

@@ -207,7 +207,8 @@ class StyleBudget(unittest.TestCase):
             run(["git", "init", "-q"], cwd=root)
             sheet = root / SHEET
             sheet.parent.mkdir(parents=True)
-            sheet.write_text("x { color: red; background: blue; font-weight: bold; gap: 1rem; border-radius: 1px }")
+            original = "x { color: red; background: blue; font-weight: bold; gap: 1rem; border-radius: 1px }"
+            sheet.write_text(original)
             run(["git", "add", SHEET], cwd=root)
             budget = root / "budget"
             args = ["source", "--budget", str(budget)]
@@ -216,6 +217,10 @@ class StyleBudget(unittest.TestCase):
             self.assertEqual(parse(budget.read_text()), {("raw-color", SHEET): 1})
             budget.write_text(f"raw-color {SHEET} 2\nraw-type {SHEET} 1\nraw-spacing {SHEET} 1\nraw-radius {SHEET} 1\n")
             self.assertEqual(main(args), 0)
+            for added in ("margin: 8px", "border-radius: 0.5rem"):
+                with self.subTest(added=added):
+                    sheet.write_text(original + f"y {{ {added} }}")
+                    self.assertEqual(main([*args, "--update"]), 1)
             sheet.write_text("x { color: red; background: var(--surface); font: var(--type-body) }")
             self.assertEqual(main(args), 1)
             self.assertEqual(main([*args, "--update"]), 0)

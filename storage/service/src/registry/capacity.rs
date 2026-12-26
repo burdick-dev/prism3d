@@ -66,6 +66,10 @@ impl LocalSpace {
 }
 
 impl Capacity {
+    fn effective_limit(deployment: Option<u64>, quota: Option<u64>) -> Option<u64> {
+        deployment.into_iter().chain(quota).min()
+    }
+
     /// Remaining budget for new charges. Even an empty object needs 4 KiB.
     #[must_use]
     pub fn available_bytes(&self) -> u64 {
@@ -201,7 +205,7 @@ impl LocalRegistry {
         let admin_quota = binding.limits.quota()?;
         Ok(Capacity {
             deployment_limit_bytes,
-            quota_bytes: deployment_limit_bytes.into_iter().chain(admin_quota).min(),
+            quota_bytes: Capacity::effective_limit(deployment_limit_bytes, admin_quota),
             charged_bytes: u64::try_from(usage.charged_bytes).map_err(uncertain)?,
             pending_bytes: u64::try_from(usage.pending_bytes).map_err(uncertain)?,
             local,

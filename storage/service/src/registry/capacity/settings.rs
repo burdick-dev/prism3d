@@ -45,15 +45,10 @@ impl CapacitySettings {
         })
     }
 
-    fn apply(&self, edit: CapacityEdit) -> Result<Limits, AdminError> {
+    fn apply(&self, edit: CapacityEdit, deployment: Option<u64>) -> Result<Limits, AdminError> {
         let (quota, threshold) = match edit {
             CapacityEdit::QuotaBytes(quota) => (quota, self.threshold),
             CapacityEdit::Warning(threshold) => (self.admin_quota_bytes, threshold),
-        };
-        let deployment = match &self.capacity {
-            Ok(capacity) => capacity.deployment_limit_bytes,
-            Err(StorageError::Conflict) => return Err(AdminError::Conflict),
-            Err(error) => return Err((*error).into()),
         };
         if let CapacityEdit::QuotaBytes(Some(bytes)) = edit
             && (bytes == 0 || deployment.is_some_and(|max| bytes > max))
@@ -61,7 +56,7 @@ impl CapacitySettings {
             return Err(AdminError::InvalidLimit);
         }
         if let Threshold::RemainingPercent(percent) = threshold {
-            let limit = deployment.into_iter().chain(quota).min();
+            let limit = Capacity::effective_limit(deployment, quota);
             if !(1..=100).contains(&percent) || !matches!(limit, Some(1..)) {
                 return Err(AdminError::InvalidLimit);
             }
@@ -121,7 +116,14 @@ impl Admin<'_> {
         if settings.revision != previous {
             return Err(AdminError::Conflict);
         }
-        let limits = settings.apply(edit)?;
+        // A concurrent edit can invalidate either the caller's precondition
+        // or the capacity read between loading the binding and sampling usage.
+        let capacity = match &settings.capacity {
+            Ok(capacity) => capacity,
+            Err(StorageError::Conflict) => return Err(AdminError::Conflict),
+            Err(error) => return Err((*error).into()),
+        };
+        let limits = settings.apply(edit, capacity.deployment_limit_bytes)?;
         Ok(self
             .registry
             .store

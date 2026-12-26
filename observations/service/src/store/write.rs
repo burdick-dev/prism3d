@@ -4,11 +4,13 @@ use prism3d_contracts::observations::measurements_v1::{
 use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query, Returning, UpdateStatement};
 use uuid::Uuid;
 
-use super::{Journal, SAMPLES, SERIES, SOURCES, Store, capability, record, totals};
+use super::{Journal, Mode, SAMPLES, SERIES, SOURCES, Store, capability, record, totals};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
-    #[error("measurement transaction failed")]
+    #[error(transparent)]
+    Admission(#[from] super::Failure),
+    #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
     Refused(#[from] WriteError),
@@ -18,8 +20,8 @@ impl From<Error> for WriteError {
     fn from(error: Error) -> Self {
         match error {
             Error::Refused(reason) => reason,
-            Error::Database(cause) => {
-                tracing::warn!(error = %cause, "measurement transaction failed");
+            Error::Admission(_) | Error::Database(_) => {
+                tracing::warn!(%error, "measurement transaction failed");
                 Self::Unavailable
             }
         }
@@ -85,8 +87,7 @@ impl Store {
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .take();
-        with_pool!(self, |pool, builder| {
-            let mut tx = pool.begin().await?;
+        with_backend!(self.begin(Mode::Write).await?, |mut tx, builder| {
             if let Some(old) = previous
                 && execute!(tx, builder, fence(source, old, false)) != 1
             {
@@ -102,8 +103,7 @@ impl Store {
 
     pub(crate) async fn submit(&self, input: Observation) -> Result<WriteOutcome, Error> {
         let s = input.series;
-        with_pool!(self, |pool, builder| {
-            let mut tx = pool.begin().await?;
+        with_backend!(self.begin(Mode::Write).await?, |mut tx, builder| {
             if execute!(tx, builder, fence(s.source, s.generation, true)) != 1 {
                 return Err(WriteError::StaleSource.into());
             }

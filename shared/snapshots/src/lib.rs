@@ -59,6 +59,22 @@ impl Database {
     /// process-local grants do not.
     #[must_use]
     pub fn participant(self, config: Config, schema: Schema) -> Participant {
+        self.bind(config, schema, None)
+    }
+
+    /// Bind an owner that independently verifies its installation history.
+    /// Even a correctly scoped grant cannot move a cut across histories.
+    #[must_use]
+    pub fn participant_in_history(
+        self,
+        config: Config,
+        schema: Schema,
+        history: History,
+    ) -> Participant {
+        self.bind(config, schema, Some(history))
+    }
+
+    fn bind(self, config: Config, schema: Schema, history: Option<History>) -> Participant {
         let (issuer, access) = bind_scope();
         let owner = RegisteredOwner {
             namespace: config.namespace,
@@ -69,6 +85,7 @@ impl Database {
             config,
             schema,
             owner,
+            history,
             access,
             io: Arc::default(),
         });
@@ -83,6 +100,7 @@ impl Database {
 struct Images {
     database: Database,
     owner: RegisteredOwner,
+    history: Option<History>,
     access: ScopeAccess<OwnerScope>,
     config: Config,
     schema: Schema,
@@ -103,7 +121,11 @@ impl Images {
                 owner: self.owner.namespace,
                 action,
             },
-        )
+        )?;
+        if let Some(history) = self.history {
+            key.check_history(history)?;
+        }
+        Ok(())
     }
 }
 

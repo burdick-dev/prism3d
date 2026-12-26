@@ -16,6 +16,12 @@ printer and dryer capture paths are unchanged.
   commit together. Restart never fills in a missing identity on an established
   store. Package activation requires the
   [deployment witness and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup).
+- A running owner checks the installation and timeline in the same transaction
+  as each registration, measurement or replay operation. If that row disappears
+  or changes, replay refuses with `DifferentHistory` even at an unchanged
+  tail. Other reads and writes return `Unavailable`. A database error is not
+  proof of divergence. Stop and reconcile against deployment evidence rather
+  than trying a new cursor or adopting the restored IDs.
 - Keep the owner handle at composition. Give a producer only its writer and
   matching grant; give a domain its registered reader and issuer. Change the
   active generation through `activate` before admitting a replacement. The

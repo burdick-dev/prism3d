@@ -437,6 +437,11 @@ async fn database_loss(db: &Fixture) {
     db.change("alter table observations rename to offline")
         .await;
     assert_eq!(reader.latest(&grant).await, Err(ReadError::Unavailable));
+    let recovery = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    assert_eq!(
+        reader.catch_up(&recovery, None, NonZeroU32::MIN).await,
+        Err(ReplayError::Read(ReadError::Unavailable))
+    );
     let pending = reading(50, 20, 1.0);
     assert_eq!(
         writer.submit(&permit, pending).await,
@@ -628,6 +633,85 @@ async fn missing_table(db: &Fixture) {
     ));
 }
 
+async fn divergent_history(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let cursor = reader
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap()
+        .next();
+    // The journal still has the exact same positions, but now belongs to a
+    // different timeline. Neither an old handle nor an old cursor can resume.
+    db.change("update observation_owner set timeline = installation")
+        .await;
+    for after in [Some(cursor), None] {
+        assert_eq!(
+            reader.catch_up(&grant, after, NonZeroU32::MAX).await,
+            Err(ReplayError::DifferentHistory)
+        );
+    }
+    let rotated = History {
+        timeline: id(1),
+        ..history()
+    };
+    let reopened = db.open(rotated).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let fresh = reopened.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    assert_eq!(
+        fresh.catch_up(&grant, Some(cursor), NonZeroU32::MAX).await,
+        Err(ReplayError::DifferentHistory)
+    );
+    let page = fresh.catch_up(&grant, None, NonZeroU32::MAX).await.unwrap();
+    assert_eq!(page.next().position, cursor.position);
+    assert_ne!(page.next().timeline, cursor.timeline);
+}
+
+async fn missing_lineage(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::History).unwrap();
+    let recovery = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let mut notices = owner.subscribe();
+    db.change("delete from observation_owner").await;
+    assert_eq!(reader.latest(&grant).await, Err(ReadError::Unavailable));
+    let range = TimeRange::new(at(10), at(30)).unwrap();
+    assert_eq!(
+        reader.range(&grant, range, NonZeroU32::MAX).await,
+        Err(ReadError::Unavailable)
+    );
+    assert_eq!(
+        reader.catch_up(&recovery, None, NonZeroU32::MAX).await,
+        Err(ReplayError::DifferentHistory)
+    );
+    let (permit, access) = bind_producer(series());
+    let writer = owner.writer(access);
+    assert_eq!(
+        writer.submit(&permit, reading(55, 25, 1.0)).await,
+        Err(WriteError::Unavailable)
+    );
+    assert_eq!(
+        owner.active_generation(series().source).await,
+        Err(ReadError::Unavailable)
+    );
+    assert_eq!(
+        owner
+            .activate(series().source, Some(series().generation), id(99))
+            .await,
+        Err(WriteError::Unavailable)
+    );
+    assert_eq!(
+        notices.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    );
+}
+
 macro_rules! both {
     ($test:ident, $sqlite:ident, $postgres:ident) => {
         #[tokio::test]
@@ -642,6 +726,16 @@ macro_rules! both {
 }
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    divergent_history,
+    sqlite_rejects_old_timeline,
+    postgres_rejects_old_timeline
+);
+both!(
+    missing_lineage,
+    sqlite_requires_lineage,
+    postgres_requires_lineage
+);
 both!(
     reconcile_replacement,
     sqlite_reconciles_replacement,

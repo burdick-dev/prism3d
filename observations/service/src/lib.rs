@@ -26,7 +26,6 @@ const NOTICE_CAPACITY: usize = 64;
 /// Trusted release handle. Give each consumer only its registered ports.
 pub struct Observations {
     store: Store,
-    history: History,
     notices: broadcast::Sender<Series>,
 }
 
@@ -36,7 +35,7 @@ impl Observations {
     /// # Errors
     /// Refuses a peer database, unavailable store or mismatched history.
     pub async fn sqlite(path: &Path, history: History) -> Result<Self, StartError> {
-        Ok(Self::new(Store::sqlite(path, history).await?, history))
+        Ok(Self::new(Store::sqlite(path, history).await?))
     }
 
     /// Open the explicitly configured PostgreSQL database instead of SQLite.
@@ -44,18 +43,14 @@ impl Observations {
     /// # Errors
     /// Refuses invalid configuration or a database that cannot be verified.
     pub async fn postgres(url: &str, history: History) -> Result<Self, StartError> {
-        Ok(Self::new(Store::postgres(url, history).await?, history))
+        Ok(Self::new(Store::postgres(url, history).await?))
     }
 
-    fn new(store: Store, history: History) -> Self {
+    fn new(store: Store) -> Self {
         // Only a hint for the trusted router. A lagging subscriber catches
         // up through its scoped cursor rather than buffering payloads.
         let (notices, _) = broadcast::channel(NOTICE_CAPACITY);
-        Self {
-            store,
-            history,
-            notices,
-        }
+        Self { store, notices }
     }
 
     /// Register a source or atomically replace its current generation.
@@ -98,7 +93,6 @@ impl Observations {
     pub fn reader(&self, access: HistoryAccess) -> impl HistoryReader + ReplayReader + use<> {
         Reader {
             store: self.store.clone(),
-            history: self.history,
             access,
         }
     }
@@ -112,7 +106,7 @@ impl Observations {
     /// Bind this owner's database image port for the snapshot coordinator.
     #[must_use]
     pub fn snapshot(&self, config: Config) -> Participant {
-        self.store.snapshot(config, self.history)
+        self.store.snapshot(config)
     }
 }
 
@@ -144,7 +138,6 @@ impl MeasurementWriter for Writer {
 
 struct Reader {
     store: Store,
-    history: History,
     access: HistoryAccess,
 }
 
@@ -182,9 +175,7 @@ impl ReplayReader for Reader {
     ) -> Reply<'a, ReplayPage, ReplayError> {
         Box::pin(async move {
             let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
-            self.store
-                .replay(scope, self.history, after, limit.min(MAX_ROWS))
-                .await
+            self.store.replay(scope, after, limit.min(MAX_ROWS)).await
         })
     }
 }

@@ -9,7 +9,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{ConnectOptions, Connection, migrate::Migrator};
 use uuid::Uuid;
 
-use super::{SAMPLES, SERIES, SOURCES, Store};
+use super::{Pool, SAMPLES, SERIES, SOURCES, Store};
 
 const OWNER: &str = "observation_owner";
 const TABLES: &[&str] = &["_sqlx_migrations", OWNER, SOURCES, SERIES, SAMPLES];
@@ -46,14 +46,14 @@ fn fresh(names: Vec<(String,)>) -> Result<bool, StartError> {
     Ok(false)
 }
 
-fn lineage() -> SelectStatement {
+pub(super) fn lineage() -> SelectStatement {
     Query::select()
         .columns(["installation", "timeline"])
         .from(OWNER)
         .take()
 }
 
-fn identity(history: History) -> (Uuid, Uuid) {
+pub(super) fn identity(history: History) -> (Uuid, Uuid) {
     (history.installation.into(), history.timeline.into())
 }
 
@@ -93,7 +93,7 @@ impl Store {
             .acquire_timeout(WAIT)
             .connect_with(options.journal_mode(SqliteJournalMode::Wal))
             .await?;
-        Self::Sqlite(pool).admit(history, fresh).await
+        Self::admit(Pool::Sqlite(pool), history, fresh).await
     }
 
     pub(crate) async fn postgres(url: &str, history: History) -> Result<Self, StartError> {
@@ -126,16 +126,16 @@ impl Store {
             .take();
         let fresh = fresh(fetch!(conn, dialect, objects, fetch_all))?;
         drop(conn);
-        Self::Postgres(pool).admit(history, fresh).await
+        Self::admit(Pool::Postgres(pool), history, fresh).await
     }
 
-    async fn admit(self, history: History, fresh: bool) -> Result<Self, StartError> {
+    async fn admit(pool: Pool, history: History, fresh: bool) -> Result<Self, StartError> {
         let (installation, timeline) = identity(history);
-        let migrations = match self {
-            Self::Sqlite(_) => &SQLITE,
-            Self::Postgres(_) => &POSTGRES,
+        let migrations = match pool {
+            Pool::Sqlite(_) => &SQLITE,
+            Pool::Postgres(_) => &POSTGRES,
         };
-        with_pool!(&self, |pool, builder| {
+        with_backend!(&pool, |pool, builder| {
             let mut conn = pool.acquire().await?;
             // SQLx takes a session lock on Postgres. Close the connection
             // even if migration or admission is cancelled.
@@ -159,15 +159,16 @@ impl Store {
             }
             tx.commit().await?;
         });
-        Ok(self)
+        Ok(Self { pool, history })
     }
 
-    pub(crate) fn snapshot(&self, config: Config, history: History) -> Participant {
-        let db = match self {
-            Self::Sqlite(pool) => Database::sqlite(pool, &SQLITE),
-            Self::Postgres(pool) => Database::postgres(pool, &POSTGRES),
+    pub(crate) fn snapshot(&self, config: Config) -> Participant {
+        let history = self.history;
+        let db = match &self.pool {
+            Pool::Sqlite(pool) => Database::sqlite(pool, &SQLITE),
+            Pool::Postgres(pool) => Database::postgres(pool, &POSTGRES),
         };
-        db.participant(
+        db.participant_in_history(
             config,
             Schema {
                 module: Module::Observations,
@@ -175,6 +176,7 @@ impl Store {
                 sequences: &[],
                 inventory: Some(Box::new(move |view| Box::pin(inventory(view, history)))),
             },
+            history,
         )
     }
 }
@@ -190,11 +192,11 @@ mod tests {
         }
     }
 
-    async fn interrupt(store: Store) {
+    async fn interrupt(pool: Pool) {
         // Withhold the first owner insert to force refusal after the migration
         // has run, at the point where an interruption used to strand the schema.
         assert!(matches!(
-            store.admit(history(), false).await,
+            Store::admit(pool, history(), false).await,
             Err(StartError::DifferentHistory)
         ));
     }
@@ -206,7 +208,7 @@ mod tests {
         let options = SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(true);
-        interrupt(Store::Sqlite(
+        interrupt(Pool::Sqlite(
             SqlitePoolOptions::new()
                 .connect_with(options)
                 .await
@@ -219,7 +221,7 @@ mod tests {
     #[tokio::test]
     async fn postgres_restarts_after_failed_first_admission() {
         let db = test_support::postgres().await;
-        interrupt(Store::Postgres(db.pool.clone())).await;
+        interrupt(Pool::Postgres(db.pool.clone())).await;
         Store::postgres(&db.url, history()).await.unwrap();
     }
 }

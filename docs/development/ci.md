@@ -984,7 +984,9 @@ that expires within minutes ([workload identity federation](https://platform.cla
 1. In the Claude Console, connect a workload for GitHub Actions. Make the federation
    rule match this repository and `refs/heads/main` only, and point it at a service
    account used for nothing else, in a workspace with a spending limit. A rule without
-   the branch also matches pull requests from forks.
+   the branch also matches pull requests from forks. Keep the rule's token lifetime
+   at the Console's default of 10 minutes or at least 2 minutes. A run signs in once and
+   its four attempts can take 80 seconds.
 2. In the GitHub repository, open **Settings → Secrets and variables → Actions →
    Variables → New repository variable**. None of these is a secret:
 

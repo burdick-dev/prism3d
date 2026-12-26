@@ -20,6 +20,8 @@ mkdir -p target/observations-evidence
     > target/observations-evidence/sqlite.csv 2> target/observations-evidence/sqlite.time
 /usr/bin/time -l target/release/observations-bench archive \
     > target/observations-evidence/archive.csv 2> target/observations-evidence/archive.time
+/usr/bin/time -l target/release/observations-bench archive-recovery \
+    > target/observations-evidence/archive-recovery.csv 2> target/observations-evidence/archive-recovery.time
 cargo test --locked -p observations-bench
 cargo fmt --check -p observations-bench
 cargo clippy --locked -p observations-bench --all-targets -- -D warnings
@@ -147,8 +149,8 @@ syncs each file and the manifest, reopens the manifest, and reads a ten-minute
 range (crossing a 10-minute boundary). It compares the full decode record for
 record, then truncates a middle gzip frame and checks that it is rejected and
 that the next frame still reads exactly. This is a fresh-open read with OS
-page cache left alone, not cold media. No directory sync, atomic publication,
-manifest loss, application metadata, storage migration, or remote I/O is tested.
+page cache left alone, not cold media. The separate `archive-recovery` run
+tests [manifest publication](#archive-publication-after-writer-exit).
 
 **PostgreSQL.** Same source and graph summaries, ordinary indexed heap tables,
 one `COPY`/commit per synthetic hour, matching one-day pruning, and one read per
@@ -284,7 +286,53 @@ one. RSS comes from a **separate** isolated process per row.
   minute with both a reading and an explicit outage, rollback, partial windows
   and pruning. The small recovery probes still cover only the uniform layouts.
 
-### Direction for the next slice
+## Archive publication after writer exit
+
+On 2026-12-26, `archive-recovery` ran each combination once on a local Apple
+M5 Pro proxy (macOS 27.0.1, APFS, Rust 1.99.1, `flate2` 1.1.11). For each
+trial a new child writes and syncs **all** chunks in a fresh directory, then
+exits without Rust cleanup at one of three points:
+
+- **Torn:** write and sync just the first half of `index.pending` to model
+  a short manifest. This is a deliberate byte cut, not a torn sector.
+- **Staged:** write and sync the complete `index.pending`.
+- **Published:** rename that complete file to `index.json` in the same directory.
+
+The parent checks the exit code, file names and exact manifest bytes. Only
+`index.json` counts as published. The parent parses it and reads the full
+range. Before publication, the parent can still audit the chunks using the
+**known fixture** (session, series, encoding, intervals and file names), not
+by inferring a complete session from a directory listing. `verify_ms` includes
+rebuilding the expected index from the fixture and file lengths, checking the
+manifest, decoding all frames and comparing every row to the generated input.
+It excludes generation, process startup and writing. Bytes are logical lengths
+of all chunks plus the manifest as found, not allocated disk space.
+
+| Session | Encoding | Chunk (min) | Torn bytes | Staged = published bytes | Verify ms (torn / staged / published) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Print | JSONL/gzip | 10 | 1,289,798 | 1,295,017 | 77.201 / 74.932 / 72.894 |
+| Print | JSONL/gzip | 60 | 1,272,013 | 1,273,272 | 35.688 / 31.557 / 31.577 |
+| Print | fixed16/gzip | 10 | 1,323,720 | 1,328,938 | 41.607 / 45.105 / 26.982 |
+| Print | fixed16/gzip | 60 | 1,279,724 | 1,280,982 | 10.760 / 10.563 / 9.956 |
+| Dryer | JSONL/gzip | 10 | 16,786 | 18,175 | 4.792 / 7.892 / 7.948 |
+| Dryer | JSONL/gzip | 60 | 12,321 | 12,675 | 1.383 / 1.716 / 1.509 |
+| Dryer | fixed16/gzip | 10 | 13,942 | 15,330 | 6.885 / 7.271 / 2.668 |
+| Dryer | fixed16/gzip | 60 | 10,608 | 10,961 | 0.708 / 0.646 / 0.653 |
+
+All 24 trials verified 431,048 print or 3,538 dryer records, including the
+unavailable markers. All 16 pre-rename exits left **zero published records**;
+the eight post-rename exits exposed the exact session. Even 10-minute chunks
+left up to 1,328,938 unpublished bytes for one print. For
+[#620](https://github.com/prism3d-app/prism3d/issues/620), account for staged
+sessions against storage limits and reconcile them against the owner's
+committed inventory before reporting completion or reclaiming bytes.
+
+This measures process exit with the OS page cache intact, not cold storage,
+directory sync, power loss, a concurrent reader during rename, or a managed
+Storage write and owner database commit. It does not test resuming an active
+chunk, automatic salvage, remote storage, or representative workshop hardware.
+
+## Direction for the next slice
 
 - Start [#613](https://github.com/prism3d-app/prism3d/issues/613) with indexed
   samples. Retest dense-only compaction outside the ingest transaction before
@@ -302,14 +350,14 @@ one. RSS comes from a **separate** isolated process per row.
   but meant 180 rather than 30 files. The fixed-width representation decoded
   the dense print faster, but gzip JSONL was slightly smaller. Test both with a
   time limit and a hard decoded-byte limit, real traces, cold media, and failure
-  before publishing the manifest. Do not pick a container or archive default
+  during an active chunk. Do not pick a container or archive default
   from this run.
 
 Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612), repeat
 on representative small ARM hardware and deployed storage, use approved traces
 or calibrate the generator, and measure large-WAL recovery, true cold/selective
-reads and interrupted archive publication. The PostgreSQL replay still needs
-concurrent reads, server memory and recovery evidence. Representative hardware
+reads and managed archive recovery. The PostgreSQL replay still needs a tier
+comparison, concurrent reads, server memory and recovery evidence. Representative hardware
 is not a prerequisite for starting #613. These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
 and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not select
 production limits or a different engine.

@@ -1,6 +1,7 @@
 //! Time-indexed, independently readable gzip files, never a production archive format.
 
 mod codec;
+pub(crate) mod publication;
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, Write};
@@ -17,6 +18,9 @@ use crate::workload::{HOUR, OUTAGE, Sample, Series, Workload};
 use codec::Codec;
 
 const TEN_MINUTES: i64 = 600;
+const FORMATS: [Codec; 2] = [Codec::JsonLines, Codec::FixedLe];
+const WIDTHS: [i64; 2] = [TEN_MINUTES, HOUR];
+const INDEX: &str = "index.json";
 
 #[derive(Debug, Error)]
 pub(crate) enum Error {
@@ -34,6 +38,12 @@ pub(crate) enum Error {
     FixtureSize,
     #[error("truncated chunk was accepted or rejected for the wrong reason")]
     Truncation,
+    #[error("invalid archive writer trial")]
+    Trial,
+    #[error("archive writer did not exit at the interruption point")]
+    ChildExit,
+    #[error("unexpected manifest state after writer exit")]
+    Publication,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -76,8 +86,8 @@ pub(crate) fn run(workload: Workload) -> Result<(), Error> {
         return Ok(());
     };
     let source = workload.samples(session.clone());
-    for codec in [Codec::JsonLines, Codec::FixedLe] {
-        for width in [TEN_MINUTES, HOUR] {
+    for codec in FORMATS {
+        for width in WIDTHS {
             variant(workload, session.clone(), &source, codec, width)?;
         }
     }
@@ -92,10 +102,10 @@ fn variant(
     width: i64,
 ) -> Result<(), Error> {
     let dir = tempfile::tempdir()?;
-    let path = dir.path().join("index.json");
+    let path = dir.path().join(INDEX);
     let timer = Instant::now();
     let manifest = write_chunks(dir.path(), workload, session, source, format, width)?;
-    let manifest_bytes = write_manifest(&path, &manifest)?;
+    let manifest_bytes = write_manifest(&path, &serde_json::to_vec(&manifest)?)?;
     let write = timer.elapsed();
 
     let start = match workload {
@@ -145,14 +155,23 @@ fn write_chunks(
     format: Codec,
     width: i64,
 ) -> Result<Manifest, Error> {
+    build_index(workload, range, format, width, |index, interval| {
+        Ok(format.write(&chunk_path(dir, index), cut(source, interval))?)
+    })
+}
+
+fn build_index(
+    workload: Workload,
+    range: Range<i64>,
+    format: Codec,
+    width: i64,
+    mut chunk_bytes: impl FnMut(usize, Range<i64>) -> Result<u64, Error>,
+) -> Result<Manifest, Error> {
     let mut chunks = Vec::new();
     let mut start = range.start;
     while start < range.end {
         let interval = start..(start + width).min(range.end);
-        let bytes = format.write(
-            &chunk_path(dir, chunks.len()),
-            cut(source, interval.clone()),
-        )?;
+        let bytes = chunk_bytes(chunks.len(), interval.clone())?;
         start = interval.end;
         chunks.push(Chunk {
             range: interval,
@@ -167,9 +186,9 @@ fn write_chunks(
     })
 }
 
-fn write_manifest(path: &Path, manifest: &Manifest) -> Result<u64, Error> {
+fn write_manifest(path: &Path, bytes: &[u8]) -> Result<u64, Error> {
     let mut file = File::create_new(path)?;
-    file.write_all(&serde_json::to_vec(manifest)?)?;
+    file.write_all(bytes)?;
     file.sync_all()?;
     Ok(file.metadata()?.len())
 }

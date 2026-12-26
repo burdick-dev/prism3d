@@ -43,8 +43,9 @@ mod binding {
 
 pub mod machines;
 
-/// Workshop measurement submission, scoped history and ordered recovery.
+/// Workshop capture policy, measurement submission, scoped history and ordered recovery.
 pub mod observations {
+    pub mod capture_v1;
     pub mod dryer_inputs_v1;
     pub mod measurements_v1;
 }

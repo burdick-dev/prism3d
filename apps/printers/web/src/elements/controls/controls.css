@@ -184,7 +184,7 @@ printers-controls .printers-controls-confirm {
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--scrim) 18%, transparent);
 }
 
 printers-controls .printers-controls-confirm::backdrop {

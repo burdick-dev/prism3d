@@ -118,7 +118,7 @@ filament-inventory .filament-inventory-menu-list {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 
 filament-inventory .filament-inventory-menu-item {

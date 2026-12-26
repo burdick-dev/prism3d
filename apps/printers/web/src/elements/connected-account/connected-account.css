@@ -30,7 +30,7 @@ printers-connected-account .printers-connected-account-dialog {
   border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--scrim) 18%, transparent);
   font: var(--type-body);
 }
 

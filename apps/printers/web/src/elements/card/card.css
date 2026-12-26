@@ -135,7 +135,7 @@ printers-card .printers-card-actions-list {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 
 printers-card .printers-card-menu-item {
@@ -207,7 +207,7 @@ printers-card .printers-card-notices-panel {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: var(--space-12);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 
 printers-card .printers-card-prusa-source,

@@ -3,7 +3,7 @@ import type { OnePlace, PlaceCard, PlaceForm, Places } from "../../../apps/filam
 import type { moveSpool, SpotChoice } from "../../../apps/filament/web/src/data/spool-changes";
 import type { SpoolPlace } from "../../../apps/filament/web/src/data/spools";
 import { place } from "../../../apps/filament/web/src/places/__tests__/answers";
-import { emptyStock, expectBody, fixture, json } from "./api";
+import { emptyPlaces, emptyStock, expectBody, fixture, json } from "./api";
 import { librarySpool } from "./stock";
 
 const shelf = place("SH2", "Fixture shelf");
@@ -18,6 +18,34 @@ const atShelf: SpoolPlace = {
   position: null,
 };
 const spool = "/filament/spools/K7Q2M";
+
+for (const [colorScheme, line] of [
+  ["light", "rgb(221, 211, 193)"],
+  ["dark", "rgb(61, 69, 82)"],
+] as const) {
+  test(`the place code frame follows ${colorScheme} mode but its paper stays white`, async ({ context, page }) => {
+    await page.emulateMedia({ colorScheme });
+    const details: OnePlace = { place: { ...shelf, path: shelf.name }, shelf: emptyStock };
+    await fixture(context, { "GET /api/filament/places/SH2": json(details) });
+    await page.goto("/filament/places/SH2#place-code");
+    const preview = page.getByRole("img", { name: "Place code for Fixture shelf" });
+    await expect(preview).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(preview).toHaveCSS("border-top-color", line);
+  });
+}
+
+test("the place dialog keeps a dark scrim in dark mode", async ({ context, page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await fixture(context, { "GET /api/filament/places": json(emptyPlaces) });
+  await page.goto("/filament/places");
+  await page.getByRole("button", { name: "Add a place" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a place" });
+  await expect(dialog).toBeVisible();
+  const backdrop = await dialog.evaluate((node) => getComputedStyle(node, "::backdrop").backgroundColor);
+  // The same #23262d at 35% behind the dialog and 12% in its shadow.
+  expect(backdrop).toBe("color(srgb 0.137255 0.14902 0.176471 / 0.35)");
+  await expect(dialog).toHaveCSS("box-shadow", "color(srgb 0.137255 0.14902 0.176471 / 0.12) 0px 12px 32px 0px");
+});
 
 test("a shelf's code link focuses its PDF print action", async ({ context, page }) => {
   const details: OnePlace = { place: { ...shelf, path: "Fixture shelf" }, shelf: emptyStock };

@@ -81,6 +81,12 @@ function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, 
     offset: style.outlineOffset,
   };
   const original = font();
+  const paint = {
+    content: style.content,
+    display: style.display,
+    visibility: style.visibility,
+    opacity: style.opacity,
+  };
   // Only probe after measuring: changing font metrics must not affect fixed sizes.
   const probe = document.createElement("style");
   probe.textContent = css;
@@ -96,6 +102,7 @@ function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, 
       ring: style.outlineColor,
       foreground: style.color,
       original,
+      paint,
     };
     // A literal longhand may happen to equal the first probe (notably italic).
     const signature = font();
@@ -111,17 +118,28 @@ function pseudoElement(part: string, tag: string) {
   return part === "tick" ? "::after" : null;
 }
 
+function requirePaint(
+  part: string,
+  { content, display, visibility, opacity }: NonNullable<ReturnType<typeof readStyles>>["paint"],
+) {
+  if (content === "none" || content === "normal" || display === "none" || visibility !== "visible" || opacity === "0") {
+    throw new Error(`Missing visible ${part} pseudo-element`);
+  }
+}
+
 export async function measure(locator: Locator, part: string, tag: string) {
+  const pseudo = pseudoElement(part, tag);
   const facts = await locator.evaluate(readStyles, {
     css,
     second,
     part,
     tag,
-    pseudo: pseudoElement(part, tag),
+    pseudo,
     useLabel: part === "controlLabel" || part === "group",
   });
   if (!facts) return null;
-  const { strokes, widths, outlineStyle, foreground, probed, original, gaps, mask, ...geometry } = facts;
+  const { strokes, widths, outlineStyle, foreground, probed, original, gaps, mask, paint, ...geometry } = facts;
+  if (pseudo) requirePaint(part, paint);
   // The tick is a stroke-shaped mask. Its background paints the stroke, not the empty area around it.
   const maskedTick = part === "tick" && mask !== "none";
   return {

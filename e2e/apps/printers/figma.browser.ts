@@ -3,6 +3,7 @@ import type { Library } from "../../../apps/printers/web/src/elements/timelapses
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
 import { checkComponent, verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
+import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
 import { card, workshopApi } from "./workshop-fixture";
 
@@ -108,6 +109,17 @@ test("fleet search and visibility controls use the workshop styles", async ({ pa
     checkbox: page.getByRole("checkbox", { name: "Hide offline" }),
     field: page.getByRole("textbox", { name: "Find a printer" }),
   });
+});
+
+test("the checkbox comparison rejects a hidden tick", async ({ page }) => {
+  await openFleet(page);
+  const checkbox = page.getByRole("checkbox", { name: "Hide offline" });
+  await checkbox.check();
+  const tick = () => measure(checkbox, "tick", "printers-fleet");
+  expect(await tick()).toMatchObject({ stroke: "--on-accent" });
+
+  await page.addStyleTag({ content: "label.checkbox > input:checked::after { display: none; }" });
+  await expect(tick()).rejects.toThrow("Missing visible tick pseudo-element");
 });
 
 test("forced colors leave the fleet checkbox's appearance to Chromium", async ({ page }) => {

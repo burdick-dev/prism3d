@@ -20,6 +20,8 @@ export default defineConfig({
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: "reduce",
+    // Repainting part of a tile can move an antialiased edge by one color level between identical renders.
+    launchOptions: { args: ["--disable-partial-raster", "--disable-skia-runtime-opts"] },
   },
   projects: [
     { name: "desktop-light", use: { viewport: { width: 1066, height: 800 }, colorScheme: "light" } },

@@ -12,11 +12,11 @@ from tools.ci.visual_review.rules import Change
 from tools.e2e.visual import SCREENS
 from tools.e2e.visual_report import Element, differences, read_element
 
-CAPTURES = tuple(product(SCREENS.values(), ("desktop-light", "phone-dark")))
+CAPTURES = tuple(product(SCREENS, ("desktop-light", "phone-dark")))
 SIDES = ("before", "after")
 MAX_ARCHIVE = 16 * 1024 * 1024
 MAX_JSON = 512 * 1024
-MAX_CHANGES = 400  # 16 mapped targets x 21 measurements today, with some headroom.
+MAX_CHANGES = 3200  # 63 mapped targets x 2 profiles x 21 measurements today, with some headroom.
 
 
 def member(bundle: tarfile.TarFile, entry: tarfile.TarInfo) -> bytes:
@@ -94,7 +94,7 @@ class Report:
 
 
 def read_report(path: Path, base: str) -> Report:
-    """Cross-check even an empty report against all four pairs. Never trust descriptions."""
+    """Cross-check even an empty report against every pair. Never trust descriptions."""
     if path.stat().st_size > MAX_ARCHIVE:
         raise ValueError
     files = archive(path)

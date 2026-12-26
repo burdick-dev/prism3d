@@ -20,7 +20,7 @@ test("capture the fleet with a printing and an idle card", async ({ page }, info
   await expect(printing.getByRole("button", { name: "Pause" })).toBeVisible();
   const root = "apps/printers/web/src/elements";
   const sources = [`${root}/card/card.ts`, `${root}/card/card.css`, "shared/web/document.css"];
-  await capture(page, info, {
+  await capture(page, info, "fleet", {
     "printing-card": { locator: printing, sources },
     "idle-card": { locator: idle, sources },
     "printer-name": {

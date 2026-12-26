@@ -13,6 +13,7 @@ from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
 from tools.ci.visual_review.tests.rules_test import CARD, COLOR, NEW, OLD
 from tools.design.figma_tokens import to_text
+from tools.e2e.visual import SCREENS
 from tools.e2e.visual_report import write_report
 
 BASE = "a" * 40
@@ -64,7 +65,7 @@ class Evidence(unittest.TestCase):
         self.parents = [BASE, PR.head]
         self.enterContext(patch.object(github, "request", self.read))
         self.enterContext(patch.object(evidence, "rwx", self.cli))
-        for screen in ("fleet", "my-spools"):
+        for screen in SCREENS:
             for profile in ("desktop-light", "phone-dark"):
                 for side in ("before", "after"):
                     path = self.root / side / screen / profile
@@ -80,7 +81,7 @@ class Evidence(unittest.TestCase):
         path.with_suffix(".json").write_text(json.dumps({"printer-name": row}))
 
     def render(self) -> None:
-        write_report(self.root, self.report, BASE, ("fleet", "my-spools"))
+        write_report(self.root, self.report, BASE, SCREENS)
 
     def read(self, path: str) -> Document:
         if path == "issues/42":

@@ -870,10 +870,20 @@ motion and disabled animations. The fixtures have no cameras or updating event s
 | --- | --- |
 | `fleet` | [Printers](../../e2e/apps/printers/visual.capture.ts): Atlas printing at 62%, Luna idle, printer name and search |
 | `my-spools` | [Filament](../../e2e/apps/filament/visual.capture.ts): three spools, the Polymaker group and title, mounted and running-low rows |
+| `library` | [Projects](../../e2e/apps/projects/visual.capture.ts): two saved projects, search and the section links |
+| `project` | Projects: one project with two files, an open snapshot list and a working directory |
+| `add-to-library` | Projects: the device, Inbox and saved revision choices |
+| `my-designs` | Projects: two active designs and a completed one |
+| `settings` | [Settings](../../e2e/apps/settings/visual.capture.ts): every General card an Admin sees, with a person, a sensor, an AI provider and a trusted proxy |
+| `help` | [Help](../../e2e/apps/help/visual.capture.ts): search, contents and the General group, with fixed page titles |
+| `help-article` | Help: an article with fixed text and each kind of block |
+
+To add a screen, write it in the app's `visual.capture.ts` and list it in `APP_SCREENS` in the runner.
 
 Each screen has two profiles: `desktop-light` (1066 × 800) and `phone-dark` (390 × 800).
-These are full-page captures without release navigation. Settings, Projects, Help and dialogs
-are not covered.
+These are full-page captures without release navigation. The host's own frame and sign-in page,
+dialogs, the Help panel, Discover, print uploads and the settings sections that other apps
+contribute are not covered, so a change that shows only there is reported as no visual change.
 
 `report.json` version 1 has `base` (the main commit) and `changes` (empty when nothing
 changed). Each changed screen and profile has `before` and `after` PNG paths relative to the

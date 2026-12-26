@@ -128,16 +128,65 @@ async fn only_a_committed_job_cascade_can_release_and_a_lost_ack_replays_the_exa
             storage.open(reference, RANGE).await,
             Err(StorageError::Missing)
         ));
-        match pool {
-            Pool::Postgres(pool) => pool.close().await,
-            Pool::Sqlite(pool) => pool.close().await,
-        }
+        pool.close().await;
     };
     tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(worker, check)
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn an_unavailable_journal_delays_release_until_the_worker_can_verify_the_decision() {
+    let db = Database::start(crate::database::Engine::Sqlite).await;
+    let pool = &db.pool;
+    let disk = Registry::new();
+    let storage = disk.bind(pool, 4096).await;
+    let selection = editing(pool).await;
+    let (publication, _) = storage
+        .put(pool, selection, b"output".to_vec())
+        .await
+        .unwrap();
+    cancel(pool, selection).await;
+    let sqlite = pool.sqlite().unwrap();
+    sqlx::query("alter table timelapse_media rename to unavailable")
+        .execute(sqlite)
+        .await
+        .unwrap();
+
+    // Wait for the failed read to return its connection before restoring
+    // the journal, rather than guessing when the worker started.
+    let read = Arc::new(tokio::sync::Notify::new());
+    let signal = read.clone();
+    let reader = SqlitePoolOptions::new()
+        .after_release(move |_, _| {
+            signal.notify_one();
+            Box::pin(async { Ok(true) })
+        })
+        .connect_lazy_with((*sqlite.connect_options()).clone());
+    let reader = Pool::Sqlite(reader);
+    let restore = async {
+        read.notified().await;
+        assert!(storage.open(publication.reference, RANGE).await.is_ok());
+        sqlx::query("alter table unavailable rename to timelapse_media")
+            .execute(sqlite)
+            .await
+            .unwrap();
+        while decision(pool, publication.request).await != 2 {
+            read.notified().await;
+        }
+        assert!(matches!(
+            storage.open(publication.reference, RANGE).await,
+            Err(StorageError::Missing)
+        ));
+        reader.close().await;
+    };
+    tokio::time::timeout(Duration::from_secs(25), async {
+        tokio::join!(storage.retirements(&reader), restore)
+    })
+    .await
+    .expect("the same worker retries after journal recovery");
 }
 
 #[tokio::test]

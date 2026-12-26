@@ -102,6 +102,10 @@ test("physical print history and playable layer capture survive reload and rende
   await page.reload();
   expect(await clips(page)).toEqual([expect.objectContaining({ kind: "edited", state: "ready" }), original]);
   expect(printHistory()).toEqual([recording]);
+  await verifyIndependentCopy(page, original.id);
+});
+
+async function verifyIndependentCopy(page: Page, originalId: string) {
   const retained = () =>
     ownerRows(
       machines,
@@ -113,7 +117,7 @@ test("physical print history and playable layer capture survive reload and rende
     { kind: "edited", managed: 1 },
     { kind: "layers", managed: 1 },
   ]);
-  expect((await page.request.delete(`${api}/${original.id}`)).status()).toBe(204);
+  expect((await page.request.delete(`${api}/${originalId}`)).status()).toBe(204);
   await expect
     .poll(() => ownerRows(machines, () => "select retirement from timelapse_media where purpose = 'capture'"), {
       timeout: 30000,
@@ -122,4 +126,4 @@ test("physical print history and playable layer capture survive reload and rende
   expect(retained()).toEqual([{ kind: "edited", managed: 1 }]);
   const copy = required((await clips(page))[0], "retained edit");
   expect((await page.request.get(`${api}/${copy.id}/video?download=true`)).status()).toBe(200);
-});
+}

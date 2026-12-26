@@ -1,4 +1,4 @@
-# Exporting tokens from Figma
+# Exporting tokens and shared components from Figma
 
 The design file's Foundations page is the source of truth for color and type ([ADR 0031](../adr/0031-figma-source-of-truth.md)). [`shared/web/figma-tokens.json`](../../shared/web/figma-tokens.json) is the committed export of it. Three files are generated from the export and are never edited by hand:
 
@@ -82,3 +82,117 @@ Fix these in Figma and export again. Do not edit the dump.
 The export follows the [design tokens format](https://www.designtokens.org/) for groups, `$type`, `$value` and `$description`. It departs from it in two places: the Dark value is an extension, and line height and letter spacing keep Figma's pixels and percent.
 
 Spacing and radius are not exported yet ([#882](https://github.com/burdick-dev/prism3d/issues/882), [#883](https://github.com/burdick-dev/prism3d/issues/883)).
+
+## Component spec
+
+After a master or variant changes, run the following **read-only** script with `use_figma` in
+`E9YEKj0NUFqlP2XJBoXli2`. Save the returned JSON outside the checkout and run
+`python3 -m tools.design.components import PATH_TO_JSON`. Review the diff of
+[`figma-components.json`](../../shared/web/figma-components.json), then run
+`python3 -m tools.design.components check --base origin/main` and `sh e2e/run-components.sh`.
+Refresh the token export first if a Color name or text style changed. The import validates
+the whole dump before replacing the spec. Fix a missing binding, duplicate variant or
+unsupported layout at the source, not in the JSON.
+
+`components` keys each master by name and each variant by Figma's property list. It records the
+control and its named parts, not sample text or a screen's children. Printer card includes the
+card surface, name and model; other publications inside it are independent. The card set stays
+on Printers to preserve prototype links. `other` inventories the remaining Components masters,
+excluding prototype pages. Button is now Action. Badge `432:375` belongs to set `1235:1078`.
+
+Padding is top, right, bottom, left. The `sizes` table gives the pixels observed at uses of Size
+variables, independently of the token generator. Numbers are unbound values, including the
+1px gap on small detail tiles. The 14px Mode inset inside East's duct control is outside the
+card surface. A numeric dimension is fixed; `HUG` and `FILL` are not. A null paint means none.
+`text: null` means Figma assigned no style (Checkbox and selected Fleet status labels); do not
+guess a token from the displayed font. Text here hugs its content. Focus rings use the
+outline's stroke, thickness and distance from the control.
+
+```js
+const ids = ["132:1247", "1235:1075", "1235:1078", "371:62", "1235:1077", "393:258",
+  "1235:1079", "1235:1080", "1235:1076", "1243:196218"];
+const page = await figma.getNodeByIdAsync("465:415");
+if (page?.type !== "PAGE") throw Error("Missing Components page");
+await figma.setCurrentPageAsync(page);
+const other = page.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] })
+  .filter(n => n.parent?.type !== "COMPONENT_SET" && !ids.includes(n.id)).map(n => n.name).sort();
+const collections = await figma.variables.getLocalVariableCollectionsAsync();
+const variables = await figma.variables.getLocalVariablesAsync();
+const styles = await figma.getLocalTextStylesAsync();
+const sizes = {};
+const components = {};
+function binding(alias, collection) {
+  const v = variables.find(v => v.id === alias?.id);
+  if (!v || v.variableCollectionId !== collections.find(c => c.name === collection)?.id)
+    throw Error("Missing " + collection + " binding " + alias?.id);
+  return v.name;
+}
+function length(n, key) {
+  const alias = n.boundVariables?.[key];
+  if (!alias) return n[key];
+  const name = binding(alias, "Size");
+  if (name in sizes && sizes[name] !== n[key]) throw Error("Conflicting sizes: " + name);
+  sizes[name] = n[key];
+  return name;
+}
+function paint(n, key) {
+  const paints = n[key].filter(p => p.visible !== false);
+  if (!paints.length) return null;
+  if (paints.length !== 1) throw Error("Multiple paints: " + n.id);
+  return binding(paints[0].boundVariables?.color, "Color");
+}
+function part(n) {
+  if (!n) throw Error("Missing component part");
+  if (n.type === "TEXT") {
+    if (n.layoutSizingHorizontal !== "HUG" || n.layoutSizingVertical !== "HUG")
+      throw Error("Extend text sizing for " + n.id);
+    return { fill: paint(n, "fills"), text: n.textStyleId ? styles.find(s => s.id === n.textStyleId)?.name : null };
+  }
+  if (n.name === "Focus ring")
+    return { stroke: paint(n, "strokes"), outline: n.strokeWeight, offset: -n.x - n.strokeWeight };
+  const ink = n.name === "Tick" ? n.children[0] : n;
+  if (!ink) throw Error("Missing tick");
+  const p = { fill: paint(n, "fills"), stroke: paint(ink, "strokes") };
+  p.width = n.layoutSizingHorizontal === "FIXED" ? n.width : n.layoutSizingHorizontal;
+  p.height = n.layoutSizingVertical === "FIXED" ? n.height : n.layoutSizingVertical;
+  if ("topLeftRadius" in n) {
+    const radii = ["topLeftRadius", "topRightRadius", "bottomRightRadius", "bottomLeftRadius"].map(k => length(n, k));
+    if (new Set(radii).size !== 1) throw Error("Mixed corners: " + n.id);
+    p.radius = radii[0];
+  }
+  if ("layoutMode" in n && n.layoutMode !== "NONE") {
+    p.padding = ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"].map(k => length(n, k));
+    p.gap = length(n, "itemSpacing");
+  }
+  return p;
+}
+for (const id of ids) {
+  const set = await figma.getNodeByIdAsync(id);
+  if (set?.type !== "COMPONENT_SET" || components[set.name]) throw Error("Missing or duplicate set: " + id);
+  const variants = components[set.name] = {};
+  for (const n of set.children) {
+    if (variants[n.name]) throw Error("Duplicate variant: " + n.id);
+    const parts = variants[n.name] = { root: part(n) };
+    const find = name => n.findOne(t => t.name === name);
+    const texts = n.findAllWithCriteria({ types: ["TEXT"] });
+    if (set.name === "Printer card") {
+      const group = n.name.includes("compact") ? "Name and model" : "Printer name";
+      const names = texts.filter(t => t.parent?.name === group);
+      parts.name = part(names[0]);
+      parts.model = part(names[1]);
+      continue;
+    }
+    if (set.name === "Toggle") parts.knob = part(find("Knob"));
+    else parts.label = part(texts[0]);
+    if (set.name === "Field") parts.input = part(find("Input"));
+    if (set.name === "Checkbox") parts.box = part(find("Box"));
+    if (find("Tick")) parts.tick = part(find("Tick"));
+    if (find("Focus ring")) parts.focus = part(find("Focus ring"));
+    if (texts[1]) parts.value = part(texts[1]);
+    if (texts[2]) parts.caption = part(texts[2]);
+    if (set.name === "Fleet status" && find("Status")) parts.dot = part(find("Status"));
+    if (set.name === "Reading tile" && find("Indicator")) parts.dot = part(find("Indicator"));
+  }
+}
+return { other, sizes, components };
+```

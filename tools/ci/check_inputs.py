@@ -17,6 +17,8 @@ CAPTURE_ONLY = (
 # Unlike a validator, a render is not a full-plan fallback. Only the actual web diff requests it.
 VISUAL_INPUTS = ("host/web/*", "shared/web/*", "bun.lock", "package.json")
 WEB_TESTS = ("*/__tests__/*", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx", "*.d.ts")
+COMPONENT_SPEC = "shared/web/figma-components.json"
+COMPONENT_BUDGET = "e2e/apps/figma/ratchet.txt"
 
 INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),
@@ -33,6 +35,7 @@ INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "docs": ("*.md", "justfile", "package.json", "*/package.json", "tools/ci/docs.py"),
     "source": ("*.rs", "*.ts", "*.tsx", "*.css", "tools/ci/ratchet*", "tools/ci/budget.py"),
+    "components": (COMPONENT_SPEC, COMPONENT_BUDGET, "shared/web/figma-tokens.json", "tools/design/components.py"),
     "migrations": ("*/migrations/*", "tools/ci/migration_numbers.py"),
     "screenshots": (
         *(path.as_posix() for path in CAPTURES),

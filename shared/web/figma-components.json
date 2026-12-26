@@ -1,0 +1,1902 @@
+{
+  "other": [
+    "API client row",
+    "Appearance / Theme segments",
+    "Camera button",
+    "Card actions button",
+    "Catalog label",
+    "Code box",
+    "Color tile",
+    "Enclosed mark",
+    "Filament card",
+    "Filament slot",
+    "Import result action description",
+    "Library / Saved project summary",
+    "Library label",
+    "Meter",
+    "Open frame mark",
+    "Open toolchanger mark",
+    "Passkey row",
+    "Place label",
+    "Print profile option contents",
+    "Printer card switch track",
+    "Projects / Discover result",
+    "Projects / Discover result summary",
+    "Projects / Downloaded 3MF",
+    "Projects / Import source",
+    "Projects / Project card",
+    "QR code",
+    "Search field",
+    "Setter choice",
+    "Settings / Storage location",
+    "Sidebar hint / Expand sidebar",
+    "Sidebar hint / Filament",
+    "Sidebar hint / GitHub",
+    "Sidebar hint / Library",
+    "Sidebar hint / Printers",
+    "Sidebar hint / Review guide",
+    "Sidebar hint / Settings",
+    "Sidebar hint / Switch profile",
+    "Sidebar hint / Workspace",
+    "Single nozzle mark",
+    "Spool chip",
+    "Spool row",
+    "Swatch",
+    "Toolchanger mark",
+    "Toolhead",
+    "Workshop icon / Collapse",
+    "Workshop icon / Expand",
+    "Workshop icon / Filament",
+    "Workshop icon / Library",
+    "Workshop icon / Locked",
+    "Workshop icon / Printers",
+    "Workshop icon / Settings",
+    "Workshop mobile / Filament / Current",
+    "Workshop mobile / Filament / Link",
+    "Workshop mobile / Library / Current",
+    "Workshop mobile / Library / Link",
+    "Workshop mobile / Menu panel",
+    "Workshop mobile / Printers / Current",
+    "Workshop mobile / Printers / Link",
+    "Workshop mobile / Settings / Current",
+    "Workshop mobile / Settings / Link",
+    "Workshop mobile / Top bar",
+    "Workshop mobile / Workspace / Current",
+    "Workshop mobile / Workspace / Link",
+    "Workshop sidebar / Filament / Expanded",
+    "Workshop sidebar / Filament / Rail",
+    "Workshop sidebar / Help and About",
+    "Workshop sidebar / Library / Expanded",
+    "Workshop sidebar / Library / Rail",
+    "Workshop sidebar / Printers / Expanded",
+    "Workshop sidebar / Printers / Rail",
+    "Workshop sidebar / Settings / Expanded",
+    "Workshop sidebar / Settings / Rail",
+    "Workshop sidebar / Workspace / Expanded",
+    "Workshop sidebar / Workspace / Rail",
+    "icon/alert",
+    "icon/door",
+    "icon/drop",
+    "icon/fan",
+    "icon/thermo",
+    "icon/wifi"
+  ],
+  "sizes": {
+    "radius/pill": 999,
+    "space/6": 6,
+    "space/12": 12,
+    "radius/lg": 10,
+    "space/10": 10,
+    "space/16": 16,
+    "space/2": 2,
+    "radius/sm": 6,
+    "space/8": 8,
+    "space/4": 4,
+    "radius/md": 8,
+    "radius/xl": 14
+  },
+  "components": {
+    "Chip": {
+      "selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "field",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/pill",
+          "padding": ["space/6", "space/12", "space/6", "space/12"],
+          "gap": 6
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Body"
+        }
+      },
+      "selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/pill",
+          "padding": ["space/6", "space/12", "space/6", "space/12"],
+          "gap": 6
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      }
+    },
+    "Action": {
+      "kind=primary, state=default": {
+        "root": {
+          "fill": "accent",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "on-accent",
+          "text": "Body strong"
+        }
+      },
+      "kind=secondary, state=default": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      },
+      "kind=text, state=default": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/2", "space/10", "space/2"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "status/printing",
+          "text": "Body strong"
+        }
+      },
+      "kind=primary, state=focus": {
+        "root": {
+          "fill": "accent",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "on-accent",
+          "text": "Body strong"
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "kind=primary, state=disabled": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Body strong"
+        }
+      },
+      "kind=secondary, state=focus": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "kind=secondary, state=disabled": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "line",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Body strong"
+        }
+      },
+      "kind=text, state=focus": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/2", "space/10", "space/2"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "status/printing",
+          "text": "Body strong"
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "kind=text, state=disabled": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/2", "space/10", "space/2"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Body strong"
+        }
+      }
+    },
+    "Badge": {
+      "kind=type": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/sm",
+          "padding": ["space/6", "space/8", "space/6", "space/8"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Label"
+        }
+      }
+    },
+    "Toggle": {
+      "checked=true, state=default": {
+        "root": {
+          "fill": "accent",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "on-accent",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      },
+      "checked=false, state=default": {
+        "root": {
+          "fill": "muted",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "surface",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      },
+      "checked=true, state=focus": {
+        "root": {
+          "fill": "accent",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "on-accent",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "checked=false, state=focus": {
+        "root": {
+          "fill": "muted",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "surface",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "checked=true, state=disabled": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "muted",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      },
+      "checked=false, state=disabled": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "muted",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      }
+    },
+    "Field": {
+      "state=default": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": 320,
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "input": {
+          "fill": "bg",
+          "stroke": "field",
+          "width": "FILL",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/12", "space/10", "space/12"],
+          "gap": 0
+        },
+        "value": {
+          "fill": "muted",
+          "text": "Body"
+        }
+      },
+      "state=focus": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": 320,
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "input": {
+          "fill": "bg",
+          "stroke": "field",
+          "width": "FILL",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/12", "space/10", "space/12"],
+          "gap": 0
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        },
+        "value": {
+          "fill": "muted",
+          "text": "Body"
+        }
+      },
+      "state=disabled": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": 320,
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Body strong"
+        },
+        "input": {
+          "fill": "sunken",
+          "stroke": "field",
+          "width": "FILL",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/12", "space/10", "space/12"],
+          "gap": 0
+        },
+        "value": {
+          "fill": "muted",
+          "text": "Body"
+        }
+      }
+    },
+    "Checkbox": {
+      "checked=true, state=default": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "box": {
+          "fill": "accent",
+          "stroke": null,
+          "width": 18,
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        },
+        "tick": {
+          "fill": null,
+          "stroke": "on-accent",
+          "width": 12,
+          "height": 12,
+          "radius": 0
+        }
+      },
+      "checked=false, state=default": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "box": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": "HUG",
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        }
+      },
+      "checked=true, state=focus": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "box": {
+          "fill": "accent",
+          "stroke": null,
+          "width": 18,
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        },
+        "tick": {
+          "fill": null,
+          "stroke": "on-accent",
+          "width": 12,
+          "height": 12,
+          "radius": 0
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "checked=false, state=focus": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "box": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 18,
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        },
+        "focus": {
+          "stroke": "accent",
+          "outline": 2,
+          "offset": 2
+        }
+      },
+      "checked=true, state=disabled": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "muted",
+          "text": null
+        },
+        "box": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 18,
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        },
+        "tick": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 12,
+          "height": 12,
+          "radius": 0
+        }
+      },
+      "checked=false, state=disabled": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "muted",
+          "text": null
+        },
+        "box": {
+          "fill": "sunken",
+          "stroke": "line",
+          "width": "HUG",
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        }
+      }
+    },
+    "Status chip": {
+      "state=default": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/sm",
+          "padding": ["space/4", "space/8", "space/4", "space/8"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Secondary"
+        }
+      }
+    },
+    "Reading tile": {
+      "kind=summary, size=large, active=false": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 148,
+          "height": "HUG",
+          "radius": "radius/md",
+          "padding": ["space/8", "space/10", "space/8", "space/10"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "caption": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "kind=detail, size=large, active=false": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 219,
+          "height": 79,
+          "radius": "radius/lg",
+          "padding": ["space/8", "space/8", "space/8", "space/8"],
+          "gap": "space/2"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Label"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "caption": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "kind=detail, size=large, active=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 105.5,
+          "height": 79,
+          "radius": "radius/lg",
+          "padding": ["space/8", "space/8", "space/8", "space/8"],
+          "gap": "space/2"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Label"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "caption": {
+          "fill": "thermal/heat",
+          "text": "Secondary"
+        },
+        "dot": {
+          "fill": "ink",
+          "stroke": null,
+          "width": 6,
+          "height": 6
+        }
+      },
+      "kind=summary, size=small, active=false": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 103.33333587646484,
+          "height": "HUG",
+          "radius": "radius/md",
+          "padding": ["space/8", "space/10", "space/8", "space/10"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading small"
+        },
+        "caption": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "kind=detail, size=small, active=false": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 158,
+          "height": 69,
+          "radius": "radius/lg",
+          "padding": ["space/8", "space/8", "space/8", "space/8"],
+          "gap": 1
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Label"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading small"
+        },
+        "caption": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "kind=detail, size=small, active=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": 75,
+          "height": 69,
+          "radius": "radius/lg",
+          "padding": ["space/8", "space/8", "space/8", "space/8"],
+          "gap": 1
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Label"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading small"
+        },
+        "caption": {
+          "fill": "thermal/heat",
+          "text": "Secondary"
+        },
+        "dot": {
+          "fill": "ink",
+          "stroke": null,
+          "width": 6,
+          "height": 6
+        }
+      }
+    },
+    "Fleet status": {
+      "layout=tile, status=all-printers, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        }
+      },
+      "layout=tile, status=needs-attention, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/paused",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=printing, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/printing",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=idle, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=offline, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=all-printers, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        }
+      },
+      "layout=tile, status=needs-attention, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/paused",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=printing, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/printing",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=idle, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=tile, status=offline, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 152,
+          "height": 72,
+          "radius": "radius/xl",
+          "padding": ["space/12", "space/12", "space/12", "space/12"],
+          "gap": "space/4"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Reading"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=all-printers, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 106,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      },
+      "layout=pill, status=needs-attention, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 110,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/paused",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=printing, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 97,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/printing",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=idle, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 77,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=offline, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 94,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=all-printers, selected=false": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 106,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "muted",
+          "text": "Secondary"
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      },
+      "layout=pill, status=needs-attention, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 110,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/paused",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=printing, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 97,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/printing",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=idle, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 77,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      },
+      "layout=pill, status=offline, selected=true": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": 94,
+          "height": 44,
+          "radius": "radius/pill",
+          "padding": ["space/8", "space/12", "space/8", "space/12"],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": null
+        },
+        "value": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "dot": {
+          "fill": "status/offline",
+          "stroke": null,
+          "width": 8,
+          "height": 8
+        }
+      }
+    },
+    "Printer card": {
+      "layout=fleet, size=desktop, printer=core": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 480,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=desktop, printer=atlas": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 480,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=desktop, printer=u1": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 480,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=desktop, printer=east": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 480,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=desktop, printer=offline": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 480,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=phone, printer=core": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=phone, printer=atlas": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=phone, printer=u1": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=phone, printer=east": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=phone, printer=offline": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=tablet, printer=core": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 376,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=tablet, printer=atlas": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 376,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=tablet, printer=u1": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 376,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=tablet, printer=east": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 376,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=tablet, printer=offline": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 376,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=wide, printer=core": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 526.6599731445312,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=wide, printer=atlas": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 526.6599731445312,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=wide, printer=u1": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 526.6599731445312,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=wide, printer=east": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 526.6599731445312,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=fleet, size=wide, printer=offline": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 526.6599731445312,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=desktop, printer=core": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 492,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=desktop, printer=atlas": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 492,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=desktop, printer=u1": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 492,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=desktop, printer=east": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 492,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=desktop, printer=offline": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 492,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=phone, printer=core": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=phone, printer=atlas": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=phone, printer=u1": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=phone, printer=east": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      },
+      "layout=compact, size=phone, printer=offline": {
+        "root": {
+          "fill": "surface",
+          "stroke": "line",
+          "width": 358,
+          "height": "HUG",
+          "radius": "radius/xl",
+          "padding": ["space/16", "space/16", "space/16", "space/16"],
+          "gap": "space/12"
+        },
+        "name": {
+          "fill": "ink",
+          "text": "Card title"
+        },
+        "model": {
+          "fill": "muted",
+          "text": "Secondary"
+        }
+      }
+    }
+  }
+}

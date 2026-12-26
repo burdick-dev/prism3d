@@ -4,7 +4,7 @@ use prism3d_contracts::observations::measurements_v1::{
 use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query, Returning, UpdateStatement};
 use uuid::Uuid;
 
-use super::{SAMPLES, SERIES, SOURCES, Store, capability, record};
+use super::{Journal, SAMPLES, SERIES, SOURCES, Store, capability, record, totals};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -120,6 +120,13 @@ impl Store {
                 tx.rollback().await?;
                 let committed = saved.decode(s).ok_or(WriteError::IdentityUnverifiable)?;
                 return Ok(input.check_retry(committed)?);
+            }
+            // The series lock is still held and advance reserved one position.
+            // A missing ID is not proof of novelty if the old prefix has holes.
+            let journal: Journal = fetch!(tx, builder, totals(s), fetch_one);
+            if !journal.complete_through(position - 1) {
+                tx.rollback().await?;
+                return Err(WriteError::IdentityUnverifiable.into());
             }
             execute!(tx, builder, record::insert(series_id, position, input));
             tx.commit().await?;

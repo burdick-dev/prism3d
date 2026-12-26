@@ -6,7 +6,7 @@ use prism3d_snapshots::{Config, Database, Participant, Schema, View};
 use sea_query::{Expr, ExprTrait, OnConflict, Query, SelectStatement};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{ConnectOptions, migrate::Migrator};
+use sqlx::{ConnectOptions, Connection, migrate::Migrator};
 use uuid::Uuid;
 
 use super::{SAMPLES, SERIES, SOURCES, Store};
@@ -93,7 +93,6 @@ impl Store {
             .acquire_timeout(WAIT)
             .connect_with(options.journal_mode(SqliteJournalMode::Wal))
             .await?;
-        SQLITE.run(&pool).await?;
         Self::Sqlite(pool).admit(history, fresh).await
     }
 
@@ -111,7 +110,6 @@ impl Store {
             .connect(url)
             .await?;
         let mut conn = pool.acquire().await?;
-        conn.close_on_drop();
         let dialect = || sea_query::PostgresQueryBuilder;
         let schema = Query::select()
             .expr(Expr::cust("current_schema()::text"))
@@ -127,15 +125,25 @@ impl Store {
             .and_where(Expr::cust("relkind in ('r','p','f','m','v','S')"))
             .take();
         let fresh = fresh(fetch!(conn, dialect, objects, fetch_all))?;
-        POSTGRES.run(&mut *conn).await?;
         drop(conn);
         Self::Postgres(pool).admit(history, fresh).await
     }
 
     async fn admit(self, history: History, fresh: bool) -> Result<Self, StartError> {
         let (installation, timeline) = identity(history);
+        let migrations = match self {
+            Self::Sqlite(_) => &SQLITE,
+            Self::Postgres(_) => &POSTGRES,
+        };
         with_pool!(&self, |pool, builder| {
             let mut conn = pool.acquire().await?;
+            // SQLx takes a session lock on Postgres. Close the connection
+            // even if migration or admission is cancelled.
+            conn.close_on_drop();
+            // SQLx's per-migration transactions are savepoints here. A first
+            // start must commit both the schema and the verified owner or neither.
+            let mut tx = conn.begin().await?;
+            migrations.run(&mut *tx).await?;
             if fresh {
                 let add = Query::insert()
                     .into_table(OWNER)
@@ -143,12 +151,13 @@ impl Store {
                     .values_panic([1.into(), installation.into(), timeline.into()])
                     .on_conflict(OnConflict::column("singleton").do_nothing().to_owned())
                     .take();
-                execute!(conn, builder, add);
+                execute!(tx, builder, add);
             }
-            let saved: Option<(Uuid, Uuid)> = fetch!(conn, builder, lineage(), fetch_optional);
+            let saved: Option<(Uuid, Uuid)> = fetch!(tx, builder, lineage(), fetch_optional);
             if saved != Some((installation, timeline)) {
                 return Err(StartError::DifferentHistory);
             }
+            tx.commit().await?;
         });
         Ok(self)
     }
@@ -167,5 +176,50 @@ impl Store {
                 inventory: Some(Box::new(move |view| Box::pin(inventory(view, history)))),
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn history() -> History {
+        History {
+            installation: Uuid::from_u128(1).into(),
+            timeline: Uuid::from_u128(2).into(),
+        }
+    }
+
+    async fn interrupt(store: Store) {
+        // Withhold the first owner insert to force refusal after the migration
+        // has run, at the point where an interruption used to strand the schema.
+        assert!(matches!(
+            store.admit(history(), false).await,
+            Err(StartError::DifferentHistory)
+        ));
+    }
+
+    #[tokio::test]
+    async fn sqlite_restarts_after_failed_first_admission() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("owner.db");
+        let options = SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true);
+        interrupt(Store::Sqlite(
+            SqlitePoolOptions::new()
+                .connect_with(options)
+                .await
+                .unwrap(),
+        ))
+        .await;
+        Store::sqlite(&path, history()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn postgres_restarts_after_failed_first_admission() {
+        let db = test_support::postgres().await;
+        interrupt(Store::Postgres(db.pool.clone())).await;
+        Store::postgres(&db.url, history()).await.unwrap();
     }
 }

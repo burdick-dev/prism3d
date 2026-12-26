@@ -3,14 +3,14 @@ use std::num::NonZeroU32;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{
     BindingScope, CommittedInput, Cursor, HistorySlice, Observation, ReadError, ReplayError,
-    ReplayPage, ReplayWindow, Series, TimeRange, VERSION,
+    ReplayPage, ReplayWindow, TimeRange, VERSION,
 };
 use prism3d_contracts::snapshots_v1::History;
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{
-    SAMPLES, Store,
+    Journal, SAMPLES, Store,
     record::{EVIDENCE, Record},
     series_row,
 };
@@ -130,15 +130,14 @@ impl Store {
     ) -> sqlx::Result<Option<(i64, i64, Vec<Record>)>> {
         with_pool!(self, |pool, builder| {
             let mut tx = pool.begin_with(self.read_snapshot()).await?;
-            let (tail, floor, retained, last): (i64, i64, i64, i64) =
-                fetch!(tx, builder, totals(scope.series), fetch_one);
-            if tail != retained || tail != last {
+            let counts: Journal = fetch!(tx, builder, super::totals(scope.series), fetch_one);
+            if !counts.complete_through(counts.tail) {
                 return Ok(None);
             }
             let visible = scoped(scope)
                 .expr(Expr::col("position").count())
                 .expr(
-                    Expr::case(Expr::col("position").lte(floor), 1)
+                    Expr::case(Expr::col("position").lte(counts.floor), 1)
                         .finally(Option::<i32>::None)
                         .count(),
                 )
@@ -192,18 +191,4 @@ impl Store {
         }
         ReplayPage::checked(scope, window, after, limit, inputs)
     }
-}
-
-fn totals(series: Series) -> SelectStatement {
-    let counts = series_row(series)
-        .columns(["id", "tail", "replay_floor"])
-        .take();
-    Query::select()
-        .expr(Expr::col("tail").max().if_null(0_i64))
-        .expr(Expr::col("replay_floor").max().if_null(0_i64))
-        .expr(Expr::col("position").count())
-        .expr(Expr::col("position").max().if_null(0_i64))
-        .from_subquery(counts, "s")
-        .left_join(SAMPLES, Expr::col("series_id").equals(("s", "id")))
-        .take()
 }

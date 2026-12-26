@@ -387,20 +387,38 @@ async fn database_loss(db: &Fixture) {
     let (permit, access) = bind_producer(series());
     let writer = owner.writer(access);
     let mut notices = owner.subscribe();
-    db.change("drop table observations").await;
+    db.change("alter table observations rename to offline")
+        .await;
     assert_eq!(reader.latest(&grant).await, Err(ReadError::Unavailable));
+    let pending = reading(50, 20, 1.0);
     assert_eq!(
-        writer.submit(&permit, reading(50, 20, 1.0)).await,
+        writer.submit(&permit, pending).await,
         Err(WriteError::Unavailable)
     );
     assert_eq!(
         notices.try_recv(),
         Err(tokio::sync::broadcast::error::TryRecvError::Empty)
     );
-    assert!(matches!(
-        db.open(history()).await,
-        Err(StartError::DifferentHistory)
-    ));
+    db.change("alter table offline rename to observations")
+        .await;
+    assert_eq!(
+        writer.submit(&permit, pending).await,
+        Ok(WriteOutcome::Committed)
+    );
+    assert_eq!(notices.try_recv(), Ok(series()));
+    let reopened = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let page = reopened
+        .reader(access)
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.inputs().iter().map(|i| i.position).collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5]
+    );
+    assert_eq!(page.inputs().last().unwrap().observation, pending);
 }
 
 async fn replay(db: &Fixture) {
@@ -464,6 +482,23 @@ async fn missing_receipt(db: &Fixture) {
     assert_eq!(
         reader.catch_up(&grant, Some(cursor), NonZeroU32::MIN).await,
         Err(ReplayError::Gap)
+    );
+    let (permit, access) = bind_producer(series());
+    let writer = owner.writer(access);
+    let mut notices = owner.subscribe();
+    assert_eq!(
+        writer.submit(&permit, trace()[1]).await,
+        Ok(WriteOutcome::Duplicate)
+    );
+    for input in [trace()[4], reading(99, 25, 0.0)] {
+        assert_eq!(
+            writer.submit(&permit, input).await,
+            Err(WriteError::IdentityUnverifiable)
+        );
+    }
+    assert_eq!(
+        notices.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
     );
 }
 
@@ -537,6 +572,15 @@ async fn admission(db: &Fixture) {
     drop(owner);
 }
 
+async fn missing_table(db: &Fixture) {
+    drop(db.open(history()).await.unwrap());
+    db.change("drop table observations").await;
+    assert!(matches!(
+        db.open(history()).await,
+        Err(StartError::DifferentHistory)
+    ));
+}
+
 macro_rules! both {
     ($test:ident, $sqlite:ident, $postgres:ident) => {
         #[tokio::test]
@@ -569,6 +613,11 @@ both!(
 );
 both!(
     database_loss,
+    sqlite_retry_after_write_failure,
+    postgres_retry_after_write_failure
+);
+both!(
+    missing_table,
     sqlite_refuses_missing_table,
     postgres_refuses_missing_table
 );

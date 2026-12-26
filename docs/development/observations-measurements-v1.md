@@ -12,7 +12,9 @@ printer and dryer capture paths are unchanged.
 - A trusted release opens one owner per installation with independently
   verified installation and timeline IDs. A mismatch on reopen is a refusal,
   not permission to adopt another history. Matching IDs **cannot** detect a
-  rollback on their own. Package activation requires the
+  rollback on their own. On first start, the schema and verified identity
+  commit together. Restart never fills in a missing identity on an established
+  store. Package activation requires the
   [deployment witness and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup).
 - Keep the owner handle at composition. Give a producer only its writer and
   matching grant; give a domain its registered reader and issuer. Change the
@@ -31,9 +33,12 @@ printer and dryer capture paths are unchanged.
   up to 4,096 inputs. These are allocation guards, not retention defaults.
 - Replay counts the binding-visible prefix and reads the corresponding page
   from one database snapshot. Expired evidence is retained for retry checks.
-  This baseline scans the series to verify positions and project the binding;
-  measure that cost before cutover. It does not schedule expiry, erase
-  receipts, downsample graphs or write managed session archives.
+  Before treating an absent ID as new, the writer checks that the receipt
+  count and highest position match the previous tail under the write lock.
+  A hole prevents new admissions but does not invalidate a known duplicate.
+  This baseline scans the series for new IDs and replay. Measure and bound
+  that cost before cutover. It does not schedule expiry, erase receipts,
+  downsample graphs or write managed session archives.
 
 ## Submission
 

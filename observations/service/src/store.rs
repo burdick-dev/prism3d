@@ -78,3 +78,33 @@ fn series_row(series: Series) -> SelectStatement {
         .and_where(Expr::col("channel").eq(Uuid::from(series.channel)))
         .take()
 }
+
+#[derive(sqlx::FromRow)]
+struct Journal {
+    tail: i64,
+    floor: i64,
+    retained: i64,
+    last: i64,
+}
+
+impl Journal {
+    // Positions are positive and unique within a series. Count and maximum
+    // together prove that no receipt in the expected prefix is missing.
+    fn complete_through(&self, expected: i64) -> bool {
+        self.retained == expected && self.last == expected
+    }
+}
+
+fn totals(series: Series) -> SelectStatement {
+    let counts = series_row(series)
+        .columns(["id", "tail", "replay_floor"])
+        .take();
+    Query::select()
+        .expr_as(Expr::col("tail").max().if_null(0_i64), "tail")
+        .expr_as(Expr::col("replay_floor").max().if_null(0_i64), "floor")
+        .expr_as(Expr::col("position").count(), "retained")
+        .expr_as(Expr::col("position").max().if_null(0_i64), "last")
+        .from_subquery(counts, "s")
+        .left_join(SAMPLES, Expr::col("series_id").equals(("s", "id")))
+        .take()
+}

@@ -76,26 +76,29 @@ fn summary(rows: &[Observation]) -> Option<Summary> {
         }
     }
 
-    // Scale before summing to avoid overflow. Compensate for small readings
-    // that would otherwise disappear between opposite extremes.
-    let scale = min.get().abs().max(max.get().abs()).max(f64::MIN_POSITIVE);
+    // Reserve headroom for the whole batch, not for the largest value's
+    // exponent. A power of two keeps the scaling exact for normal results.
+    let n = f64::from(count.get());
+    let scale = 2.0 * f64::from(count.get().next_power_of_two());
     let mut sum: f64 = 0.0;
     let mut correction = 0.0;
     for value in measured {
         let term = value.get() / scale;
         let next = sum + term;
-        correction += if sum.abs() >= term.abs() {
+        let lost = if sum.abs() >= term.abs() {
             (sum - next) + term
         } else {
             (term - next) + sum
         };
+        // Keep compensation in the original units, including any low bits
+        // lost when a tiny term rounded to a subnormal or zero.
+        correction += lost * scale + (value.get() - term * scale);
         sum = next;
     }
-    let normalized = (sum + correction) / f64::from(count.get());
-    let mean = normalized.clamp(-1.0, 1.0) * scale;
+    let mean = (sum / (n / scale) + correction / n).clamp(min.get(), max.get());
     Some(Summary {
         count: count.into(),
-        mean: Finite::new(mean).expect("the mean of normalized readings is within [-1, 1]"),
+        mean: Finite::new(mean).expect("the bounded mean lies between finite extrema"),
         min,
         max,
     })
@@ -244,5 +247,13 @@ mod tests {
         assert_eq!(mean(vec![high, another]), f64::MAX);
         assert_eq!(mean(vec![high, low]), 0.0);
         assert!((mean(vec![high, small, low]) - 1.0).abs() <= f64::EPSILON);
+        let tiny = row(5, 1, measured(1e-20));
+        let expected = 1e-20 / 3.0;
+        assert!((mean(vec![high, tiny, low]) - expected).abs() <= expected * f64::EPSILON);
+        let subnormal = row(6, 0, measured(f64::from_bits(1)));
+        assert_eq!(
+            mean(vec![high, subnormal, subnormal, subnormal, low]),
+            f64::from_bits(1)
+        );
     }
 }

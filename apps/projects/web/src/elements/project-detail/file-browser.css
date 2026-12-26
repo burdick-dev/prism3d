@@ -17,7 +17,7 @@ projects-project-detail .projects-project-detail-model {
 
 projects-project-detail .projects-project-detail-browser {
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-xl);
   padding: var(--space-12);
   background: var(--surface);
 }

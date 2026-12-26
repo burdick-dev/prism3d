@@ -2,7 +2,7 @@ projects-project-detail .projects-project-detail-dialog {
   width: min(35rem, calc(100% - 2rem));
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   color: var(--ink);
   background: var(--surface);
   overflow-wrap: anywhere;
@@ -21,13 +21,20 @@ projects-project-detail .projects-project-detail-content,
 projects-project-detail .projects-project-detail-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.875rem;
+  gap: var(--space-12);
   min-width: 0;
   margin: 0;
 }
 
 projects-project-detail .projects-project-detail-dialog-body {
-  padding: clamp(var(--space-16), 4vw, var(--space-24));
+  gap: var(--space-16);
+  padding: var(--space-24);
+}
+
+@media (width < 600px) {
+  projects-project-detail .projects-project-detail-dialog-body {
+    padding: var(--space-16);
+  }
 }
 
 projects-project-detail .projects-project-detail-content {
@@ -38,15 +45,15 @@ projects-project-detail .projects-project-detail-content {
 projects-project-detail .projects-project-detail-panel {
   padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
 }
 
 projects-project-detail .projects-project-detail-alert {
   margin: 0;
-  padding: 0.7rem 0.8rem;
+  padding: var(--space-12);
   color: var(--danger);
   background: var(--danger-bg);
-  border-radius: 0.7rem;
+  border-radius: var(--radius-lg);
 }
 
 projects-project-detail .projects-project-detail-grid {
@@ -71,9 +78,9 @@ projects-project-detail .projects-project-detail-form-field {
 projects-project-detail .projects-project-detail-form-input {
   width: 100%;
   min-width: 0;
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
-  border-radius: 0.7rem;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--ink);
   font: inherit;
@@ -86,8 +93,8 @@ projects-project-detail .projects-project-detail-hint {
 
 projects-project-detail .projects-project-detail-button,
 projects-project-detail .projects-project-detail-secondary {
-  border-radius: 0.75rem;
-  padding: 0.65rem 0.875rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-16);
   cursor: pointer;
   font: var(--type-body-strong);
 }
@@ -125,15 +132,15 @@ projects-project-detail .projects-project-detail-input-revisions {
 }
 
 projects-project-detail .projects-project-detail-input-revisions {
-  border-radius: 0.7rem;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--field);
 }
 
 projects-project-detail .projects-project-detail-check {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.65rem;
+  gap: var(--space-10);
+  padding: var(--space-10);
 }
 
 projects-project-detail .projects-project-detail-check:focus-within {

@@ -15,7 +15,7 @@ projects-settings .projects-settings-revision-fields {
 
 projects-settings .projects-settings-revision-label {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   min-width: 0;
   color: var(--ink);
   font: var(--type-body-strong);
@@ -33,13 +33,13 @@ projects-settings .projects-settings-revision-input {
 projects-settings .projects-settings-revision-spinbutton {
   border: 1px solid var(--field);
   background: var(--bg);
-  border-radius: 0.7rem;
-  padding: 0.65rem var(--space-12);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
 }
 
 projects-settings .projects-settings-revision-number {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
 }
 
 projects-settings .projects-settings-revision-hint {
@@ -56,8 +56,8 @@ projects-settings .projects-settings-revision-alert {
   margin: 0;
   color: var(--danger);
   background: var(--danger-bg);
-  border-radius: 0.7rem;
-  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
 }
 
 projects-settings .projects-settings-revision-actions {
@@ -72,7 +72,7 @@ projects-settings .projects-settings-revision-button {
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-8) var(--space-16);
   font: inherit;
   cursor: pointer;
 }

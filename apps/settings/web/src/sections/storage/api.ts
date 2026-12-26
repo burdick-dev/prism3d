@@ -39,6 +39,10 @@ export interface Rule {
 }
 export interface Policy extends Rule, Version {}
 export interface StorageSettings {
+  readonly transfers?: { pending: number; switched: number; readers: number } | undefined;
+  readonly project_moves?:
+    | { waiting: number; admitted: number; blocked: number; incomplete: number; switched: number }
+    | undefined;
   readonly projects: { revision: string; default_id: DestinationId | null } | null;
   readonly suggestion: Version | null;
   readonly roots: readonly string[];
@@ -152,6 +156,19 @@ function root(value: unknown) {
   return key;
 }
 
+function totals<const K extends string>(value: unknown, fields: readonly K[]) {
+  if (value === undefined) return;
+  requireValid(record(value));
+  // Only the specified counters can enter the cache, never an owner response.
+  const result = {} as Record<K, number>;
+  for (const key of fields) {
+    const count = value[key];
+    requireValid(typeof count === "number" && Number.isSafeInteger(count) && count >= 0);
+    result[key] = count;
+  }
+  return result;
+}
+
 function projectDefaults(projects: unknown, withProjects: boolean) {
   if (projects == null) return null;
   requireValid(withProjects && record(projects));
@@ -172,6 +189,8 @@ function decode(value: unknown, withProjects: boolean): StorageSettings {
   return {
     suggestion: suggestion == null ? null : { id: label(suggestion["id"]), revision: label(suggestion["revision"]) },
     projects: projectDefaults(projects, withProjects),
+    transfers: totals(value["transfers"], ["pending", "switched", "readers"]),
+    project_moves: totals(value["project_moves"], ["waiting", "admitted", "blocked", "incomplete", "switched"]),
     locations: locations.map(destination),
     policies: policies.map(policy),
     roots: roots.map(root),

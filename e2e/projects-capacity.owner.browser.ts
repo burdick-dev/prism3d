@@ -77,7 +77,7 @@ test("a reviewed mount policy and a workshop suggestion leave the Library defaul
   await action(page, "Add destination").press("Enter");
   await action(page, "Approved mount").click();
   await page.getByLabel("Name", { exact: true }).fill("Cold tier");
-  await page.getByLabel("Folder", { exact: true }).selectOption({ label: "Tier drive" });
+  await page.getByRole("combobox", { name: "Folder", exact: true }).selectOption({ label: "Tier drive" });
   await save(page, "Check and save");
   await action(page, "New content").click();
   const destination = page.getByRole("combobox", { name: "Destination", exact: true });

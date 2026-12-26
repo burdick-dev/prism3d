@@ -24,6 +24,12 @@ type Active = Arc<Mutex<HashMap<ReaderKey, usize>>>;
 pub(in crate::registry) struct Readers(Active);
 
 impl Readers {
+    /// Snapshot for the Admin overview, never a reclamation fence.
+    pub(in crate::registry) fn count(&self) -> Result<usize, StorageError> {
+        let leases = self.0.lock().map_err(uncertain)?;
+        Ok(leases.values().copied().sum())
+    }
+
     fn pin(&self, key: ReaderKey) -> Result<ReaderPin, StorageError> {
         let mut leases = self.0.lock().map_err(uncertain)?;
         let count = leases.entry(key).or_default();

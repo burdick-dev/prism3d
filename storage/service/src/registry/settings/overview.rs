@@ -18,10 +18,18 @@ use crate::registry::{Admin, AdminError, Capacity, CapacitySettings, LocalRegist
 #[derive(Serialize)]
 pub struct Overview {
     suggestion: Option<Suggestion>,
+    transfers: Transfers,
     roots: BTreeSet<String>,
     can_add_s3: bool,
     locations: Vec<Destination>,
     policies: Vec<Policy>,
+}
+
+#[derive(Serialize)]
+struct Transfers {
+    pending: i64,
+    switched: i64,
+    readers: usize,
 }
 
 impl Overview {
@@ -118,13 +126,23 @@ pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview,
                 .map(Uuid::from)
         })
         .collect();
-    // Bound parallel disk and remote probes while retaining the catalog order.
     let suggestion = registry.store.suggestion().await?;
     used.extend(suggestion.as_ref().map(|current| current.id));
+    let (total, switched) = registry
+        .store
+        .transfer_totals()
+        .await
+        .map_err(AdminError::from)?;
     let mut overview = Overview {
         suggestion,
+        transfers: Transfers {
+            pending: total - switched,
+            switched,
+            readers: registry.readers.count().map_err(AdminError::from)?,
+        },
         roots,
         can_add_s3: registry.s3.is_some(),
+        // Bound parallel disk and remote probes while retaining the catalog order.
         locations: stream::iter(entries)
             .map(|entry| destination(registry, entry))
             .buffered(4)

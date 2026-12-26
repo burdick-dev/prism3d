@@ -23,10 +23,24 @@ function overview(view: View) {
 
 function moves(view: View, installed: readonly InstalledSettingsOwner[]) {
   const issues = view.data.locations.filter(blocked);
+  const { transfers, project_moves } = view.data;
   return html`
     ${card(
       "Move status",
       html`
+      ${
+        project_moves
+          ? html`<p>Whole projects · Current approvals</p>
+          <p data-moves="projects">Waiting: ${project_moves.waiting} · Copy admitted: ${project_moves.admitted} ·
+            Blocked: ${project_moves.blocked} · Incomplete: ${project_moves.incomplete} · Switched: ${project_moves.switched}</p>`
+          : nothing
+      }
+      ${
+        transfers
+          ? html`<p data-moves="objects">Individual objects · Awaiting switch: ${transfers.pending} · Switched: ${transfers.switched}</p>
+            <p data-moves="readers">Active storage readers: ${transfers.readers}</p>`
+          : nothing
+      }
       <p>Check progress and incomplete moves in the owning app. A copy is not a completed move.</p>
       ${issues.map((item) => html`<p>${item.name} · ${blocked(item)}. New transfers may be blocked.</p>`)}
       ${installed.some(({ id }) => id === "printers") ? html`<p>Check affected recordings in Printers.</p>` : nothing}

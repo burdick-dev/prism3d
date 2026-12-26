@@ -284,6 +284,23 @@ test("unavailable and substituted locations require recovery and rechecking befo
   await screen.findByRole("region", { name: "Recovery" });
 });
 
+test("move status distinguishes incomplete copies from switches and refreshes the workshop totals", async () => {
+  const transfers = { pending: 4, switched: 0, readers: 12 };
+  const project_moves = { waiting: 2, admitted: 1, blocked: 3, incomplete: 5, switched: 6 };
+  const { api } = open({ ...data, transfers, project_moves });
+  await click("Move status");
+  const region = await screen.findByRole("region", { name: "Move status" });
+  const counts = (group: string) => region.querySelector(`[data-moves=${group}]`)?.textContent?.match(/\d+/g);
+  expect(counts("projects")).toEqual(["2", "1", "3", "5", "6"]);
+  expect(counts("objects")).toEqual(["4", "0"]);
+  expect(counts("readers")).toEqual(["12"]);
+  api.route(`GET ${path}`, { body: { ...data, transfers: { pending: 3, switched: 1, readers: 0 } } });
+  await click("Check again");
+  await waitFor(() => expect(counts("objects")).toEqual(["3", "1"]));
+  expect(counts("readers")).toEqual(["0"]);
+  expect(counts("projects")).toBeUndefined();
+});
+
 test.each([401, 403])("on %i during an edit no cached data or operations remain", async (status) => {
   const { api } = open();
   api.route(`PUT ${path}`, { status });

@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::edit::Update as LibraryEdit;
 use super::{ApiError, Library, PROBE_TIMEOUT, conflict, managed, store};
+use crate::library::moves::tiering::{MoveTotals, move_totals};
 use crate::library::{StorageSettingsAdmin, require_admin};
 
 pub(super) fn routes() -> Router<Library> {
@@ -29,6 +30,7 @@ struct Catalog {
     #[serde(flatten)]
     storage: Overview,
     projects: Defaults,
+    project_moves: MoveTotals,
 }
 
 #[derive(Serialize)]
@@ -53,9 +55,12 @@ async fn overview(
     let (issuer, audience) = bind_caller_audience();
     let caller = issuer.issue(admission);
     let identity = managed::ProxyIdentity(audience);
-    let registry = tokio::time::timeout(PROBE_TIMEOUT, async {
+    let (registry, project_moves) = tokio::time::timeout(PROBE_TIMEOUT, async {
         managed::sync(&state, locations).await?;
-        Ok::<_, ApiError>(store::read(&state.pool).await?)
+        Ok::<_, ApiError>((
+            store::read(&state.pool).await?,
+            move_totals(&state.pool).await?,
+        ))
     })
     .await
     .map_err(ApiError::storage_cause("read storage defaults"))??;
@@ -79,6 +84,7 @@ async fn overview(
     });
     Ok(Json(Catalog {
         storage,
+        project_moves,
         projects: Defaults {
             revision,
             default_id,

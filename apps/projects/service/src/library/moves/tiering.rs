@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::selection::{Selection, database, select};
 use super::{ApiError, Library, Transaction, managed::ManagedStorage, store};
 use journal::Approval;
+pub(in crate::library) use journal::{MoveTotals, move_totals};
 
 // Catalog writes can settle after cancellation. A deadline bounds the
 // owner's lock lifetime, not the outcome of a dispatched SQL statement.

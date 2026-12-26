@@ -3,6 +3,20 @@ use prism3d_contracts::storage::objects_v1::bind_owner;
 use super::*;
 
 impl ManagedMove {
+    async fn totals(&self) -> Value {
+        let response = self
+            .case
+            .api
+            .client
+            .get(self.case.api.endpoint.replace("/library", "/storage/admin"))
+            .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "admin")
+            .send()
+            .await
+            .unwrap();
+        response_json(response, 200).await["project_moves"].clone()
+    }
+
     fn placement(&self) -> String {
         format!("{}/{}/placement", self.case.api.endpoint, self.project())
     }
@@ -114,6 +128,10 @@ async fn an_approved_switch_preserves_active_readers_and_never_reverts_when_the_
     m.act(approval.clone(), 204).await;
     m.stale(approval).await;
     let approved = m.status().await;
+    assert_eq!(
+        m.totals().await,
+        json!({"waiting":1,"admitted":0,"blocked":0,"incomplete":0,"switched":0})
+    );
     assert_eq!(approved["receipt"]["assignment"], approved["assignment"]);
     assert_eq!(
         approved["assignment"]["policy_revision"],
@@ -129,6 +147,10 @@ async fn an_approved_switch_preserves_active_readers_and_never_reverts_when_the_
     );
     assert_eq!(started.bytes().await.unwrap().as_ref(), fixture());
     let moved = m.status().await;
+    assert_eq!(
+        m.totals().await,
+        json!({"waiting":0,"admitted":0,"blocked":0,"incomplete":0,"switched":1})
+    );
     assert_eq!(moved["receipt"]["switched"], true);
     assert_eq!(moved["receipt"]["policy_name"], "Archive project");
     assert_eq!(moved["receipt"]["destination"]["id"], m.case.archive);
@@ -322,11 +344,17 @@ async fn changed_pins_block_the_receipt_even_before_the_next_worker_pass() {
     assert_eq!(status["receipt"]["blocked_step"], Value::Null);
     assert_eq!(status["assignment"]["operation"], json!(approved.revision));
     assert_eq!(m.charges().await, (0, 0));
+    assert!(matches!(
+        m.tiers().run_once(m.project(), UNIX_EPOCH).await,
+        Ok(Outcome::Blocked { .. })
+    ));
+    assert_eq!(m.totals().await["blocked"], 1);
 }
 
 #[tokio::test]
 async fn interrupted_withdrawal_can_only_finish_the_exact_unswitched_operation() {
     let m = recovery::interrupted().await;
+    assert_eq!(m.totals().await["incomplete"], 1);
     let status = m.status().await;
     let receipt = &status["receipt"];
     assert_eq!(receipt["switched"], false);

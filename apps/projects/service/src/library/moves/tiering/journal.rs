@@ -3,7 +3,7 @@
 //! sent after it. Never let an older attempt overwrite a newer approval.
 use chrono::{DateTime, Utc};
 use prism3d_storage::registry::{PolicyAssignment, PolicySubject, PolicyVersion};
-use sea_query::{Expr, ExprTrait, LockType, Order, Query, UpdateStatement};
+use sea_query::{Asterisk, Expr, ExprTrait, Func, LockType, Order, Query, UpdateStatement};
 use uuid::Uuid;
 
 use super::{ProjectTierStep, Selection, StorageError, Transaction, database};
@@ -14,6 +14,43 @@ const MOVES: &str = "project_tier_moves";
 
 #[cfg(test)]
 mod tests;
+
+/// One current receipt per project. Count only by stage, not by user,
+/// destination or policy; no private identifiers or sizes are returned.
+#[derive(Default, serde::Serialize)]
+pub(in crate::library) struct MoveTotals {
+    waiting: i64,
+    admitted: i64,
+    blocked: i64,
+    incomplete: i64,
+    switched: i64,
+}
+
+pub(in crate::library) async fn move_totals(pool: &Pool) -> Result<MoveTotals, sqlx::Error> {
+    let admitted = Expr::col("destination_id").is_not_null();
+    let blocked = Expr::col("blocked_step").is_not_null();
+    let mut query = Query::select();
+    query
+        .column("switched")
+        .expr(admitted.clone())
+        .expr(blocked.clone())
+        .expr(Func::count(Expr::col(Asterisk)))
+        .from(MOVES)
+        .group_by_col("switched")
+        .add_group_by([admitted, blocked]);
+    let rows: Vec<(bool, bool, bool, i64)> = query_pool!(pool, query, query_as_with, fetch_all)?;
+    let mut totals = MoveTotals::default();
+    for (switched, admitted, blocked, count) in rows {
+        match (switched, admitted, blocked) {
+            (true, _, _) => totals.switched = count,
+            (false, false, false) => totals.waiting = count,
+            (false, true, false) => totals.admitted = count,
+            (false, false, true) => totals.blocked = count,
+            (false, true, true) => totals.incomplete = count,
+        }
+    }
+    Ok(totals)
+}
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Approval {

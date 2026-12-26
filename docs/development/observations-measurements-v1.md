@@ -35,11 +35,16 @@ printer and dryer capture paths are unchanged.
   unit. Each accepted input advances a transactional series counter; a retry
   rolls back the provisional position. Only committed inputs send hints to
   the release router. A lagged receiver must catch up from its own cursor.
-- Graph reads use exact samples. The owner caps a response at 4,096 points
-  and gaps combined and refuses an oversized range rather than truncating
-  it. An earlier outage can extend into the requested interval only if its
-  marker was within the grant. Replay pages can return a shorter prefix of
-  up to 4,096 inputs. These are allocation guards, not retention defaults.
+- Graph reads use the indexed samples in one snapshot. An earlier outage
+  can extend into the requested interval only if its marker was within the
+  grant. The owner reads one predecessor and at most 16,384 in-range
+  inputs plus one overflow sentinel. A week at the Machines cadence of
+  one reading per minute needs 10,080 inputs per series. More than
+  16,384 inputs returns `PointBudget`, never a prefix summary.
+  Request a shorter interval. The response budget is the smaller of the
+  caller's limit and 4,096 points and gaps combined. Replay pages still
+  return up to 4,096 unreduced inputs. These are work and allocation
+  guards, not retention defaults.
 - Replay counts the binding-visible prefix and reads the corresponding page
   from one database snapshot. Expired evidence is retained for retry checks.
   Before treating an absent ID as new, the writer checks that the receipt
@@ -47,7 +52,7 @@ printer and dryer capture paths are unchanged.
   A hole prevents new admissions but does not invalidate a known duplicate.
   This baseline scans the series for new IDs and replay. Measure and bound
   that cost before cutover. It does not schedule expiry, erase receipts,
-  downsample graphs or write managed session archives.
+  compact stored samples or write managed session archives.
 
 ## Submission
 
@@ -68,6 +73,30 @@ Issuance checks provenance; it is not a revocation protocol. A trusted resource 
 `latest` returns the newest retained observation by observation time, with a stable owner tie-break for equal times; `as_of` gives the read time for age, not a freshness guarantee. Choose freshness policy in the consumer. Healthy `None` means no retained observation within scope, not that the device is off or has never produced data. An outage is a typed observation; a failed configured port is `Unavailable`. `Absent` is resolved at composition for an omitted optional integration, not a substitute for faults, missing readings or a missing required port.
 
 `range` returns bounded, time-ordered display points, coverage gaps and a summary from valid covered samples before display reduction. Use measured samples for the summary; estimates are marked rather than promoted to measured evidence. No valid covered samples means no summary. Exact aggregates wholly supported inside the request and grant are permissible; a coarser bucket straddling a boundary, outage or unknown coverage cannot supply even a count, target or extrema. Read finer evidence if available or report that span as a gap. Return `PointBudget` when the caller's budget cannot represent the range faithfully; do not hide an outage to satisfy a budget. This describes evidence, not how to store or compute buckets.
+
+### Display reduction
+
+If the samples and gaps fit, every point is a `Sample`. Otherwise the
+owner keeps the gaps, outage markers and estimates, including all samples
+tied at an instant with a marker or estimate. This preserves acceptance
+order even for an outage and recovery at the same instant. A repeated
+outage stays open until the next available sample (including an estimate)
+or the exclusive end. Silence alone does not establish an outage.
+
+Allow at least one point per remaining uninterrupted run of measurements,
+or return `PointBudget`. Distribute extra points by sample count and group
+consecutive readings without splitting equal timestamps. A singleton stays
+exact. A `Mean` covers the first through the last contributing timestamp
+(exclusive end one nanosecond later, bounded by the next input and range).
+It carries the last reported target in that group, not an average or a
+target carried through a gap. A regular week with a 360-point budget gives
+360 groups of 28. For uneven groups the summary still weights each measured
+input once, not each display point. Use `latest` for current evidence, not
+the last graph mean.
+
+This projection changes neither stored evidence nor the Machines endpoint.
+Producer cutover, inferred printer gaps and age-based retention are separate
+work under [#615](https://github.com/prism3d-app/prism3d/issues/615).
 
 ## Ordered recovery
 

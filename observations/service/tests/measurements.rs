@@ -338,9 +338,27 @@ async fn scoped_history(db: &Fixture) {
             reason: GapReason::Outage
         }]
     );
+    let reduced = reader
+        .range(&grant, whole, NonZeroU32::new(4).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(reduced.summary, slice.summary);
+    assert_eq!(reduced.gaps, slice.gaps);
+    assert_eq!(
+        reduced.points,
+        [
+            HistoryPoint::Mean {
+                over: TimeRange::new(at(10), at(16)).unwrap(),
+                value: Finite::new(45.0).unwrap(),
+                last_target: Finite::new(125.25),
+            },
+            HistoryPoint::Sample(unavailable),
+            HistoryPoint::Sample(estimated),
+        ]
+    );
     assert_eq!(
         reader
-            .range(&grant, whole, NonZeroU32::new(4).unwrap())
+            .range(&grant, whole, NonZeroU32::new(3).unwrap())
             .await,
         Err(ReadError::PointBudget)
     );
@@ -853,6 +871,9 @@ macro_rules! both {
         }
     };
 }
+
+#[path = "measurements/graph.rs"]
+mod graph;
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
 both!(

@@ -22,9 +22,9 @@ export function connectionForm(form: Form) {
         event.preventDefault();
         form.save();
       }}>
-      <div class="field settings-page-ha-field">
-        <label class="settings-page-ha-label" for=${`${id}-url`}>Home Assistant URL</label>
-        <input class="settings-page-ha-input" id=${`${id}-url`} type="url" .value=${draft.url}
+      <div class="text-field">
+        <label for=${`${id}-url`}>Home Assistant URL</label>
+        <input id=${`${id}-url`} type="url" .value=${draft.url}
           placeholder="https://homeassistant.example" autocomplete="off" ?disabled=${busy}
           @input=${(event: Event) => change({ url: inputValue(event) })}>
       </div>
@@ -63,9 +63,9 @@ function tokenField(form: Form) {
 
 function tokenInput({ id, canKeep, draft, busy, change }: Form) {
   const hint = `${id}-token-hint`;
-  return html`<div class="field settings-page-ha-field settings-page-ha-token-field">
-            <label class="settings-page-ha-label" for=${`${id}-token`}>${canKeep ? "New access token" : "Access token"}</label>
-            <input class="settings-page-ha-input" id=${`${id}-token`} type="password" .value=${draft.token} autocomplete="new-password"
+  return html`<div class="text-field settings-page-ha-token-field">
+            <label for=${`${id}-token`}>${canKeep ? "New access token" : "Access token"}</label>
+            <input id=${`${id}-token`} type="password" .value=${draft.token} autocomplete="new-password"
               placeholder=${canKeep ? "Paste the new long-lived token" : nothing}
               aria-describedby=${canKeep ? nothing : hint} ?disabled=${busy}
               @input=${(event: Event) => change({ token: inputValue(event) })}>

@@ -116,8 +116,8 @@ class PlaceForm extends LitElement {
     const scope = dialogScope(this);
     return html`<form class="${scope}-form spool-form" @submit=${this.save} novalidate>
       ${this.place ? nothing : kindFields(kind, (value) => this.change({ kind: value }), scope)}
-      <label class=${`${scope}-field`}><span>Name</span>
-        <input class=${`${scope}-input`} .value=${name} @input=${(event: Event) => this.change({ name: inputValue(event) })} />
+      <label class="text-field"><span>Name</span>
+        <input .value=${name} @input=${(event: Event) => this.change({ name: inputValue(event) })} />
       </label>
       ${kind === "dryer" || this.place?.kind === "ams" ? nothing : gridFields(grid, (value) => this.change({ grid: value }), scope)}
       ${

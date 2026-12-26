@@ -42,6 +42,7 @@ test("capture the fleet with a printing and an idle card", async ({ page }, info
     `${root}/job/job.ts`,
     `${root}/readings/readings.css`,
     "shared/web/document.css",
+    "shared/web/field.css",
   ];
   await capture(page, info, "fleet", {
     "selected-status": {
@@ -57,16 +58,17 @@ test("capture the fleet with a printing and an idle card", async ({ page }, info
     "idle-card": { locator: idle, sources },
     "printer-name": {
       locator: printing.getByRole("heading", { name: "Atlas" }),
-      sources: [`${root}/card/card-menu.ts`, `${root}/card/card.css`],
+      sources: [`${root}/card/card-menu.ts`, `${root}/card/card.css`, `${root}/fleet/fleet.css`],
     },
     search: {
       locator: page.getByRole("textbox", { name: "Find a printer" }),
-      sources: [`${root}/fleet/toolbar.ts`, `${root}/fleet/fleet.css`],
+      sources: [`${root}/fleet/toolbar.ts`, `${root}/fleet/fleet.css`, "shared/web/field.css"],
     },
     "hide-offline": {
       locator: hideOffline,
       sources: [
         `${root}/fleet/toolbar.ts`,
+        `${root}/fleet/fleet.css`,
         "shared/web/document.css",
         "shared/web/checkbox.css",
         "shared/web/checkbox-tick.svg",

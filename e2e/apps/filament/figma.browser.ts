@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { places } from "../../../apps/filament/web/src/places/__tests__/answers";
 import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
@@ -21,13 +21,17 @@ test("Filament place controls match the Figma components", async ({ context, pag
     text: page.getByRole("region", { name: "Shelf A" }).getByRole("button", { name: "Edit", exact: true }),
   });
 
-  // The form mixes shared actions and inventory chips with Places' own field and checkbox styles.
   await page.getByRole("button", { name: "Add a place" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a place" });
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await expect(name).toHaveCSS("width", "582px");
+  // The sheet leaves the master Field's 320px between its 16px insets and 1px borders.
+  await page.setViewportSize({ width: 354, height: 900 });
+  await expect(name).toHaveCSS("width", "320px");
   await checkControls(page, "filament-place-form", {
     primary: dialog.getByRole("button", { name: "Add place" }),
     secondary: dialog.getByRole("button", { name: "Cancel" }),
-    field: dialog.getByRole("textbox", { name: "Name" }),
+    field: name,
     checkbox: dialog.getByRole("checkbox", { name: "Divide into columns and rows" }),
     chip: [
       dialog.getByRole("button", { name: "Cabinet", pressed: false }),

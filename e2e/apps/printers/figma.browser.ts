@@ -154,11 +154,17 @@ for (const [layout, width] of [
 
 test("fleet search and visibility controls use the workshop styles", async ({ page }) => {
   await openFleet(page);
-  // Hide offline uses the shared checkbox; search supplies the fleet's own field spacing and border.
+  // The toolbar keeps the search label separate from its input and Clear button.
+  const search = page.getByRole("textbox", { name: "Find a printer" });
   await checkControls(page, "printers-fleet", {
     checkbox: page.getByRole("checkbox", { name: "Hide offline" }),
-    field: page.getByRole("textbox", { name: "Find a printer" }),
+    field: search,
   });
+  await search.fill("Atlas");
+  expect(await measure(search, "value", "printers-fleet")).toMatchObject({ color: "--ink" });
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  expect(await measure(search, "value", "printers-fleet")).toMatchObject({ color: "--muted" });
 });
 
 test("the checkbox comparison rejects a hidden tick", async ({ page }) => {
@@ -230,12 +236,16 @@ test("Prusa Connect edit controls use the shared styles", async ({ page }) => {
   await office.getByRole("button", { name: "Actions for Office" }).click();
   await office.getByRole("button", { name: "Edit printer" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit printer" });
-  // Prusa Connect uses the shared buttons and checkbox.
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await expect(name).toHaveCSS("width", "368px");
+  // Chromium reserves 38px for the modal. Dialog and form insets/borders take another 92px.
+  await page.setViewportSize({ width: 450, height: 900 });
+  await expect(name).toHaveCSS("width", "320px");
   await checkControls(page, "printers-prusa", {
     primary: dialog.getByRole("button", { name: "Save changes" }),
     secondary: dialog.getByRole("button", { name: "Cancel" }),
     text: dialog.getByRole("button", { name: "Add local connection" }),
-    field: dialog.getByRole("textbox", { name: "Name" }),
+    field: name,
     checkbox: dialog.getByRole("checkbox", { name: "Prusa Connect snapshots" }),
   });
 });

@@ -14,21 +14,6 @@ help-page .help-page-missing {
   grid-template-columns: minmax(0, 1fr);
 }
 
-help-page .help-page-search {
-  box-sizing: border-box;
-  border-radius: var(--radius-lg);
-  padding: var(--space-10) var(--space-12);
-  border: 1px solid var(--line);
-  width: 100%;
-  min-height: 2.625rem;
-  background: var(--surface);
-  color: inherit;
-}
-
-help-page .help-page-search:focus-visible {
-  outline: 2px solid var(--spectrum-blue);
-}
-
 help-page .help-page-mobile-title {
   margin-bottom: var(--space-16);
 }
@@ -134,10 +119,6 @@ help-page .help-page-not-found {
   help-page .help-page-back,
   help-page .help-page-mobile-title {
     display: none;
-  }
-
-  help-page .help-page-search {
-    background: var(--bg);
   }
 
   help-page .help-page-contents {

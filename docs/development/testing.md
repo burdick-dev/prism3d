@@ -225,6 +225,14 @@ the checked tick's size and paint; in forced colors the browser draws the native
 instead. An input with no wrapping label has no group to measure; an ARIA name alone has no text
 layer. Missing parts are reported, not replaced by test markup.
 
+The [Field master](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1077)
+shows a 320 px example, not a maximum. Check the wrapping label and input with 320 px of
+available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=505-5615)
+and [printer editor](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=493-7055)
+resize the field. Check entered [search queries](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=491-3785)
+and [snapshot names](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=695-12456)
+in ink separately from the muted empty state.
+
 The isolated fleet reserves the workshop sidebar and page insets, not a fixed card width.
 At 390, 820, 1280 and 1920 px the real grid produces 358, 376, 480 and 526⅔ px tracks.
 [Compact](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=831-76170)

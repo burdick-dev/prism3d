@@ -59,12 +59,12 @@ export class SnapshotCapture {
     }}>
       <p>Capture the latest saved revision of every file. Unsaved changes are not included or scanned.</p>
       <div class="library-optional">
-        <label class="projects-project-detail-field">Snapshot name<input class="projects-project-detail-input" required .value=${submitted?.name ?? this.name} ?disabled=${this.attempt.pinned}
+        <label class="text-field">Snapshot name<input class="projects-project-detail-snapshot-name" required .value=${submitted?.name ?? this.name} ?disabled=${this.attempt.pinned}
           aria-invalid=${!!hint} @input=${(event: Event) => {
             this.name = fieldValue(event);
             this.changed();
           }}></label><span class="hint">${hint ?? "Up to 100 characters."}</span>
-        <label class="projects-project-detail-field">Snapshot notes<textarea class="projects-project-detail-input" .value=${submitted?.description ?? this.notes} placeholder="Optional, up to 2,000 characters"
+        <label class="text-field">Snapshot notes<textarea class="projects-project-detail-snapshot-notes" .value=${submitted?.description ?? this.notes} placeholder="Optional, up to 2,000 characters"
           aria-invalid=${longNotes} ?disabled=${this.attempt.pinned}
           @input=${(event: Event) => {
             this.notes = fieldValue(event);
@@ -156,7 +156,7 @@ export class SnapshotActions {
     }}>
       <p>Restore ${snapshot.name} and its dependencies into a new private project at <strong>${project.location_name}</strong>.
         This keeps edit history and never overwrites the source.</p>
-      <label class="projects-project-detail-field">New project title<input class="projects-project-detail-input" required .value=${submitted?.title ?? this.title} aria-invalid=${long} ?disabled=${this.attempt.pinned}
+      <label class="text-field">New project title<input class="projects-project-detail-snapshot-name" required .value=${submitted?.title ?? this.title} aria-invalid=${long} ?disabled=${this.attempt.pinned}
         @input=${(event: Event) => {
           this.title = fieldValue(event);
           this.changed();

@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+import { compare } from "../figma/compare";
+import { checkControls } from "../figma/controls";
+import { measure } from "../figma/measure";
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+});
+
+test("Help search and index retry match the Figma field and secondary action", async ({ page }) => {
+  await page.route("**/help/index.json", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/help");
+  // The library restyles its search input and gives the group retry a bordered surface.
+  await checkControls(page, "help-library", {
+    field: page.getByRole("searchbox", { name: "Search help" }),
+    secondary: page.getByRole("region", { name: "General" }).getByRole("button", { name: "Try again" }),
+  });
+});
+
+test("Help article retry matches the Figma primary action", async ({ page }) => {
+  // Fail only the article: its retry uses the shared button without the library override.
+  await page.route("**/help/help.workshop/index.html", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/help/help/workshop");
+  await checkControls(page, "help-article-view", {
+    primary: page.getByRole("button", { name: "Try again" }),
+  });
+});
+
+test("equal-valued colors and type shorthands do not stand in for one another", async ({ page }) => {
+  await page.route("**/help/index.json", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/help");
+  const control = page.getByRole("searchbox", { name: "Search help" });
+  // Make body and body-strong identical before probing, like the two shipped reds.
+  await control.evaluate((node) => {
+    document.documentElement.style.setProperty("--type-body-strong", "var(--type-body)");
+    if (!(node instanceof HTMLElement)) throw new Error("Expected the search field");
+    node.style.color = "var(--status-failed)";
+    node.style.font = "var(--type-body-strong)";
+  });
+  const facts = await measure(control, "label", "help-library");
+  if (!facts) throw new Error("Missing field");
+  expect(compare({ fill: "danger", text: "Body" }, facts)).toEqual([
+    { property: "color", design: "--danger", actual: "--status-failed" },
+    { property: "text", design: "--type-body", actual: "--type-body-strong" },
+  ]);
+  expect(compare({ fill: "status/failed", text: "Body strong" }, facts)).toEqual([]);
+});

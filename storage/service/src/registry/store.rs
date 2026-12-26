@@ -81,6 +81,7 @@ macro_rules! with_pool {
 
 mod buckets;
 mod capacity;
+mod policies;
 mod writes;
 pub(super) use capacity::Usage;
 pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Write};
@@ -299,7 +300,7 @@ fn binding_insert(insert: &mut sea_query::InsertStatement, binding: &Binding) {
 fn edit_error(error: sqlx::Error) -> RegistryError {
     if error
         .as_database_error()
-        .is_some_and(|e| e.is_unique_violation())
+        .is_some_and(|e| e.is_unique_violation() || e.is_foreign_key_violation())
     {
         RegistryError::Conflict
     } else {

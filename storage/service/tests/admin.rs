@@ -3,6 +3,8 @@
 #[path = "admin/capacity.rs"]
 mod capacity;
 mod common;
+#[path = "admin/policies.rs"]
+mod policies;
 
 use std::future::{Future, ready};
 use std::pin::Pin;

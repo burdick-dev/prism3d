@@ -2,7 +2,10 @@
 
 Choose a prerelease on [GitHub Releases](https://github.com/burdick-dev/prism3d/releases)
 and follow the installation link in its notes for the guide at that tag.
-The version below is an example. An alpha is for evaluation; back up your data
+Use the tag without its leading `v` for `version` in all examples below.
+The examples show a calendar version, not a promise that it has shipped.
+For the original [v0.1.0-alpha.1](https://github.com/burdick-dev/prism3d/releases/tag/v0.1.0-alpha.1),
+use that release's own instructions and assets. An alpha is for evaluation; back up your data
 and keys before changing versions. The [public Install guides](https://prism3d.app/docs/install/)
 are for the beta.
 
@@ -31,7 +34,7 @@ Download `SHA256SUMS` and the selected product's `*-compose-*.tar.gz` from
 the same prerelease into an empty directory. For standalone Filament:
 
 ```sh
-version=0.1.0-alpha.1
+version=2026.12.0-alpha.1
 archive="filament-compose-$version.tar.gz"
 grep -F "  $archive" SHA256SUMS | sha256sum --check -
 tar -xzf "$archive"
@@ -63,7 +66,7 @@ See the [deployment guide](deployment.md#install-with-helm) for local disk
 classes, per-owner PostgreSQL opt-in and optional managed S3 destinations.
 
 ```sh
-version=0.1.0-alpha.1
+version=2026.12.0-alpha.1
 helm install inventory oci://ghcr.io/burdick-dev/charts/filament \
   --version "$version" -n inventory --wait \
   --set publicUrl=https://filament.example.org,existingSecret=auth
@@ -78,7 +81,7 @@ installation; older alpha schemas do not upgrade in place.
 the signature on the image index, not an individual architecture:
 
 ```sh
-version=0.1.0-alpha.1
+version=2026.12.0-alpha.1
 image=ghcr.io/burdick-dev/prism3d-filament
 digest=$(jq -er --arg ref "$image:$version" '.[$ref]' digests.json)
 cosign verify "$image@$digest" \
@@ -97,13 +100,20 @@ at the repository root with Helm, Compose and mikefarah `yq` v4 installed. It st
 the downloads from this checkout and exercises the publishing safeguards without
 registry credentials. It never publishes.
 
+Starting with the next alpha, use [calendar versions](../../docs/adr/0032-product-releases.md).
+Choose the release line's UTC year and month, an unpadded monthly revision starting
+at `0`, and a positive alpha counter starting at `1`. For example, the first two
+alphas on the December 2026 line are `v2026.12.0-alpha.1` and `v2026.12.0-alpha.2`.
+Do not continue the old `v0.1.0-alpha.N` series. Confirm the chosen version is unused
+before tagging. The current alpha workflow still publishes the full package set.
+
 1. Protect `v*` tags with a ruleset limiting creation to release managers
    and prohibiting updates and deletion. Allow the repository's Actions
    token to write its packages and the organization to host public packages.
    Do not supply a personal access token.
 2. After authorization, set the Actions repository variable `GHCR_PUBLISH`
    to `true`. **Merging to `main` or completing CI never publishes anything.**
-   Only pushing a newly created, protected `vX.Y.Z-alpha.N` tag on a reviewed
+   Only pushing a newly created, protected `vYYYY.M.R-alpha.N` tag on a reviewed
    commit from `main` builds versioned images and charts, advances the
    image-only `alpha` channel and creates a GitHub prerelease. Use increasing
    versions with a positive `N`. The images record the tagged commit SHA.

@@ -13,6 +13,7 @@ from typing import Any
 
 from tools import process
 from tools.process import ToolError
+from tools.release.calver import alpha_key
 
 REPOSITORY = "burdick-dev/prism3d"
 REGISTRY = "ghcr.io/burdick-dev"
@@ -25,8 +26,6 @@ IMAGES = {
 }
 CHARTS = ("prism3d", "filament", "prism3d-postgres")
 ARCHES = ("amd64", "arm64")
-NUMBER = r"(?:0|[1-9][0-9]*)"
-ALPHA = re.compile(rf"v{NUMBER}\.{NUMBER}\.{NUMBER}-alpha\.[1-9][0-9]*")
 
 
 class Reason(enum.Enum):
@@ -37,7 +36,7 @@ class Reason(enum.Enum):
     PUBLISHING_DISABLED = "Publishing is disabled"
     NOT_A_NEW_PROTECTED_TAG = "Expected the push that created a protected tag"
     BAD_COMMIT = "Expected a full commit SHA"
-    NOT_AN_ALPHA_TAG = "Expected an exact vX.Y.Z-alpha.N tag"
+    NOT_AN_ALPHA_TAG = "Expected a calendar tag such as v2026.12.0-alpha.1"
     WRONG_CHECKOUT = "Checked out commit does not match the event"
     NOT_ON_MAIN = "The commit is not on main"
     TAG_MOVED = "Release tag does not identify this commit"
@@ -81,10 +80,11 @@ def version_for(ref: str, sha: str) -> str:
     """Return the version an alpha tag names, refusing anything else."""
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ReleaseError(Reason.BAD_COMMIT)
-    tag = ref.removeprefix("refs/tags/")
-    if not ref.startswith("refs/tags/") or not ALPHA.fullmatch(tag) or len(tag) > 128:
+    prefix = "refs/tags/v"
+    version = ref.removeprefix(prefix)
+    if not ref.startswith(prefix) or alpha_key(version) is None:
         raise ReleaseError(Reason.NOT_AN_ALPHA_TAG)
-    return tag[1:]
+    return version
 
 
 def check_event(env: Mapping[str, str], event: Mapping[str, Any]) -> None:
@@ -303,9 +303,10 @@ def verify(version: str, directory: Path) -> list[str]:
 
 
 def newest(tags: Sequence[str]) -> str | None:
-    """Return the highest alpha version among a repository's tags."""
-    versions = [tag for tag in tags if ALPHA.fullmatch(f"v{tag}")]
-    return max(versions, key=lambda tag: tuple(map(int, re.findall("[0-9]+", tag))), default=None)
+    """Only calendar alphas are candidates for the rolling channel."""
+    versions = ((key, tag) for tag in tags if (key := alpha_key(tag)) is not None)
+    latest = max(versions, default=None)
+    return latest[1] if latest else None
 
 
 def promote(version: str, directory: Path) -> None:
@@ -351,7 +352,7 @@ def main(argv: Sequence[str]) -> int:
     """Parse `plan`, `bake ARCH`, or `assemble|verify|promote DIRECTORY`."""
     parser = argparse.ArgumentParser(prog="python3 -m tools.release.ghcr", description=__doc__)
     steps = parser.add_subparsers(dest="operation", required=True)
-    steps.add_parser("plan", help="print version=X.Y.Z-alpha.N for the pushed tag")
+    steps.add_parser("plan", help="print version=YYYY.M.R-alpha.N for the pushed tag")
     steps.add_parser("bake", help="print the Bake file for one architecture").add_argument("argument", metavar="ARCH")
     for name in ("assemble", "verify", "promote"):
         steps.add_parser(name).add_argument("argument", metavar="DIRECTORY")

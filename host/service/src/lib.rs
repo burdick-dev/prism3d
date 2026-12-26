@@ -20,6 +20,7 @@ mod config;
 mod identity;
 mod pages;
 mod release;
+pub mod snapshots;
 /// Database-backed implementation of the Host's configured source contract.
 pub mod source_configuration;
 mod store;

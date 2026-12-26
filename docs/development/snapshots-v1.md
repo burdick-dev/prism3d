@@ -30,6 +30,54 @@ External data and required deployment keys are identified by non-secret `Externa
 - **Release.** Server first durably fences new readers and late readiness (`Releasing`), then resumes cleanup of this snapshot's owner images and pins, including any partial work. Keep protections for already-admitted readers until they and their backend work finish. A success means durable `Released`; a lost or interrupted response retries the same key. `Status::release_step` distinguishes first fence, resume and verified completed retry. If the state or earlier outcome cannot be established, return `Uncertain`, not a successful release inferred from missing metadata. No timeout, owner omission or failed copy substitutes for explicit release of a ready snapshot. Release is not a live reference release, a delete authorization, or a change to another snapshot's pins.
 - **Divergent restore.** A normal restart preserves the history identity, recorded state and protections but rebinds process authority. A restored owner or Storage may disagree with the surviving snapshot journal even when object IDs or counters match. Before reopening handoff or permitting replay/reclaim, verify restore lineage using evidence outside the possibly rolled-back stores. Fence affected operations; rotate the timeline on divergence and reject old keys against the new history (`Diverged`). Unresolved evidence is `Uncertain`: inventory committed links, pending work, releases, and protections on both sides before removing any hold. An older owner restored alone may reference older bytes or possess stale replay checkpoints. Surface gaps and reconcile with the authoritative owner rather than substituting bytes, advancing a cursor, replaying commands or treating a restored grant or release as current. External recovery into a fresh installation uses verified copied artifacts and matching keys, not the old live handoff.
 
+## Host adapter
+
+[`Coordinator`](../../host/service/src/snapshots.rs) implements `InstallationSnapshots`
+in process. There is no packaged listener or default grant. A deployment adapter
+retains the handoff issuer, supplies a fresh `ScopeAccess` to Host and registers
+one `Participant` per peer, plus Storage's independent `Pins` audience. Supply
+the authoritative release and build, not the list of currently reachable ports.
+`HostImage` needs a private, durable local directory (mode 0700 on Unix) and
+the non-secret IDs of the Host's external and key dependencies.
+
+The release must supply `Deployment`, **not** a workshop session:
+
+- `hold` verifies the action and independent history, including evidence that
+  the journal and participants have not rolled back. It excludes revocation
+  and restore through the operation. Bind only one active coordinator. Drain
+  outstanding I/O before replacing it. `confirm_unused` must reject an ID if
+  prior acceptance cannot be ruled out independently of the Host database.
+- `freeze` drains writers and keeps the whole registered set stable through
+  owner capture and pin acquisition. Cover background jobs, migrations,
+  placement, reference release and deletion as well as interactive writes.
+  Allow the coordinator's own journal and pin writes. Set Storage custody to
+  `Capture` only for this point while the cut is held; otherwise `Reconcile`.
+  A local mutex alone does not fence independent processes.
+- `request` waits for capture. Other authorized callers can query `status`.
+  On `Ready`, copy the v1 manifest and use an exact `Open` grant for each
+  listed artifact. Verify every byte count and digest externally. Release
+  explicitly, including after a failed attempt. A failed or interrupted point
+  cannot be retried as a new capture; use a fresh key.
+
+The Host journal commits the frozen roster before capture, records possible
+pin acquisition before calling Storage and publishes the complete inventory
+in one conditional update. Record checksums detect damage, not rollback.
+Reopening a ready point checks the original images and exact Storage receipt,
+even for an empty selection. Do not reconstruct missing pins from live data.
+`Releasing` prevents new copies before any staged file is removed. Retry an
+interrupted release with the same key. If Storage cannot establish a prior
+pin attempt, keep the fence and reconcile independently rather than guessing
+from missing rows. Released IDs remain reserved.
+
+Run `HOST_TEST_ENGINE=sqlite cargo test --locked -p prism3d-host --test snapshots`
+and repeat with `HOST_TEST_ENGINE=postgres`. The suite uses real Host images,
+the SQLite Storage pin port, and **test-only** peer images, including an
+Observations inventory. It does not authorize production snapshots. [#613](https://github.com/burdick-dev/prism3d/issues/613)
+and [#620](https://github.com/burdick-dev/prism3d/issues/620) supply Observations
+and its archive inventory. [#975](https://github.com/burdick-dev/prism3d/issues/975)
+must establish deployment custody and register real participants before
+[#604](https://github.com/burdick-dev/prism3d/issues/604) tests installed recovery.
+
 ## Reuse and remaining implementation evidence
 
 - [Host owner database](../../host/service/migrations/README.md#recovery-handoff)

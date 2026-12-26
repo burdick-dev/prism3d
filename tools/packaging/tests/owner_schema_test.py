@@ -41,11 +41,17 @@ class Schema(unittest.TestCase):
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
         self.assertEqual(check_history("machines", old + f"5|t|{checksum}\n"), [])
 
-    def test_host_filament_and_projects_require_both_migrations_in_order(self) -> None:
+    def test_host_requires_the_snapshot_journal(self) -> None:
+        checksum = "a" * 96
+        old = f"1|t|{checksum}\n2|t|{checksum}\n"
+        self.assertEqual(check_history("prism3d", old), [Problem(Rule.HISTORY, "prism3d")])
+        self.assertEqual(check_history("prism3d", old + f"3|t|{checksum}\n"), [])
+
+    def test_filament_and_projects_require_both_migrations_in_order(self) -> None:
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
-        for owner in ("prism3d", "filament", "projects"):
+        for owner in ("filament", "projects"):
             self.assertEqual(check_history(owner, baseline + applied), [])
             for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
                 with self.subTest(owner=owner, actual=actual):

@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.design.figma_tokens import Color, TextStyle, Tokens
+from tools.design.figma_tokens import SIZE_GROUPS, Color, Size, TextStyle, Tokens
 
 EXPORT = Path("shared/web/figma-tokens.json")
 STYLESHEET = Path("shared/web/foundation-tokens.css")
@@ -78,9 +78,17 @@ def _type_lines(styles: tuple[TextStyle, ...]) -> list[str]:
     return lines
 
 
+def _length(size: Size) -> str:
+    # A pill needs fully rounded ends even when the reader reduces the default font size.
+    return f"{size.pixels}px" if size.name == "radius/pill" else _rem(size.pixels)
+
+
 def stylesheet(tokens: Tokens) -> str:
     colors = [color for color in tokens.colors if color.name != CANVAS_COLOR]
     light = [*_grouped(colors, lambda color: color.light), "", *_type_lines(tokens.text_styles)]
+    for group in SIZE_GROUPS:
+        light.append("")
+        light.extend(f"  {css_name(size.name)}: {_length(size)};" for size in tokens.scale(group))
     dark = _grouped((color for color in colors if color.dark != color.light), lambda color: color.dark)
     blocks = [
         HEADER + ":root {\n" + "\n".join(light) + "\n}\n",
@@ -127,10 +135,19 @@ def type_table(tokens: Tokens) -> str:
     return "\n".join(rows)
 
 
+def size_table(sizes: tuple[Size, ...]) -> str:
+    rows = ["| Token | Figma (px) | CSS | Use |", "| --- | --- | --- | --- |"]
+    for size in sizes:
+        rows.append(f"| `{css_name(size.name)}` | {size.pixels} | `{_length(size)}` | {_cell(size.use)} |")
+    return "\n".join(rows)
+
+
 def document(tokens: Tokens, current: str) -> str:
-    """Replace the two tables between their markers, leaving the prose alone."""
+    """Replace the tables between their markers, leaving the prose alone."""
     text = current
-    for place, table in (("color", color_table(tokens)), ("type", type_table(tokens))):
+    tables = {"color": color_table(tokens), "type": type_table(tokens)}
+    tables.update({group: size_table(tokens.scale(group)) for group in SIZE_GROUPS})
+    for place, table in tables.items():
         start, end = f"<!-- tokens:{place}:start -->", f"<!-- tokens:{place}:end -->"
         before, found, rest = text.partition(start)
         _old, closed, after = rest.partition(end)

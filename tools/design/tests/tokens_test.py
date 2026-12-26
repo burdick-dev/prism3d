@@ -4,8 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tools.design.figma_tokens import Kind, Problem
-from tools.design.tests.figma_tokens_test import export, text_style, variable
-from tools.design.tests.token_outputs_test import CANVAS_TEXT, DOCUMENT_TEXT, rules
+from tools.design.tests.figma_tokens_test import export, size, text_style, variable
+from tools.design.tests.token_outputs_test import CANVAS_TEXT, DOCUMENT_TEXT, rows, rules
 from tools.design.token_outputs import CANVAS, DOCUMENT, EXPORT, STYLESHEET
 from tools.design.tokens import import_dump, main, stale
 
@@ -32,6 +32,20 @@ class Checkout(unittest.TestCase):
         self.assertEqual(stale(self.root), [])
         self.assertEqual(rules((self.root / STYLESHEET).read_text())[":root"]["--ink"], "#23262d")
         self.assertEqual(self.run_tool("check"), 0)
+
+    def test_sizes_scale_with_type_except_for_the_fixed_pill(self) -> None:
+        dump = json.loads(self.dump.read_text())
+        dump["sizes"]["variables"].extend([size("radius/pill", 999), size("space/20", 20)])
+        self.dump.write_text(json.dumps(dump))
+        self.assertEqual(self.run_tool("import", str(self.dump)), 0)
+        light = rules((self.root / STYLESHEET).read_text())[":root"]
+        self.assertEqual(light["--space-20"], "1.25rem")
+        self.assertEqual(light["--radius-md"], "0.5rem")
+        self.assertEqual(light["--radius-pill"], "999px")
+        text = (self.root / DOCUMENT).read_text()
+        self.assertEqual(rows(text, "space")[1], ["`--space-20`", "20", "`1.25rem`", "A tile's gap"])
+        self.assertEqual(rows(text, "radius")[1], ["`--radius-pill`", "999", "`999px`", "A tile's gap"])
+        self.assertEqual(stale(self.root), [])
 
     def test_a_group_split_by_another_token_in_figma_still_imports_to_current_files(self) -> None:
         split = [variable("bg"), variable("status/printing"), variable("ink"), variable("status/paused")]

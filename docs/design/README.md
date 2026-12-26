@@ -1,6 +1,6 @@
 # Design mandates
 
-These are rules for how the workshop behaves. The colors, type and logo are in [tokens.md](tokens.md).
+These are rules for how the workshop behaves. The colors, type, spacing, radius and logo are in [tokens.md](tokens.md).
 
 ## Which designs to use
 
@@ -10,7 +10,7 @@ Do not implement from **Prism3D — Design Archive**, reference or superseded pa
 
 Rebuilding a screen from [Lit elements](../adr/0008-frontend-composition.md#the-element-contract) without changing what people see or do needs no Figma work. Take changes to navigation, appearance or behavior to the dedicated Figma thread first.
 
-Foundations and Components are the source of truth for tokens and shared controls ([ADR 0031](../adr/0031-figma-source-of-truth.md)). A change there reaches the code through the export: a thread with Figma access exports the tokens and the component spec, and the same pull request commits the export and makes the code agree. Checks read the committed export, so a design that is ahead of the code fails nothing. Color and type are exported today: [exporting tokens from Figma](figma-export.md) gives the steps, and [tokens.md](tokens.md) and the stylesheet are generated. Spacing, radius and the component spec are not built yet ([#877](https://github.com/burdick-dev/prism3d/issues/877)).
+Foundations and Components are the source of truth for tokens and shared controls ([ADR 0031](../adr/0031-figma-source-of-truth.md)). A change there reaches the code through the export: a thread with Figma access exports the tokens and the component spec, and the same pull request commits the export and makes the code agree. Checks read the committed export, so a design that is ahead of the code fails nothing. [Exporting tokens from Figma](figma-export.md) gives the steps for color, type, spacing and radius. The export generates [tokens.md](tokens.md) and the stylesheet. [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks the component spec.
 
 ## The screen
 

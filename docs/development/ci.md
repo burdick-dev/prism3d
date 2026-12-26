@@ -357,7 +357,7 @@ owner files. Rust tasks still include **all Rust workspace sources** for Cargo t
 plus external fixtures. Thus a Rust edit can invalidate more than one selected Rust task. RWX's
 content cache can reuse successful tasks across commits; no task exports a writable tool cache to
 Actions. A fresh coverage task checks selected LLVM and Bun inputs, packs owner reports and validates
-them. RWX evaluates those reports directly without a PR upload credential. No PR artifact crosses providers.
+them. RWX evaluates those reports directly without a PR upload credential. No PR coverage artifact crosses providers.
 The [composed sandbox](#rwx-image-builds) reuses build layers, not test results.
 
 On each tested merge, [owner evidence](../../tools/ci/rwx_evidence.py) binds the generated task
@@ -686,6 +686,61 @@ Check the `merge` tuple (tested merge, base, PR head) against the head under rev
 `visual-report/report.json`'s `base`. Use only that run's directory artifact, subject to normal RWX
 retention. A missing or expired artifact isn't an empty report. The `selection` artifact records
 `visual=false` when no render was requested. Treat PR output as untrusted data.
+
+#### Visual review
+
+The [reviewer](../../.github/workflows/visual-review.yml) runs outside RWX. A terminal
+`RWX: Prism3D` commit `status` wakes it; an `issue_comment` can request a fresh decision.
+Both events use the default branch. Both jobs check out `refs/heads/main` without persisted
+credentials. Neither checks out or runs the PR. Forks get no verdict: RWX doesn't run for
+them and the reviewer checks the head repository.
+
+The read-only job identifies an open PR to `main`. Writers serialize per PR, read the current
+head again and follow only the newest status from `rwx-integration[bot]` to its RWX run.
+The writer reuses the `main`-only `main-coverage` environment because it already holds
+`RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
+GitHub's workflow token reads contents and statuses and writes pull requests
+and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
+**Visual review** check per head. A fail verdict shows a red **failure** on the PR, but
+doesn't fail the publishing job or block merging. The check is not required.
+
+The [reader](../../tools/ci/visual_review/evidence.py) verifies the run's repository,
+definition, trigger, PR inputs, task results, merge tuple and GitHub parents. It compares
+the tested merge with its exact first parent, not a moving `main`. Even when an unrelated
+task failed, a successful visual task can be reviewed. Only bounded regular files are read
+from the tar, in memory. The reviewer compares the report with its captures; it doesn't trust
+the descriptions, extract PR paths or interpret images. This checks consistency, not the
+honesty of the producer. Image links open the authenticated RWX run and name both paths
+inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
+
+[Rules](../../tools/ci/visual_review/rules.py), in order:
+
+1. **Pass** for `visual=false` without a web source change, no differences, or only
+   Figma-explained differences. For a changed `shared/web/figma-tokens.json`, a same-name
+   token must move between the two measured values. Compare profile-specific opaque RGB for
+   `color`, `background-color` and `border-color`, and text-style `font-size`, `line-height`
+   (px), `font-weight` and named radii (`border-radius`, including the 999px pill).
+   For `padding`, `margin` and `gap`, spacing names include their pixel size, so pair
+   a single removed step with a single added one. No guesses for multiple replacements.
+   Compare computed px at the default 16px root. Every changed side of a shorthand must
+   match. If the old value identifies just one token and that same token moved
+   somewhere else, **fail** for a contradiction, even with a code change. Shared values
+   don't prove a contradiction. This is value matching, not token identity. It doesn't infer
+   positions, element sizes, elliptical radii, font stacks, letter spacing or component variants.
+2. **Neutral** for code: a changed file (including the old name in a rename) exactly matches
+   a source hint for that element. With a picture-only change, use the hints across that
+   screen and profile's mapped elements. No model reviews these yet. A future judge receives
+   only code-explained items and can only flag an additional failure.
+3. **Fail** for any other unexplained change. To mark one intended, copy the line below it
+   (`/visual intended <16-hex-id>`) and post it alone in a PR comment. Only a person with current write
+   or admin access counts. The review credits them and treats just that item as neutral.
+   The ID covers screen, profile, element, property and both values (both image hashes for
+   picture-only differences). A reply stays effective across pushes on that PR while the
+   same difference remains. It can't override a contradiction.
+
+Fail takes precedence over neutral and pass. Unverifiable evidence (including an expired
+artifact) gives **neutral** with a reason, never a clean bill of health. Retry the workflow
+after recovering evidence; a superseded event must not publish against a stale head.
 
 ### Package checks
 

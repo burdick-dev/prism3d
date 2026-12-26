@@ -13,7 +13,7 @@ printers-editor .printers-editor-heading {
 
 printers-editor .printers-editor-title {
   margin: 0;
-  font-size: clamp(1.625rem, 4vw, 2.25rem);
+  font: var(--type-page-title);
   letter-spacing: -0.035em;
 }
 
@@ -77,7 +77,7 @@ printers-editor .printers-editor-step {
 }
 
 printers-editor .printers-editor-panel-title {
-  font-size: 1.25rem;
+  font: var(--type-headline);
 }
 
 printers-editor .printers-editor-panel-title:focus,
@@ -89,8 +89,7 @@ printers-editor .printers-editor-hint,
 printers-editor .printers-editor-small {
   margin: 0;
   color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.45;
+  font: var(--type-body);
   overflow-wrap: anywhere;
 }
 
@@ -120,7 +119,7 @@ printers-editor .printers-editor-field {
   gap: var(--space-4);
   min-width: 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font: var(--type-body);
 }
 
 printers-editor .printers-editor-input {
@@ -176,7 +175,7 @@ printers-editor .printers-editor-check {
 
 printers-editor .printers-editor-legend {
   padding: 0 0 var(--space-10);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 printers-editor .printers-editor-camera,
@@ -247,7 +246,7 @@ printers-editor .printers-editor-picker {
   gap: var(--space-4);
   width: min(24rem, 100%);
   position: relative;
-  font-size: 0.9rem;
+  font: var(--type-body);
   color: var(--muted);
 }
 

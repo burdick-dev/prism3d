@@ -21,8 +21,7 @@ printers-filament .printers-filament-assign-body {
 
 printers-filament .printers-filament-assign-title {
   margin: 0;
-  font-size: 1.25rem;
-  font-weight: 620;
+  font: var(--type-headline);
 }
 
 printers-filament .printers-filament-assign-reported,

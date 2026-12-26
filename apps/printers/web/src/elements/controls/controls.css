@@ -57,7 +57,7 @@ printers-controls .printers-controls-stop {
   border-color: var(--danger);
   background: var(--danger-bg);
   color: var(--danger);
-  font-weight: 650;
+  font: var(--type-body-strong);
 }
 
 printers-controls .printers-controls-stop:focus-visible {
@@ -121,7 +121,6 @@ printers-controls .printers-controls-power-switch {
   background: var(--sunken);
   color: var(--ink);
   font: var(--type-body-strong);
-  font-weight: 700;
 }
 
 printers-controls .printers-controls-power-switch:hover:not([aria-disabled="true"]) {
@@ -198,13 +197,12 @@ printers-controls .printers-controls-confirm-body {
 }
 
 printers-controls .printers-controls-confirm-title {
-  font-size: 1.35rem;
-  font-weight: 620;
+  font: var(--type-headline);
 }
 
 printers-controls .printers-controls-confirm-detail {
   color: var(--muted);
-  line-height: 1.5;
+  font: var(--type-body);
 }
 
 printers-controls .printers-controls-confirm-actions {

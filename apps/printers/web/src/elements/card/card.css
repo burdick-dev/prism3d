@@ -147,7 +147,7 @@ printers-card .printers-card-menu-item {
   color: var(--ink);
   border-radius: var(--radius-md);
   padding: var(--space-8) var(--space-10);
-  font-weight: 500;
+  font: var(--type-body-strong);
 }
 
 printers-card .printers-card-menu-item:is(:hover, :focus-visible) {

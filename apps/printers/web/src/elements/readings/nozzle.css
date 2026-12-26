@@ -36,13 +36,13 @@ printers-readings .printers-readings-nozzle:is(:hover, [aria-expanded="true"]) {
 }
 
 printers-readings .printers-readings-nozzle-label {
-  font-size: 0.72rem;
+  font: var(--type-secondary);
   color: var(--muted);
 }
 
 printers-readings .printers-readings-nozzle-size {
+  font: var(--type-body-strong);
   font-variant-numeric: tabular-nums;
-  font-size: 0.85rem;
 }
 
 printers-readings .printers-readings-nozzle-color {
@@ -100,7 +100,7 @@ printers-readings .printers-readings-nozzle-title {
   flex: 1;
   margin: 0;
   color: inherit;
-  font-size: 1rem;
+  font: var(--type-reading-small);
 }
 
 printers-readings .printers-readings-nozzle-title.in-use {
@@ -113,8 +113,7 @@ printers-readings .printers-readings-nozzle-badge {
   border-radius: var(--radius-pill);
   background: var(--sunken);
   color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 500;
+  font: var(--type-secondary);
 }
 
 printers-readings .printers-readings-nozzle-badge.in-use {
@@ -135,7 +134,7 @@ printers-readings .printers-readings-nozzle-fact {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-8);
-  font-size: 0.8rem;
+  font: var(--type-secondary);
 }
 
 printers-readings .printers-readings-nozzle-term {
@@ -144,7 +143,7 @@ printers-readings .printers-readings-nozzle-term {
 
 printers-readings .printers-readings-nozzle-data {
   margin: 0;
-  font-weight: 500;
+  font: var(--type-secondary-bold);
 }
 
 printers-readings .printers-readings-nozzle-data.serial {
@@ -168,7 +167,7 @@ printers-readings .printers-readings-nozzle-swatch {
 printers-readings .printers-readings-nozzle-empty {
   margin: 0;
   padding: var(--space-12) var(--space-16);
-  font-size: 0.8rem;
+  font: var(--type-secondary);
   color: var(--muted);
 }
 

@@ -114,12 +114,12 @@ printers-readings .printers-readings-panel-numbers {
 }
 
 printers-readings .printers-readings-panel-number {
-  font: 600 2.5rem / 3rem var(--font);
+  font: var(--type-page-title);
   font-variant-numeric: tabular-nums;
 }
 
 printers-readings .printers-readings-panel-arrow {
-  font: 500 1.375rem / 1.625rem var(--font);
+  font: var(--type-reading);
   color: var(--muted);
 }
 

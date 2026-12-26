@@ -49,12 +49,11 @@ settings-page .settings-page-network-value {
 
 settings-page .settings-page-network-value-label {
   color: var(--muted);
-  font-size: 0.8rem;
+  font: var(--type-secondary);
 }
 
 settings-page .settings-page-network-code {
-  font-size: 1rem;
-  font-weight: 620;
+  font: var(--type-reading-small);
   overflow-wrap: anywhere;
   user-select: all;
 }

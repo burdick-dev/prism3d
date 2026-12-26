@@ -64,14 +64,14 @@ printers-filament .printers-filament-band-title {
   flex: 1;
   margin: 0;
   color: inherit;
-  font-size: 1rem;
+  font: var(--type-reading-small);
 }
 
 printers-filament .printers-filament-band-place {
   flex-basis: 100%;
   margin: 0;
   color: inherit;
-  font-size: 0.78rem;
+  font: var(--type-secondary);
   opacity: 0.85;
 }
 
@@ -81,8 +81,7 @@ printers-filament .printers-filament-brand {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--on-scrim) 18%, transparent);
   color: inherit;
-  font-size: 0.72rem;
-  font-weight: 500;
+  font: var(--type-secondary);
 }
 
 printers-filament .printers-filament-brand.dark {
@@ -101,7 +100,7 @@ printers-filament .printers-filament-row {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-8);
-  font-size: 0.8rem;
+  font: var(--type-secondary);
 }
 
 printers-filament .printers-filament-term {
@@ -110,7 +109,7 @@ printers-filament .printers-filament-term {
 
 printers-filament .printers-filament-value {
   margin: 0;
-  font-weight: 500;
+  font: var(--type-secondary-bold);
 }
 
 printers-filament .printers-filament-detail-meter {
@@ -131,7 +130,7 @@ printers-filament .printers-filament-source,
 printers-filament .printers-filament-spool {
   margin: var(--space-12) var(--space-16) 0;
   color: var(--muted);
-  font-size: 0.72rem;
+  font: var(--type-secondary);
 }
 
 printers-filament .printers-filament-spool {
@@ -139,7 +138,6 @@ printers-filament .printers-filament-spool {
   padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-md);
   background: var(--sunken);
-  font-size: 0.78rem;
 }
 
 printers-filament .printers-filament-spool-copy {

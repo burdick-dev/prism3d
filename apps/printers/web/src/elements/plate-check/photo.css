@@ -52,8 +52,7 @@ printers-plate-check .printers-plate-check-corner {
   border-radius: 50%;
   background: var(--plate-outline);
   color: var(--scrim);
-  font: inherit;
-  font-weight: 700;
+  font: var(--type-body-strong);
   touch-action: none;
   user-select: none;
   cursor: grab;

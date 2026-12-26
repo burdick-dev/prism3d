@@ -179,8 +179,7 @@ filament-color-detail .filament-color-detail-tile.unusual {
 filament-color-detail .filament-color-detail-tile-warning {
   margin: 0;
   color: var(--status-paused);
-  font: var(--type-secondary);
-  font-weight: 600;
+  font: var(--type-secondary-bold);
 }
 
 @media (max-width: 1199px) {

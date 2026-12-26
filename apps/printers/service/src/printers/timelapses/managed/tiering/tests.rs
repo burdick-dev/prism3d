@@ -234,6 +234,62 @@ async fn changed_assignments_block_existing_intents_and_do_not_starve_new_versio
 }
 
 #[tokio::test]
+async fn an_unavailable_journal_cannot_look_idle_or_confirm_a_move() {
+    let db = Database::new().await;
+    let pool = &db.pool;
+    let disk = Registry::new();
+    let (storage, registry) = mount(&disk, pool).await;
+    approve(&storage, &registry, Duration::ZERO).await;
+    capture(&storage, pool).await;
+    let owner = Clips::new(&storage, pool);
+    let now = SystemTime::now();
+    let request = owner.next(now).await.unwrap().unwrap();
+
+    pool.close().await;
+    assert_eq!(owner.next(now).await, Err(StorageError::Uncertain));
+    assert!(matches!(
+        owner.authorize(request).await,
+        Err(StorageError::Uncertain)
+    ));
+    assert_eq!(
+        owner.record(request, TierOutcome::Switched).await,
+        Err(StorageError::Uncertain)
+    );
+}
+
+#[tokio::test]
+async fn unrepresentable_transfer_fields_cannot_authorize_or_acknowledge_the_saved_intent() {
+    let db = Database::new().await;
+    let pool = &db.pool;
+    let disk = Registry::new();
+    let (storage, registry) = mount(&disk, pool).await;
+    approve(&storage, &registry, Duration::ZERO).await;
+    let clip = capture(&storage, pool).await;
+    let owner = Clips::new(&storage, pool);
+    let now = SystemTime::now();
+    let request = owner.next(now).await.unwrap().unwrap();
+    let mut early = request;
+    early.finalized_at = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
+    let mut oversized = request;
+    oversized.reference.content.bytes = u64::MAX;
+    for invalid in [early, oversized] {
+        assert!(matches!(
+            owner.authorize(invalid).await,
+            Err(StorageError::Conflict)
+        ));
+        assert_eq!(
+            owner.record(invalid, TierOutcome::Switched).await,
+            Err(StorageError::Conflict)
+        );
+    }
+    assert_eq!(status(pool, clip).await.as_deref(), Some("queued"));
+    assert_eq!(
+        Clips::new(&storage, pool).next(now).await.unwrap(),
+        Some(request)
+    );
+}
+
+#[tokio::test]
 async fn deletion_revokes_new_permits_and_defers_release_until_the_active_move_yields() {
     let db = Database::new().await;
     let pool = &db.pool;

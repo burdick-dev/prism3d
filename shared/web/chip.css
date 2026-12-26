@@ -1,0 +1,35 @@
+/* Links use the unselected chip, including the gate link before sign-in mounts. */
+.chip,
+.link-chip,
+button.link,
+.gate-card > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-6) var(--space-12);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font: var(--type-body);
+  text-decoration: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chip:is([aria-pressed="true"], [aria-current="page"], .on) {
+  border-color: var(--ink);
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+.chip:focus-visible,
+.link-chip:focus-visible,
+button.link:focus-visible,
+.gate-card > a:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}

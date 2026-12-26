@@ -16,14 +16,6 @@ settings-page .settings-page-release-label {
   font: var(--type-body-strong);
 }
 
-settings-page .settings-page-release-switch:disabled {
-  background: var(--sunken);
-}
-
-settings-page .settings-page-release-switch:disabled::after {
-  background: var(--muted);
-}
-
 settings-page .settings-page-release-small:last-child {
   margin-block-start: var(--space-4);
 }

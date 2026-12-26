@@ -42,12 +42,6 @@ settings-page .settings-page-ha-chips {
   min-width: 0;
 }
 
-settings-page .settings-page-ha-chip.current {
-  background: var(--sunken);
-  color: var(--ink);
-  border-color: var(--ink);
-}
-
 settings-page .settings-page-ha-result {
   display: grid;
   gap: var(--space-4);

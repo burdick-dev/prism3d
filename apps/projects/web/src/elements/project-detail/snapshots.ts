@@ -177,7 +177,7 @@ export class Snapshots {
 
   private row(item: Summary) {
     return html`<div class="projects-project-detail-snapshot-row">
-      <div class="projects-project-detail-chips"><button type="button" class="projects-project-detail-chip" aria-pressed=${item.id === this.selected}
+      <div class="projects-project-detail-chips"><button type="button" class="chip" aria-pressed=${item.id === this.selected}
         aria-label=${`View snapshot ${item.name}`} @click=${() => this.select(item.id)}>${item.name}</button>
         ${item.release ? html`<span class="projects-project-detail-snapshot-release">Release</span>` : nothing}
       </div>

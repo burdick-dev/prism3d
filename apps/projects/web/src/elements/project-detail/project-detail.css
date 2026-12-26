@@ -108,10 +108,11 @@ projects-project-detail .projects-project-detail-subtitle {
 }
 
 projects-project-detail .projects-project-detail-tag {
-  padding: 0.1875rem var(--space-10);
+  padding: var(--space-6) var(--space-8);
   border-radius: var(--radius-sm);
   background: var(--sunken);
-  font: var(--type-secondary);
+  color: var(--ink);
+  font: var(--type-label);
 }
 
 projects-project-detail .projects-project-detail-about {

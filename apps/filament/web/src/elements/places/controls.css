@@ -54,8 +54,3 @@ filament-places .filament-places-actions-end {
   justify-content: flex-end;
   gap: var(--space-8);
 }
-filament-places .filament-places-place-kind[aria-pressed="true"] {
-  border-color: var(--ink);
-  background: var(--sunken);
-  color: var(--ink);
-}

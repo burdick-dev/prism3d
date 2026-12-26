@@ -54,7 +54,7 @@ export const cards: readonly Card[] = [
       job_progress: 0.62,
       toolheads: [
         { label: "Left", temperature: 30, target: 0, active: false },
-        { label: "Right", temperature: 220, target: 220, active: true },
+        { label: "Right", temperature: 221, target: 225, active: true },
       ],
       chamber_temp: 32,
       details: { wifi_dbm: -58, bed_target: 60 },

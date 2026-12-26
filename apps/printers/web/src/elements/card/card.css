@@ -175,10 +175,11 @@ printers-card .printers-card-facts {
 printers-card .printers-card-fact {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  border: 1px solid var(--line);
-  border-radius: 2rem;
-  padding: 0.22rem var(--space-8);
+  gap: var(--space-4);
+  border-radius: var(--radius-sm);
+  padding: var(--space-4) var(--space-8);
+  background: var(--sunken);
+  color: var(--ink);
 }
 
 printers-card .printers-card-fact.warn {

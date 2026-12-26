@@ -5,7 +5,7 @@ import { checkComponent, verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
-import { card, workshopApi } from "./workshop-fixture";
+import { card, printer, workshopApi } from "./workshop-fixture";
 
 const widths = { phone: 390, tablet: 840, desktop: 1280, wide: 1920 };
 
@@ -32,9 +32,11 @@ for (const [size, width] of Object.entries(widths)) {
   }
 }
 
-for (const [size, width] of [
-  ["large", widths.desktop],
-  ["small", widths.phone],
+// Match the master cards, not the viewport of a fleet without its sidebar.
+// The isolated host uses 3vw insets and a 20px gutter between desktop cards.
+for (const [size, width, cardWidth] of [
+  ["large", 1043, 480],
+  ["small", widths.phone, 358],
 ] as const) {
   test(`${size} reading tiles distinguish the active nozzle from the bed`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -44,7 +46,10 @@ for (const [size, width] of [
       { printer: "Core", name: "Bed", active: false },
       { printer: "Atlas", name: "Right", active: true },
     ]) {
-      const temperatures = card(page, printer).getByRole("region", { name: "Temperatures" });
+      const owner = card(page, printer);
+      await expect(owner).toBeVisible();
+      expect(await owner.evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(cardWidth);
+      const temperatures = owner.getByRole("region", { name: "Temperatures" });
       const root = temperatures.getByRole("button", { name });
       const variant = `kind=detail, size=${size}, active=${active}`;
       await checkComponent(page, "printers-readings", "Reading tile", variant, {
@@ -54,9 +59,41 @@ for (const [size, width] of [
         caption: root.getByTitle(/°$/),
         ...(active ? { dot: root.locator('[aria-hidden="true"]') } : {}),
       });
+      const caption = root.getByTitle(/°$/);
+      expect(await caption.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     }
   });
 }
+
+test("wide cards fill the reading row and distinguish steady and cooling active nozzles", async ({ page }) => {
+  await page.setViewportSize({ width: widths.desktop, height: 900 });
+  await workshopApi(page, () =>
+    [220, 250].map((temperature) =>
+      printer(`tool-${temperature}`, `Tool ${temperature}`, {
+        toolheads: [
+          { label: "Left", temperature: 35, target: 0, active: false },
+          { label: "Right", temperature, target: 220, active: true },
+        ],
+        chamber_temp: 32,
+      }),
+    ),
+  );
+  await page.goto("/");
+  for (const [name, color] of [
+    ["Tool 220", "--muted"],
+    ["Tool 250", "--thermal-cool"],
+  ] as const) {
+    const row = card(page, name).getByRole("region", { name: "Temperatures" });
+    const nozzle = row.getByRole("button", { name: /^Right / });
+    await expect(nozzle).toBeVisible();
+    const caption = await measure(nozzle.getByTitle(/220°$/), "caption", "printers-readings");
+    expect(caption?.color).toBe(color);
+    const width = await row.evaluate((node) => node.getBoundingClientRect().width);
+    const tile = await nozzle.evaluate((node) => node.getBoundingClientRect().width);
+    expect(width).toBeGreaterThan(446);
+    expect(tile * 4 + 3 * 8).toBeCloseTo(width, 0);
+  }
+});
 
 test("the Wi-Fi reading uses the default status chip", async ({ page }) => {
   await openFleet(page);
@@ -133,10 +170,10 @@ test("forced colors leave the fleet checkbox's appearance to Chromium", async ({
   await expect(checkbox).not.toBeChecked();
 });
 
-test("camera preferences use the Printers toggle styles", async ({ page }) => {
+test("camera preferences use the shared toggle", async ({ page }) => {
   await workshopApi(page, () => []);
   await page.goto("/?element=printers-settings");
-  // This switch restyles the shared track and thumb. The fleet's light and plug switches are icon actions.
+  // The fleet's light and plug switches are icon actions, not track switches.
   await checkControls(page, "printers-settings", {
     toggle: page.getByRole("switch", { name: "Show printers without a camera" }),
   });
@@ -198,7 +235,6 @@ test("timelapse printer filters distinguish selected and unselected chips", asyn
   await checkControls(page, "printers-timelapses:breadcrumb", {
     chip: [page.getByRole("link", { name: "Printers", exact: true })],
   });
-  // Gallery chips style the pressed state locally rather than using the shared current class.
   const filters = page.getByRole("group", { name: "Filter by printer" });
   await checkControls(page, "printers-timelapses", {
     chip: [

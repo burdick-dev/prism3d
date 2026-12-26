@@ -68,6 +68,7 @@ FILAMENT_INPUTS = {
 }
 NON_INPUTS = {
     "LICENSE",
+    ".coderabbit.yaml",
     ".editorconfig",
     ".gitattributes",
     ".gitignore",

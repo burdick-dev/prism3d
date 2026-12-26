@@ -23,11 +23,13 @@ class Changes(unittest.TestCase):
         )
         self.assertEqual(docs, Selection(checks=frozenset({"docs"})))
         self.assertEqual(docs.tool_jobs, frozenset())
-        self.assertEqual(self.plan("LICENSE", ".github/CODEOWNERS"), Selection())
+        self.assertEqual(self.plan("LICENSE", ".github/CODEOWNERS", ".coderabbit.yaml"), Selection())
+        self.assertEqual(self.plan(".coderabbit.yaml", "REVIEW.md"), docs)
         self.assertEqual(self.plan("apps/new-app/web/index.ts"), replace(FULL, visual=True))
         for paths in (
             (),
             ("new-build-input.toml",),
+            (".new-policy.yaml",),
             ("crates/contracts/src/future-port.rs",),
             ("deploy/compose/future.yaml",),
         ):

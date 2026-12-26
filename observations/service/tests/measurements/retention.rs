@@ -257,6 +257,37 @@ async fn upgrade_and_loss(db: &Fixture) {
     ));
 }
 
+async fn retry_after_failure(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let mut hints = owner.subscribe_expiry();
+    let key = place().into();
+    let expiry = GraphExpiry::Before(at(15));
+    db.change("alter table graph_retention rename to offline_retention")
+        .await;
+    assert_eq!(
+        owner.expire_graph(key, expiry).await,
+        Err(WriteError::Unavailable)
+    );
+    assert_eq!(hints.try_recv(), Err(TryRecvError::Empty));
+    db.change("alter table offline_retention rename to graph_retention")
+        .await;
+
+    owner.expire_graph(key, expiry).await.unwrap();
+    assert_eq!(hints.try_recv(), Ok(key));
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let grant = issuer.issue(place(), ReadPurpose::History).unwrap();
+    let slice = owner
+        .reader(access)
+        .range(&grant, window(10, 16), NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!(slice.gaps, [expired(10, 15)]);
+    assert_eq!(slice.points, [HistoryPoint::Sample(trace()[4])]);
+    owner.expire_graph(key, expiry).await.unwrap();
+    assert_eq!(hints.try_recv(), Err(TryRecvError::Empty));
+}
+
 async fn racing_maintenance(db: &Fixture) {
     ingest(db).await;
     let owner = db.open(history()).await.unwrap();
@@ -284,6 +315,11 @@ async fn racing_maintenance(db: &Fixture) {
     assert_eq!(reader.latest(&grant).await.unwrap().observation, None);
 }
 
+both!(
+    retry_after_failure,
+    sqlite_retries_failed_expiry,
+    postgres_retries_failed_expiry
+);
 both!(
     racing_maintenance,
     sqlite_expiry_only_advances,

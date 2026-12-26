@@ -53,6 +53,9 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     const categories = page.getByRole("navigation", { name: "Settings categories" });
     await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
     await expect(categories.getByRole("link", { name: "Library" })).toHaveCount(0);
+    await categories.getByRole("link", { name: "Storage" }).click();
+    await expect(page.getByRole("button", { name: "Check all" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
     expect((await page.request.get("/library", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }

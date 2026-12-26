@@ -93,7 +93,7 @@ async function personalSettings(page: Page) {
   await expect(providers).toContainText(/no settings key/i);
   await expect(providers.getByRole("button", { name: "Add a provider" })).toBeEnabled();
   const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link")).toHaveText(["General", "Filament"]);
+  await expect(categories.getByRole("link")).toHaveText(["General", "Filament", "Storage"]);
   await categories.getByRole("link", { name: "General" }).press("Tab");
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(filament).toBeFocused();
@@ -122,6 +122,10 @@ export async function adminSettings(page: Page) {
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(page.getByRole("heading", { name: "Filament API clients" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Spoolman-compatible API" })).toBeVisible();
+  await categories.getByRole("link", { name: "Storage" }).click();
+  await expect(page.getByRole("button", { name: "Check all" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
+  await filament.click();
   await expect(page.getByRole("button", { name: "Register a client" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add an address" }).click();
   const draft = page.getByRole("textbox", { name: "Address", exact: true });

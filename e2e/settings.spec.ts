@@ -210,7 +210,7 @@ for (const [width, scheme, accent, axis] of [
         .evaluateAll((links: HTMLAnchorElement[]) =>
           links.map((link) => new URL(link.href).searchParams.get("category")),
         );
-    await expect.poll(listed).toEqual([null, "printers", "filament", "projects"]);
+    await expect.poll(listed).toEqual([null, "printers", "filament", "projects", "storage"]);
     await expect(general).toHaveAttribute("aria-current", "page");
     await expect(nav).toHaveCSS("color-scheme", scheme);
     const theme = page.getByRole("radiogroup", { name: "Theme" });
@@ -239,6 +239,15 @@ for (const [width, scheme, accent, axis] of [
     const discover = await discoverHeading.boundingBox();
     if (!storage || !discover) throw new Error("The Library settings were not laid out");
     expect(discover[axis]).toBeGreaterThan(storage[axis]);
+    await library.press("Tab");
+    const destinations = nav.getByRole("link", { name: "Storage" });
+    await expect(destinations).toBeFocused();
+    await destinations.press("Enter");
+    await expect(page.getByRole("heading", { name: "Destinations", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Storage policies" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Workshop Library", exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(library).toBeFocused();
     await page.goBack();
     await expect(filament).toHaveAttribute("aria-current", "page");
     await expect(filament).toBeFocused();

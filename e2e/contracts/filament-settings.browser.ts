@@ -8,7 +8,7 @@ test("Settings mounts Filament's advertised contribution only on opening its cat
   const { page } = host;
   await host.openSettings();
   const nav = categories(page);
-  await expect(nav.getByRole("link")).toHaveText(["General", "Filament"]);
+  await expect(nav.getByRole("link")).toHaveText(["General", "Filament", "Storage"]);
   const contribution = page.locator("filament-settings");
   await expect(contribution).toHaveCount(0);
   await nav.getByRole("link", { name: "Filament", ...exact }).click();
@@ -27,6 +27,6 @@ test("an installed Filament contribution reports when its settings capabilities 
   const nav = categories(page);
   await nav.getByRole("link", { name: "Filament", ...exact }).click();
   await expect(page.getByRole("status")).toBeVisible();
-  await expect(nav.getByRole("link")).toHaveText(["General"]);
+  await expect(nav.getByRole("link")).toHaveText(["General", "Storage"]);
   await expect(page.locator("filament-settings")).toHaveCount(1);
 });

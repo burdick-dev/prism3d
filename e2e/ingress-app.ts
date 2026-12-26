@@ -358,7 +358,7 @@ async function appSettings(page: Page, user: Session) {
   await expect(page.getByRole("button", { name: /passkey|invite code|recovery code|sign out/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^(Sign in|Printers|Library|Workspace)$/ })).toHaveCount(0);
   const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link")).toHaveText(["General", "Filament"]);
+  await expect(categories.getByRole("link")).toHaveText(["General", "Filament", "Storage"]);
   await categories.getByRole("link", { name: "General" }).press("Tab");
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(filament).toBeFocused();
@@ -386,6 +386,10 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
   await appSettings(page, admin);
   await expect(page.getByRole("button", { name: "Register a client" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Add an address" })).toBeEnabled();
+  await page.getByRole("link", { name: "Storage", exact: true }).click();
+  await expect(page).toHaveURL(`${admin.prefix}/settings?category=storage`);
+  await expect(page.getByRole("button", { name: "Check all" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
 
   for (const path of [
     "/login",
@@ -442,6 +446,10 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   expect(await access.json()).toMatchObject({ role: "member", profile: member.profile });
   await member.api(clients, 403, { headers });
   await member.api(addresses, 403, { headers });
+  await member.api("/api/storage/admin", 403, { headers });
+  await page.getByRole("link", { name: "Storage", exact: true }).click();
+  await expect(page.getByText(/Only a workshop Admin can manage/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check all" })).toHaveCount(0);
   const data = { name: "Not permitted", network: "192.0.2.77" };
   await member.api(addresses, 403, { headers, method: "POST", data });
   const allowed = await (await admin.api(addresses, 200)).json();

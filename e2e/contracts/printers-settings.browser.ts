@@ -11,7 +11,7 @@ test("Settings places Printers accounts in General and retains the Printers pane
   const path = `${prefix}/contributions/settings`;
   await host.openSettings();
   const nav = categories(page);
-  await expect(nav.getByRole("link")).toHaveText(["General", "Printers"]);
+  await expect(nav.getByRole("link")).toHaveText(["General", "Printers", "Storage"]);
   const accounts = page.getByRole("region", { name: "Connected accounts", ...exact });
   await expect(accounts.getByRole("group", { name: "Prusa Connect", ...exact })).toBeVisible();
 

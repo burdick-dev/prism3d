@@ -9,7 +9,8 @@
     "settings.ai-providers",
     "settings.connected-accounts",
     "settings.network",
-    "settings.release-updates"
+    "settings.release-updates",
+    "settings.storage"
   ],
   "settingsHelp": {
     "appearance": "settings.appearance",
@@ -21,7 +22,8 @@
     "ai-providers": "settings.ai-providers",
     "connected-accounts": "settings.connected-accounts",
     "network": "settings.network",
-    "release-updates": "settings.release-updates"
+    "release-updates": "settings.release-updates",
+    "storage": "settings.storage"
   },
   "routes": [{ "path": "/settings", "element": "settings-page" }],
   "sidebar": [{ "path": "/settings", "label": "Settings" }],

@@ -30,6 +30,9 @@ test("only available alternatives can become default and the save answer moves t
     () => Response.json(saved),
   );
   const storage = await storageRegion();
+  expect(storage.getByRole("link", { name: "Manage quotas and storage policies" }).getAttribute("href")).toBe(
+    "/workshop/settings?category=storage",
+  );
   expect(
     within(await storage.findByRole("group", { name: bundled.name })).queryByRole("button", { name: "Make default" }),
   ).toBeNull();

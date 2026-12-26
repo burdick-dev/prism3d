@@ -33,16 +33,26 @@ records. Machines device configuration and grants to equipment, Filament
 inventory and bindings, Projects data, and the Production queue are not in
 this image and remain independently migrated.
 
+The paired `0003_installation_snapshots` migrations add the private request
+journal. The record includes the release roster, the original build and, while
+ready, the complete v1 inventory. It contains no grants or image bytes.
+Treat every journal row in a restored image as historical, not a fresh
+authorization, an active handoff or proof of completed cleanup.
+
 ## Recovery handoff
 
-- **[#622](https://github.com/burdick-dev/prism3d/issues/622):** register Host
-  once in the [installation snapshot roster](../../../docs/development/snapshots-v1.md).
-  Its consistent image is a SQLite online backup or a consistent PostgreSQL
-  export, with the exact Host schema/history and engine format identified in the
-  manifest. Capture it at the coordinated cut; never copy a live SQLite file or
-  treat independently timed dumps as equivalent. There are no Host-owned
-  managed object versions to pin today. Protect the private image; list required
-  key and external dependency identities, not actual secrets, paths or URLs.
+- **[#622](https://github.com/burdick-dev/prism3d/issues/622):** the
+  [Host adapter](../../../docs/development/snapshots-v1.md#host-adapter)
+  registers Host once. Host image version 1 checks the SQLx history and
+  exports a SQLite online backup or a PostgreSQL logical image from one
+  read-only repeatable-read transaction. The latter is JSON Lines, one
+  `[table, row]` per record in migration dependency order, including migration
+  history. Use PostgreSQL's record types from those exact migrations to
+  interpret values, not a generic JSON import or `pg_restore`. Empty tables
+  contribute no lines. Review the exporter table list on every migration.
+  Staging prepends a private image ID; only the subsequent logical bytes are
+  copied and hashed. Host caps an image at 64 MiB and refuses larger exports.
+  Host owns no managed references today. Protect both image and manifest.
 - **[Packaged Host](https://github.com/burdick-dev/prism3d/issues/544):**
   SQLite uses WAL, foreign keys and one owning process on a local filesystem,
   never a network share. New Unix files are private; protect the directory,
@@ -59,5 +69,5 @@ this image and remain independently migrated.
   the restored stores, fence affected reads/writes, rotate the history and
   reconcile authority and source bindings before reopening them. Do not adopt
   newer references, clear holds from missing evidence, restore process-local
-  proofs, or replay equipment commands. This port does not implement a snapshot
-  coordinator, restore detector, recovery command or dispatch path.
+  proofs, or replay equipment commands. The coordinator does not implement
+  deployment restore detection, a recovery command or a dispatch path.

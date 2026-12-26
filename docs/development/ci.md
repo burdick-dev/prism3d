@@ -462,6 +462,12 @@ tag as `PRISM3D_SITE_VERSION` for the site footer, alongside the UTC build date.
 local builds omit the version line. After tests pass, the build adds `release-<run ID>.txt`
 with the public commit SHA and build attempt to the static artifact.
 
+The alpha caller must [pass the environment secret by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow).
+Without that mapping GitHub supplies an empty value even after deployment approval.
+Keep the token only in `site-production`; do not copy it to repository secrets or
+use `secrets: inherit`. The required input checks the mapping, not the value, so
+the deployment step still refuses an empty token before running Wrangler.
+
 The separate deployment runner never checks out the repository or runs the artifact.
 It downloads the same run's static output by SHA, verifies its digest, requires the
 production project `prism3d-live` and the marker, rejects a Pages worker, and gives the
@@ -1196,7 +1202,7 @@ To check reuse locally, run `docker buildx build --target rust-cache --output ty
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations; `apps/printers/service` source | Printer only; Machines PostgreSQL migrations also feed the Projects Host fixture via `test-support` |
 | `filament-service` source, build script or migrations | Workshop and standalone Filament |
-| `storage/service` source | Workshop, standalone Filament and Projects |
+| `storage/service` source | All four, including the Projects identity fixture through Host's development dependencies |
 | `host/service`, `shared/http`, `shared/home-assistant`, `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and Filament services and the Projects identity fixture |
 | `crates/contracts` source | All four |
 | `test-support` source | Projects identity fixture only |

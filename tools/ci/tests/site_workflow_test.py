@@ -42,10 +42,10 @@ class SiteWorkflow(unittest.TestCase):
         self.root = Path(directory.name)
 
     def test_only_opted_in_protected_release_tags_can_build(self) -> None:
-        self.assertEqual(self.workflow["on"], {"release": {"types": ["published"]}, "workflow_call": None})
+        self.assertEqual(set(self.workflow["on"]), {"release", "workflow_call"})
+        self.assertEqual(self.workflow["on"]["release"], {"types": ["published"]})
         self.assertEqual(self.alpha["needs"], "prerelease")
         self.assertEqual(self.alpha["uses"], "./.github/workflows/site.yml")
-        self.assertNotIn("secrets", self.alpha)
         context = {
             "github.repository": REPOSITORY,
             "github.ref_type": "tag",
@@ -68,6 +68,21 @@ class SiteWorkflow(unittest.TestCase):
         ):
             with self.subTest(key=key, value=value):
                 self.assertFalse(selected(self.build["if"], context | {key: value}))
+
+    def test_alpha_passes_only_the_named_pages_secret_to_the_protected_deployment(self) -> None:
+        token = "CLOUDFLARE_API_TOKEN"
+        reference = "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+        self.assertEqual(self.alpha.get("secrets"), {token: reference})
+        self.assertEqual(self.workflow["on"]["workflow_call"], {"secrets": {token: {"required": True}}})
+        self.assertNotIn("environment", self.build)
+        self.assertEqual(self.deploy["environment"], "site-production")
+        recipients = [
+            (job, item.get("id"), item["env"][token])
+            for job, config in self.workflow["jobs"].items()
+            for item in config["steps"]
+            if token in item.get("env", {})
+        ]
+        self.assertEqual(recipients, [("deploy", "pages", reference)])
 
     def test_static_build_receives_the_tag_that_passed_verification(self) -> None:
         build = step(self.build, name="Build the public pages without deployment credentials")

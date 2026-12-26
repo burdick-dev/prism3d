@@ -57,7 +57,7 @@ function readStyles(target: HTMLElement | SVGElement, { css, part, tag, pseudo, 
   let node = target;
   if (useLabel) {
     if (!(target instanceof HTMLInputElement)) throw new Error("Expected a labelled input");
-    const label = target.labels && target.labels.item(0);
+    const label = target.labels?.item(0);
     if (!label || (part === "group" && !label.contains(target))) return null;
     node = label;
   }

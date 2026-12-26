@@ -79,7 +79,7 @@ class EditDetails extends LitElement {
         <div class="details-grid filament-spool-detail-details-grid">${shown.map(input)}</div>
         ${
           results.length > shown.length
-            ? html`<button type="button" class="text-link details-more filament-spool-detail-text-link" @click=${this.showAll}>
+            ? html`<button type="button" class="link-chip details-more" @click=${this.showAll}>
           Show all ${results.length} ▸</button>`
             : nothing
         }
@@ -108,7 +108,7 @@ class EditDetails extends LitElement {
       ${
         yours && !this.restored.has(key)
           ? html`<p class="details-yours filament-spool-detail-note">Yours · catalog ${textOf(field, editing.copy) || "none"} ·
-        <button type="button" class="text-link filament-spool-detail-text-link" @click=${() => this.restore(key)}>Use the catalog’s</button></p>`
+        <button type="button" class="link-chip" @click=${() => this.restore(key)}>Use the catalog’s</button></p>`
           : nothing
       }
     </div>`;

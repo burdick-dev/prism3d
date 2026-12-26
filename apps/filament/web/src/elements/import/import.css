@@ -76,10 +76,6 @@ filament-import .filament-import-here-list {
   font: var(--type-body);
 }
 
-filament-import .filament-import-here-link {
-  color: var(--ink);
-}
-
 filament-import .filament-import-over {
   gap: 14px;
 }

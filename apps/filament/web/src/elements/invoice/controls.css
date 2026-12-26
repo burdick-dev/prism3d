@@ -20,15 +20,6 @@ filament-invoice .filament-invoice-action.secondary {
   color: var(--ink);
 }
 
-filament-invoice .filament-invoice-action.link,
-filament-invoice .filament-invoice-action.text-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  text-decoration: underline;
-}
-
 filament-invoice .filament-invoice-action:disabled {
   opacity: 0.55;
 }

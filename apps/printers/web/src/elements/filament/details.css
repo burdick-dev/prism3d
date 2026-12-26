@@ -145,25 +145,8 @@ printers-filament .printers-filament-spool-copy {
   margin: 0;
 }
 
-printers-filament .printers-filament-link.spool-action {
-  display: block;
-  width: fit-content;
+printers-filament .printers-filament-spool-action {
   margin-top: var(--space-4);
-}
-
-printers-filament .printers-filament-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-printers-filament .printers-filament-link:is(:hover, :focus-visible) {
-  text-decoration: underline;
 }
 
 printers-filament .printers-filament-monitoring {

@@ -88,7 +88,7 @@ projects-settings .projects-settings-connection {
 }
 
 projects-settings .projects-settings-connection-name,
-projects-settings .projects-settings-button {
+projects-settings .projects-settings-button:not(.link) {
   font: var(--type-body-strong);
 }
 
@@ -102,7 +102,7 @@ projects-settings .projects-settings-connection-time::before {
   content: " · ";
 }
 
-projects-settings .projects-settings-button {
+projects-settings .projects-settings-button:not(.link) {
   min-height: 2.5rem;
 }
 

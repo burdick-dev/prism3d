@@ -98,14 +98,14 @@ class FilamentImport extends LitElement {
     }
     if (!this.canImport())
       return html`
-      <p role="status" aria-label="Import access required"><a href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
+      <p role="status" aria-label="Import access required"><a class="link-chip" href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
     const { state, notice, file } = this.flow;
     const preview = state.status === "review" ? state.preview : null;
     const back = mySpoolsAddress();
     const narrow = this.narrow.value;
     return html`
       <div class="filament-import-body" ?hidden=${!this.active}>
-        ${link(back, "← My spools", { className: "filament-import-back" })}
+        ${link(back, "← My spools")}
         <header class="filament-header">
           <h1 tabindex="-1">Import spools</h1>
           <p>${introOf(this.step, file?.name ?? "", preview)}</p>

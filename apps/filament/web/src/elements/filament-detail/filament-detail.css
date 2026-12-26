@@ -6,12 +6,6 @@ filament-filament-detail {
   flex-direction: column;
   gap: var(--space-20);
 }
-filament-filament-detail .filament-filament-detail-back {
-  align-self: flex-start;
-  color: var(--muted);
-  font: var(--type-body);
-  text-decoration: none;
-}
 filament-filament-detail .filament-filament-detail-heading {
   display: flex;
   align-items: flex-end;
@@ -131,11 +125,6 @@ filament-filament-detail .filament-filament-detail-color-link::after {
   border-radius: var(--radius-lg);
   content: "";
 }
-filament-filament-detail .filament-filament-detail-store-link {
-  color: var(--accent);
-  font: var(--type-body-strong);
-  text-decoration: none;
-}
 filament-filament-detail .filament-filament-detail-sizes {
   gap: var(--space-10);
 }
@@ -146,20 +135,20 @@ filament-filament-detail .filament-filament-detail-size-list {
 }
 filament-filament-detail .filament-filament-detail-size {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
 }
 filament-filament-detail .filament-filament-detail-size-description {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 10rem;
 }
 filament-filament-detail .filament-filament-detail-stores {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-4);
-  white-space: nowrap;
 }
 
 @media (max-width: 1199px) {

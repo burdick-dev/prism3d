@@ -85,7 +85,7 @@ function alreadyHere(here: Here, show: () => void, open: boolean, id: string) {
           open
             ? nothing
             : html`
-          <button type="button" class="filament-import-link" @click=${show}>Show the ${here.length} →</button>`
+          <button type="button" class="link-chip" @click=${show}>Show the ${here.length} →</button>`
         }
       </div>
       ${
@@ -93,9 +93,7 @@ function alreadyHere(here: Here, show: () => void, open: boolean, id: string) {
           ? html`
         <ul class="filament-import-here-list">${here.map(
           ({ code, reason, source_id: sourceId }) => html`
-          <li>${sourceId} is ${link(`/filament/spools/${encodeURIComponent(code)}`, `spool ${code}`, {
-            className: "filament-import-here-link",
-          })}${reason === "tag" ? ", by its tag" : ""}</li>`,
+          <li>${sourceId} is ${link(`/filament/spools/${encodeURIComponent(code)}`, `spool ${code}`)}${reason === "tag" ? ", by its tag" : ""}</li>`,
         )}</ul>`
           : nothing
       }

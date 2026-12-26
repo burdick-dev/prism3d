@@ -49,7 +49,7 @@ class Holding extends LitElement {
         chip.home
           ? html`<p class="filament-places-return place-return">
         <span class="filament-places-return-home">Its home is ${chip.home}.</span>
-        ${stockChange(html`<button type="button" class="filament-places-return-action text-link" aria-label=${`Return spool ${chip.code} to ${chip.home}`}
+        ${stockChange(html`<button type="button" class="link-chip" aria-label=${`Return spool ${chip.code} to ${chip.home}`}
           ?disabled=${state?.status === "saving"} @click=${() => this.putBack(chip.code)}>Return</button>`)}
       </p>`
           : nothing

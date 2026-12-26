@@ -16,11 +16,6 @@ projects-settings .projects-settings-accounts-shortcut {
   overflow-wrap: anywhere;
 }
 
-projects-settings .projects-settings-shortcut-link {
-  color: var(--ink);
-  font: var(--type-body-strong);
-}
-
 projects-settings .projects-settings-edit-status {
   margin-block: 0 var(--space-12);
 }

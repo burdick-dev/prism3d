@@ -13,12 +13,20 @@ export function incomplete() {
   return banner("Incomplete timelapse. Recording stopped at the capture limit.", "capture_limit");
 }
 
+const buttonClasses = {
+  primary: "printers-timelapses-button",
+  secondary: "printers-timelapses-button printers-timelapses-secondary",
+  danger: "printers-timelapses-button printers-timelapses-danger",
+  link: "link-chip",
+  "danger-link": "link danger",
+};
+
 export function button(
   name: string,
   click: (event: Event) => void,
-  options: { readonly disabled?: boolean; readonly kind?: "secondary" | "danger" | "link" | "danger-link" } = {},
+  options: { readonly disabled?: boolean; readonly kind?: keyof typeof buttonClasses } = {},
 ) {
-  return html`<button type="button" class="printers-timelapses-button ${options.kind ? `printers-timelapses-${options.kind}` : ""}"
+  return html`<button type="button" class=${buttonClasses[options.kind ?? "primary"]}
     data-tl-action=${name} ?disabled=${options.disabled ?? false} @click=${click}>${name}</button>`;
 }
 

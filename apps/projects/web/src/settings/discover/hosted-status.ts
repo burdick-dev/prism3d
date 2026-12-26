@@ -41,5 +41,5 @@ export function providerLinks({ key_url, terms_url }: SearchProvider) {
 
 function httpsLink(url: string | null, label: string) {
   if (!url || URL.parse(url)?.protocol !== "https:") return nothing;
-  return html`<a href=${url} target="_blank" rel="noreferrer">${label}</a>`;
+  return html`<a class="external-link" href=${url} target="_blank" rel="noreferrer">${label} <span aria-hidden="true">↗</span></a>`;
 }

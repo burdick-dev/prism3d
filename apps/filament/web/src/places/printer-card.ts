@@ -39,7 +39,7 @@ function cell({ label, name, href, spools, place, position = null }: Cell, assig
   const state = place && slotState(place, position);
   return html`<section class="filament-places-spot place-spot" aria-label=${name}>
     <h4 class="filament-places-spot-label filament-places-printer-label place-spot-label">
-      ${href ? link(href, label, { className: "filament-places-holder-link" }) : label}
+      ${href ? link(href, label) : label}
       ${state ? html`<span class=${state === "Mismatch" ? "filament-places-slot-warning slot-warning" : ""}>${state}</span>` : nothing}
     </h4>
     ${href && place ? placeClimate(place.code) : nothing}
@@ -74,9 +74,7 @@ function positions(place: PlaceCard, cells: Position[], assign: Assign) {
 function amsBox(place: PlaceCard, assign: Assign) {
   const detail = amsDetail(place);
   return html`<section class="filament-places-printer-box printer-box" aria-label=${place.name}>
-    <header class="filament-places-printer-head printer-box-head">${link(placeHref(place.code), place.name, {
-      className: "filament-places-printer-link",
-    })}
+    <header class="filament-places-printer-head printer-box-head">${link(placeHref(place.code), place.name)}
       ${detail ? html`<small class="filament-places-printer-detail">${detail}</small>` : nothing}
     </header>
     ${placeClimate(place.code)}
@@ -117,7 +115,7 @@ function formerHolder(place: PlaceCard, canMove: boolean, move: (chip: Chip) => 
       (chip) => html`<div class="filament-places-chips place-chips">${spoolChip(chip)}
       ${
         canMove
-          ? stockChange(html`<button type="button" class="text-link" aria-label=${`Move to printer… ${chip.code}`}
+          ? stockChange(html`<button type="button" class="link-chip" aria-label=${`Move to printer… ${chip.code}`}
         @click=${() => move(chip)}>Move to printer…</button>`)
           : nothing
       }
@@ -137,7 +135,7 @@ type Actions = {
 function detachedCard(place: PlaceCard, manual: PlaceCard[], { assign, rename, move }: Actions) {
   const ams = place.kind === "ams";
   const links = ams
-    ? html`<p class="filament-places-links place-links">${stockChange(html`<button type="button" class="filament-places-link text-link"
+    ? html`<p class="filament-places-links place-links">${stockChange(html`<button type="button" class="link-chip"
     aria-label=${`Rename ${place.name}`} @click=${() => rename(place)}>Rename</button>`)}</p>`
     : undefined;
   return html`<section class="filament-places-card place-card printer" aria-label=${place.name}>

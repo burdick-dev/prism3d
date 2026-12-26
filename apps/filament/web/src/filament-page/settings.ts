@@ -83,7 +83,7 @@ export function tiles({ id, title, scope, note, tiles, sources, errata, extra }:
         <dt class=${`${scope}-tile-label`}>${tile.label}</dt>
         <dd class=${`value ${scope}-tile-value`}>${tile.value}${errata ? marks(errata.notes.get(tile.field), scope, errata.sheetId, tile.field) : nothing}</dd>
         <dd class=${`source ${scope}-tile-source`}>
-          ${sourcesOf(tile, ownSource(tile, sources)).map((from, index) => html`<span>${index ? " · " : ""}${typeSource(from, scope)}</span>`)}
+          ${sourcesOf(tile, ownSource(tile, sources)).map((from, index) => html`<span>${index ? " · " : ""}${typeSource(from)}</span>`)}
         </dd>
         ${tile.unusual ? html`<dd class=${`warning ${scope}-tile-warning`}>⚠ ${tile.unusual}</dd>` : nothing}
       </div>`,
@@ -111,9 +111,9 @@ export function sizeNotes(size: SizeSummary): string {
 export const sizeName = (size: { weight: number; refill: boolean; diameter: number }, several: boolean) =>
   `${weight(size.weight)} ${size.refill ? "refill" : "spool"}${several ? ` · ${size.diameter} mm` : ""}`;
 
-export function storeLinks(stores: readonly StoreLink[], scope: string) {
+export function storeLinks(stores: readonly StoreLink[]) {
   return stores.map(
-    (store) => html`<a class=${`buy ${scope}-store-link`} href=${store.url} rel="noreferrer" target="_blank">
+    (store) => html`<a class="buy external-link" href=${store.url} rel="noreferrer" target="_blank">
     Buy at ${store.store} ↗</a>`,
   );
 }
@@ -131,7 +131,7 @@ export function sizes(filament: Filament, id: string) {
             <p class="name filament-filament-detail-name">${sizeName(size, several)}</p>
             ${notes ? html`<p class="notes filament-filament-detail-notes">${notes}</p>` : nothing}
           </div>
-          <div class="stores filament-filament-detail-stores">${storeLinks(storesFor(filament, size), "filament-filament-detail")}</div>
+          <div class="stores filament-filament-detail-stores">${storeLinks(storesFor(filament, size))}</div>
         </li>`;
       })}
     </ul>

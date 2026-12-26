@@ -140,7 +140,7 @@ export class SnapshotActions {
       <p role="status">Created ${receipt.body.title}. ${projectLink(
         projectAddress(receipt.result),
         "Open restored project",
-        { className: "library-text-link", page: this.page },
+        { page: this.page },
       )}</p>
       <button type="button" class="project-chip" @click=${() => this.start()}>Restore another copy</button>
     </div>`;

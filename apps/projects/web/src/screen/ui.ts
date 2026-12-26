@@ -13,7 +13,7 @@ export const banner = (content: unknown, code?: string, ownedClass = "project-ba
 
 export function storageSetup(page: Document) {
   return html`Ask an Admin to check Settings → Library → Storage locations to enable imports.
-    <a href=${helpHref(settingsHelp["storage-locations"], undefined, page)}>Set up Library</a>`;
+    <a class="link-chip" href=${helpHref(settingsHelp["storage-locations"], undefined, page)}>Set up Library</a>`;
 }
 
 export const pageHeader = (title: string, action: unknown = nothing) =>

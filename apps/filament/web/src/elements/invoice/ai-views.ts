@@ -64,9 +64,9 @@ export function aiReading({ name, file, backup }: Extract<IntakeStep, { kind: "a
 type FailedActions = { onAgain: () => void; onRetry: () => void };
 type FailureView = Notice & { context: [string, string | TemplateResult] };
 const anotherModel = (primary = false) =>
-  settingsLink("Choose another model", "filament", primary ? "pill secondary" : "text-link");
-const cancelImport = () => discard("Cancel import", "text-link");
-const addSpool = () => link(catalogAddress(), "Add a spool", { className: "text-link" });
+  settingsLink("Choose another model", "filament", primary ? "pill secondary" : "link-chip");
+const cancelImport = () => discard("Cancel import");
+const addSpool = () => link(catalogAddress(), "Add a spool");
 const keyCodes = ["key_refused", "sign_in_again", "plan_not_shared", "no_settings_key"];
 
 export function intakeTitle(step: IntakeStep) {
@@ -128,7 +128,7 @@ function oneFailed(file: FileKind, failure: AiFailure, { onAgain, onRetry }: Fai
     notice: html`${explanation} Nothing was imported, and the file was not sent anywhere else.`,
     actions: html`${
       keyed
-        ? html`${settingsLink("Manage provider", "providers", "pill secondary")}${button("Choose another file", onAgain, "text-link")}`
+        ? html`${settingsLink("Manage provider", "providers", "pill secondary")}${button("Choose another file", onAgain, "link")}`
         : html`${button("Try again", onRetry)}${anotherModel()}`
     }${cancelImport()}`,
     context: [
@@ -176,7 +176,7 @@ function noModel(file: FileKind, onAgain: () => void): FailureView {
     code: "no_model",
     notice: "This file needs an AI reader, and you have not chosen a model for reading invoices yet. Nothing was sent.",
     actions: html`${settingsLink("Choose a model", "filament", "pill secondary")}
-      ${button("Choose another file", onAgain, "text-link")}${addSpool()}`,
+      ${button("Choose another file", onAgain, "link")}${addSpool()}`,
     context: [
       "Optional",
       "Bambu Lab and Prusa invoices and order emails are read without AI. You can always add a spool by hand. Leaving for Settings discards this file; choose it again afterwards.",

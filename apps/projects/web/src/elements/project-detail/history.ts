@@ -50,9 +50,12 @@ export function indexLineage(history: ProjectHistory) {
 
 function revisionLinks(label: string, ids: string[] | undefined, labels: ReadonlyMap<string, string>) {
   if (!ids?.length) return nothing;
-  return html`<fieldset class="revision-links" aria-label=${label}><span class="project-label">${label}</span><div>
-    ${ids.map((id) => html`<a class="projects-project-detail-link" href=${fragmentHref("revision", id)}>${labels.get(id) ?? id}</a>`)}
-  </div></fieldset>`;
+  return html`<fieldset class="projects-project-detail-revision-links" aria-label=${label}>
+    <span class="project-label">${label}</span>
+    <div class="projects-project-detail-revision-map">
+      ${ids.map((id) => html`<a class="link-chip" href=${fragmentHref("revision", id)}>${labels.get(id) ?? id}</a>`)}
+    </div>
+  </fieldset>`;
 }
 
 function lineage(revision: FileRevision, index: HistoryView["lineage"]) {

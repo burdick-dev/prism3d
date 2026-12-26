@@ -8,10 +8,14 @@ export const siteOrigin = "https://prism3d.app";
 
 function markExit(link: HTMLAnchorElement, address: string, box: boolean) {
   const host = new URL(address).hostname;
+  link.className = "external-link";
   link.href = address;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.append(" ↗");
+  const arrow = document.createElement("span");
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "↗";
+  link.append(" ", arrow);
   const note = document.createElement("small");
   note.className = "help-link-note";
   if (box) {
@@ -28,8 +32,9 @@ function resolveHelp(link: HTMLAnchorElement, apps: readonly InstalledApp[], id:
   const section = link.getAttribute("data-section");
   if (!helpId.test(id)) throw new Error("Invalid Help page");
   if (section !== null && !/^[\p{L}\p{N}-]+$/u.test(section)) throw new Error("Invalid section");
-  if (apps.some((app) => app.help?.ids.includes(id))) link.href = helpHref(id, section);
-  else markExit(link, siteOrigin + docsPath(id, section), false);
+  if (!apps.some((app) => app.help?.ids.includes(id))) return markExit(link, siteOrigin + docsPath(id, section), false);
+  link.className = "link-chip";
+  link.href = helpHref(id, section);
 }
 
 function resolveSite(link: HTMLAnchorElement, site: string) {
@@ -38,7 +43,7 @@ function resolveSite(link: HTMLAnchorElement, site: string) {
   markExit(link, siteOrigin + sitePath(site), parent?.localName === "p" && parent.childNodes.length === 1);
 }
 
-export function resolveLink(link: HTMLAnchorElement, apps: readonly InstalledApp[]) {
+function resolveLink(link: HTMLAnchorElement, apps: readonly InstalledApp[]) {
   const id = link.getAttribute("data-help");
   const site = link.getAttribute("data-site");
   if (id !== null) return resolveHelp(link, apps, id);
@@ -48,4 +53,35 @@ export function resolveLink(link: HTMLAnchorElement, apps: readonly InstalledApp
     throw new Error("Invalid Help link");
   }
   markExit(link, external, false);
+}
+
+/** Keep sentences intact when moving their destinations into a wrapping row. */
+function groupChips(block: Element) {
+  const links = new Set<ChildNode>(
+    [...block.querySelectorAll("a.link-chip")].filter((link) => link.closest("p, li") === block),
+  );
+  if (links.size < 2) return;
+  const group = document.createElement("span");
+  group.className = "help-link-group";
+  group.setAttribute("role", "group");
+  const onlyLinks = [...block.childNodes].every(
+    (node) => links.has(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()),
+  );
+  if (onlyLinks) {
+    group.append(...links);
+    block.replaceChildren(group);
+    return;
+  }
+  for (const link of links) {
+    group.append(link.cloneNode(true));
+    link.replaceWith(...link.childNodes);
+  }
+  if (block.localName === "p") block.after(group);
+  else block.append(group);
+}
+
+export function resolveLinks(fragment: DocumentFragment, apps: readonly InstalledApp[]) {
+  for (const link of fragment.querySelectorAll("a")) resolveLink(link, apps);
+  // Tight Markdown lists have no paragraph wrapper.
+  for (const block of fragment.querySelectorAll("p, li")) groupChips(block);
 }

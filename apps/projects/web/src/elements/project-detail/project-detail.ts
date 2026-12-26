@@ -144,7 +144,6 @@ class ProjectDetail extends LitElement {
 
   private backLink() {
     return projectLink(LIBRARY, html`<span aria-hidden="true">←</span> Back to Library`, {
-      className: "projects-project-detail-link",
       page: this.ownerDocument,
     });
   }
@@ -152,8 +151,8 @@ class ProjectDetail extends LitElement {
   private jumps(project: Project | undefined) {
     return html`<nav class="projects-project-detail-jumps" aria-label="Project sections">
       ${this.backLink()}
-      ${project ? html`<a href="#files" class="projects-project-detail-link">Browse files</a>` : nothing}
-      ${project && projectDescription(project) ? html`<a href="#about" class="projects-project-detail-link">About</a>` : nothing}
+      ${project ? html`<a href="#files" class="link-chip">Browse files</a>` : nothing}
+      ${project && projectDescription(project) ? html`<a href="#about" class="link-chip">About</a>` : nothing}
     </nav>`;
   }
 
@@ -237,7 +236,7 @@ class ProjectDetail extends LitElement {
       ${this.heading(project.title, action, project.creator ? `by ${project.creator}` : undefined)}
       ${
         source.href
-          ? html`<a class="projects-project-detail-link" href=${source.href} target="_blank" rel="noreferrer">
+          ? html`<a class="external-link" href=${source.href} target="_blank" rel="noreferrer">
         View on ${source.name} <span aria-hidden="true">↗</span></a>`
           : nothing
       }

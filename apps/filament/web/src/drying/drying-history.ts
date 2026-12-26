@@ -58,7 +58,7 @@ class DryingHistory extends DryingElement {
       }
       ${
         canCorrect && place && id
-          ? html`<button type="button" class=${dryingClass("correct", linkClass)}
+          ? html`<button type="button" class=${linkClass}
         aria-label=${`Correct session, ${shortDay(run.started_at)}, ${place.name}`}
         @click=${() => this.open({ kind: "automatic", entry: { place, id } })}>Correct session</button>`
           : nothing

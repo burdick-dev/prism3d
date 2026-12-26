@@ -66,11 +66,6 @@ projects-discover .projects-discover-preview {
   border-radius: var(--radius-md);
 }
 
-projects-discover .projects-discover-listing-link {
-  color: var(--ink);
-  text-underline-offset: 0.2em;
-}
-
 projects-discover .projects-discover-panel,
 projects-discover .projects-discover-row {
   padding: 0.875rem;

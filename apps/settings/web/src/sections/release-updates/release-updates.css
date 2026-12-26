@@ -85,11 +85,5 @@ settings-page .settings-page-release-notes {
   align-items: center;
   margin: 0;
   min-height: var(--space-40);
-  color: var(--status-printing);
   font: var(--type-body-strong);
-  text-decoration: none;
-}
-
-settings-page .settings-page-release-notes:hover {
-  text-decoration: underline;
 }

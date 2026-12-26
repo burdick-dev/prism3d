@@ -90,7 +90,7 @@ export function projectLink(
   content: unknown,
   { className, current, importContext, returnKey = href, page = document }: LinkOptions = {},
 ) {
-  return html`<a class=${className ?? nothing} aria-current=${current ? "page" : nothing}
+  return html`<a class=${className ?? "link-chip"} aria-current=${current ? "page" : nothing}
     href=${projectsHref(page, href)} data-project-link=${returnKey}
     @click=${(event: MouseEvent) => follow(event, href, returnKey, importContext)}>${content}</a>`;
 }

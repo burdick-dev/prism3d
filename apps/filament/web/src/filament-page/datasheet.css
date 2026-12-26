@@ -120,10 +120,6 @@ filament-filament-detail .filament-filament-detail-erratum-marks {
 filament-filament-detail .filament-filament-detail-erratum {
   position: relative;
 }
-filament-filament-detail .filament-filament-detail-erratum-link {
-  color: var(--accent);
-  text-decoration: none;
-}
 filament-filament-detail .filament-filament-detail-erratum-tip {
   position: absolute;
   z-index: 10;

@@ -6,7 +6,7 @@ import { banner } from "../ui";
 export function missingDetail(record: "Color" | "Filament", missing: boolean, error: string | null) {
   const scope = `filament-${record.toLowerCase()}-detail`;
   return html`
-    ${link(catalogAddress(), "← Catalog", { className: `back ${scope}-back` })}
+    ${link(catalogAddress(), "← Catalog")}
     ${error ? banner(error, "catalog_unread") : nothing}
     ${
       missing

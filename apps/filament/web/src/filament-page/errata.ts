@@ -21,7 +21,7 @@ export function marks(notes: readonly Note[] | undefined, scope: string, id: str
         @mouseleave=${(event: Event) => visible(event, false)}
         @focusin=${(event: Event) => visible(event, true)}
         @focusout=${(event: Event) => visible(event, false)}>
-        <a class=${`${scope}-erratum-link`} href=${`#${id}-note-${number}`} aria-describedby=${tip}>${number}</a>
+        <a class="link-chip" href=${`#${id}-note-${number}`} aria-describedby=${tip}>${number}</a>
         <span role="tooltip" id=${tip} class=${`erratum-tip ${scope}-erratum-tip`}>
           <strong class=${`${scope}-erratum-heading`}>Held back: ${stated(erratum, propertyName)}</strong>
           <span>${says(erratum)}${why(erratum)}</span>
@@ -31,8 +31,8 @@ export function marks(notes: readonly Note[] | undefined, scope: string, id: str
   </sup>`;
 }
 
-const openSheet = (url: string, scope: string) =>
-  html`<a class=${`${scope}-erratum-link`} href=${url} rel="noreferrer" target="_blank">Open the sheet ↗</a>`;
+const openSheet = (url: string) =>
+  html`<a class="external-link" href=${url} rel="noreferrer" target="_blank">Open the sheet ↗</a>`;
 
 export function heldBackList(held: HeldBack, scope: string, id: string) {
   if (!held.notes.length && !held.unplaced.length) return nothing;
@@ -46,7 +46,7 @@ export function heldBackList(held: HeldBack, scope: string, id: string) {
           number,
           erratum,
         }) => html`<li id=${`${id}-note-${number}`} class=${`${scope}-held-back-item`} value=${number}>
-        ${stated(erratum, propertyName)}: ${says(erratum)}${why(erratum)} ${openSheet(erratum.url, scope)}
+        ${stated(erratum, propertyName)}: ${says(erratum)}${why(erratum)} ${openSheet(erratum.url)}
       </li>`,
       )}
     </ol>`
@@ -57,7 +57,7 @@ export function heldBackList(held: HeldBack, scope: string, id: string) {
         ? html`<ul class=${`${scope}-held-back-list`}>
       ${held.unplaced.map(
         (erratum) => html`<li>${ofSheet(erratum) ? nothing : "Not placed: "}
-        ${says(erratum)}${why(erratum)} ${openSheet(erratum.url, scope)}</li>`,
+        ${says(erratum)}${why(erratum)} ${openSheet(erratum.url)}</li>`,
       )}
     </ul>`
         : nothing

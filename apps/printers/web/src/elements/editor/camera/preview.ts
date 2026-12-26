@@ -47,7 +47,7 @@ export class SavedPreview {
       Reflect.set(current.element, "camera", rotated(camera, rotation));
     }
     return html`<div>
-      <button type="button" class="printers-editor-button pe-link" aria-expanded=${open ? "true" : "false"} @click=${() => {
+      <button type="button" class="link-chip" aria-expanded=${open ? "true" : "false"} @click=${() => {
         if (open) {
           this.reset();
           this.update();

@@ -145,12 +145,6 @@ filament-place-detail .filament-place-detail-drying-chip-detail {
   overflow-wrap: anywhere;
 }
 
-filament-place-detail .filament-place-detail-drying-remove {
-  color: var(--muted);
-  font: var(--type-secondary);
-  text-decoration: none;
-}
-
 filament-place-detail .filament-place-detail-drying-pick {
   padding: var(--space-10) 14px;
   border: 1px dashed var(--line);

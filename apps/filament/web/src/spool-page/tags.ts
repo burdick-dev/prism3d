@@ -41,7 +41,7 @@ class Tags extends LitElement {
     const canLink = printers && !archived && !tags.some((tag) => tag.kind !== "nfc" && !tag.released_at);
     return html`<section class="spool-panel spool-list filament-spool-detail-panel" aria-label="Tags">
       <header class="filament-spool-detail-panel-header"><h2 class="filament-spool-detail-panel-title">Tags</h2>
-        ${archived ? nothing : html`<button type="button" class="text-link filament-spool-detail-text-link" @click=${this.onAdd}>${narrow ? "Add" : "Add a tag"}</button>`}
+        ${archived ? nothing : html`<button type="button" class="link-chip" @click=${this.onAdd}>${narrow ? "Add" : "Add a tag"}</button>`}
       </header>
       <ul class="filament-spool-detail-list">
         <li class="filament-spool-detail-list-row"><span class="filament-spool-detail-list-text">
@@ -51,7 +51,7 @@ class Tags extends LitElement {
           canLink
             ? html`<li class="filament-spool-detail-list-row"><span class="filament-spool-detail-list-text">
           <strong class="filament-spool-detail-strong">RFID tag</strong><small class="filament-spool-detail-list-note">None yet</small></span>
-          <button type="button" class="text-link filament-spool-detail-text-link" @click=${this.onLink}>Link from slot…</button></li>`
+          <button type="button" class="link-chip" @click=${this.onLink}>Link from slot…</button></li>`
             : nothing
         }
         ${tags.map((tag) => this.row(tag))}
@@ -68,7 +68,7 @@ class Tags extends LitElement {
         tag.released_at
           ? html`<span>—</span>`
           : html`
-        <button type="button" class="text-link filament-spool-detail-text-link" ?disabled=${this.task.busy}
+        <button type="button" class="link-chip" ?disabled=${this.task.busy}
           aria-label=${`Remove ${kind} tag ${tag.value}`} @click=${() => this.removeTag(tag)}>Remove</button>`
       }
     </li>`;

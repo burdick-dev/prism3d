@@ -172,6 +172,9 @@ test("timelapse printer filters distinguish selected and unselected chips", asyn
   await workshopApi(page, () => []);
   await page.route("**/api/printers/timelapses", (route) => route.fulfill({ json: library }));
   await page.goto("/timelapses");
+  await checkControls(page, "printers-timelapses:breadcrumb", {
+    chip: [page.getByRole("link", { name: "Printers", exact: true })],
+  });
   // Gallery chips style the pressed state locally rather than using the shared current class.
   const filters = page.getByRole("group", { name: "Filter by printer" });
   await checkControls(page, "printers-timelapses", {

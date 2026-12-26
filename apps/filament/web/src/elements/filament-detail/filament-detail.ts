@@ -74,7 +74,7 @@ class FilamentDetail extends LitElement {
     const sheetId = `${this.section}-datasheet`;
     const errata = { notes: notesByTile(held), sheetId };
     return html`
-      ${link(catalogAddress(), "← Catalog", { className: "back filament-filament-detail-back" })}
+      ${link(catalogAddress(), "← Catalog")}
       ${error ? banner(`${error} The details shown may be out of date.`, "catalog_unread") : nothing}
       ${this.heading(filament, from)}
       <div class="filament-columns filament-filament-detail-columns">

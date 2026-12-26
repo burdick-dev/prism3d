@@ -82,7 +82,7 @@ function errorCode(code: string, link: string | undefined, label: string | undef
   return html`<p class="printers-job-error-code">${
     link
       ? html`
-    ${label ? html`<span>${code}</span> · ` : nothing}<a class="printers-job-error-link" href=${link} target="_blank" rel="noreferrer">
+    ${label ? html`<span>${code}</span> · ` : nothing}<a class="external-link" href=${link} target="_blank" rel="noreferrer">
       ${label ?? code}<span aria-hidden="true"> ↗</span><span class="printers-job-announcement"> (opens the maker's page)</span>
     </a>`
       : code

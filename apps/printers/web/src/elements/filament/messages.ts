@@ -25,7 +25,7 @@ function errorCode({ code, link, link_label }: PrinterError) {
   if (!link || !/^https?:\/\//i.test(link)) return html`<p class="printers-filament-place-copy">${code}</p>`;
   return html`<p class="printers-filament-place-copy">
     ${link_label ? html`<span>${code}</span> · ` : nothing}
-    <a href=${link} target="_blank" rel="noreferrer">${link_label ?? code}<span aria-hidden="true"> ↗</span
+    <a class="external-link" href=${link} target="_blank" rel="noreferrer">${link_label ?? code}<span aria-hidden="true"> ↗</span
       ><span class="printers-filament-sr"> (opens the maker's page)</span></a>
   </p>`;
 }

@@ -57,8 +57,8 @@ export function confirmReceipt({ spools, place, busy, error, onReceive, onChange
         <button type="button" class="pill secondary filament-inventory-pill filament-receive-action" ?disabled=${busy} @click=${() => onReceive(true)}>With labels</button>
       </div>
       <div class="filament-receive-actions">
-        <button type="button" class="filament-receive-text-link" ?disabled=${busy} @click=${onChange}>Change place</button>
-        <button type="button" class="filament-receive-text-link" ?disabled=${busy} @click=${cancel}>Cancel</button>
+        <button type="button" class="link-chip" ?disabled=${busy} @click=${onChange}>Change place</button>
+        <button type="button" class="link-chip" ?disabled=${busy} @click=${cancel}>Cancel</button>
       </div>
     </section>
     ${purchase(spools[0], "Purchase details")}

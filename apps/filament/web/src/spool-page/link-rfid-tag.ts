@@ -69,7 +69,7 @@ class LinkRfidTag extends LitElement {
     return html`<li class=${`${scope}-rfid-choice`}><span class=${`${scope}-list-text`}>
       <strong class=${`${scope}-strong`}>${name}</strong><small class=${`${scope}-note`}>${[slot.filament, slot.brand].filter(Boolean).join(" · ")}</small>
       ${slot.placed ? html`<small class=${`${scope}-note`}>Placing a different spool moves ${slot.placed} to Holding.</small>` : nothing}</span>
-      <button type="button" class="text-link ${scope}-text-link" ?disabled=${this.task.busy || this.task.error?.code === stalePlacement} aria-label=${`Link ${name}`}
+      <button type="button" class="link-chip" ?disabled=${this.task.busy || this.task.error?.code === stalePlacement} aria-label=${`Link ${name}`}
         @click=${() => this.link(slot)}>Link</button></li>`;
   }
 

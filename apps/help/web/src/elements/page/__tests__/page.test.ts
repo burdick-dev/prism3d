@@ -113,6 +113,41 @@ function fragment(body: string) {
   return { body: new Blob([body], { type: "text/html" }) };
 }
 
+test("dense paragraphs and list items keep their words and group only installed destinations", async () => {
+  window.history.replaceState(null, "", "/help/filament/spools");
+  const publication = convertHelpPage(`---
+id: filament.spools
+title: Spools
+---
+Open [Start](help:help.start) or **[Places](help:filament.places)**.
+
+- [Shelf](help:filament.places) and [Setup](help:help.start#setup)
+- [Here](help:filament.spools) or [Connect](help:printers.connect)
+
+[One](help:help.start) [Two](help:filament.places)
+`);
+  if (!publication.ok) throw new Error("Invalid fixture");
+  fakeApi({
+    [generalIndex]: { body: [start] },
+    [filamentIndex]: { body: [spools, places] },
+    [pagePath]: fragment(publication.page.html),
+  });
+  const { view } = await open([filament, general]);
+  const article = within(await view.findByRole("article"));
+  const groups = article.getAllByRole("group").map((group) => within(group).getAllByRole("link"));
+  expect(groups.map((links) => links.map((link) => link.getAttribute("href")))).toEqual([
+    ["/help/help/start", "/help/filament/places"],
+    ["/help/filament/places", "/help/help/start#setup"],
+    ["/help/help/start", "/help/filament/places"],
+  ]);
+  expect(article.getAllByRole("paragraph")[0]?.textContent).toBe("Open Start or Places.");
+  expect(within(article.getByRole("list")).getAllByRole("group")).toHaveLength(1);
+  expect(article.getAllByRole("link")).toHaveLength(8);
+  const exit = article.getByRole("link", { name: "Connect" });
+  expect(exit.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(exit.getAttribute("href")).toBe("https://prism3d.app/docs/printers/connect/");
+});
+
 test("a bookmark keeps contents and ingress-aware section links without a previous or next footer", async () => {
   document.documentElement.dataset["filamentHost"] = "home-assistant";
   document.documentElement.dataset["ingressPath"] = "/ingress";

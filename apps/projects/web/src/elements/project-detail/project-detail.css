@@ -163,11 +163,6 @@ projects-project-detail .projects-project-detail-chip:disabled {
   cursor: default;
 }
 
-projects-project-detail .projects-project-detail-link {
-  color: var(--ink);
-  text-underline-offset: 0.18em;
-}
-
 @media (max-width: 599px) {
   projects-project-detail .projects-project-detail-hero {
     grid-template-columns: minmax(0, 1fr);

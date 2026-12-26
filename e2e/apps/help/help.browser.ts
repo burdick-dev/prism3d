@@ -45,7 +45,9 @@ for (const width of [1356, 390]) {
     await expect(page.getByRole("article").getByRole("heading", { level: 2 }).first()).toBeVisible();
     await expect(page.getByRole("searchbox")).toHaveCount(width === 390 ? 0 : 1);
     await expect(page.getByRole("navigation", { name: "Help contents" })).toHaveCount(width === 390 ? 0 : 1);
-    await page.getByRole("link", { name: /General$/ }).click();
+    const back = page.getByRole("link", { name: /General$/ });
+    await expect(back).toHaveCSS("border-radius", "999px");
+    await back.click();
     await expect(page).toHaveURL("/help#group-help");
     await expect(page.getByRole("region", { name: "General" })).toBeInViewport();
     await search.fill("unpublished");
@@ -60,10 +62,9 @@ test("a missing phone bookmark has one local search box and an explicit link to 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.goto("/help/absent/old");
-  await expect(page.getByRole("link", { name: "Docs on prism3d.app ↗" })).toHaveAttribute(
-    "href",
-    "https://prism3d.app/docs/",
-  );
+  const docs = page.getByRole("link", { name: "Docs on prism3d.app", exact: true });
+  await expect(docs).toHaveAttribute("href", "https://prism3d.app/docs/");
+  await expect(docs).toHaveCSS("text-decoration-line", "underline");
   const box = page.getByRole("searchbox");
   await box.fill("sidebar");
   await expect(page.getByRole("link", { name: "Find your way around Prism3D · General" })).toHaveAttribute(

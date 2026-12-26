@@ -193,7 +193,7 @@ class PrintersStreamingOverlays extends SettingsElement {
 
   private breadcrumb() {
     const href = this.href("/settings?category=printers");
-    return html`<p class="overlay-path printers-streaming-overlays-path">Settings / <a class="printers-streaming-overlays-back"
+    return html`<p class="overlay-path printers-streaming-overlays-path">Settings / <a class="link-chip"
       href=${href} @click=${(event: MouseEvent) => {
         if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();

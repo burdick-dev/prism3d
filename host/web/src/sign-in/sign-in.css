@@ -66,12 +66,6 @@ prism3d-sign-in .continue {
   font-weight: 600;
 }
 
-prism3d-sign-in .gate-card a:not(.continue),
-#root > .gate > .gate-card > a {
-  color: var(--accent);
-  text-underline-offset: 0.2em;
-}
-
 prism3d-sign-in .join summary {
   cursor: pointer;
   color: var(--accent);

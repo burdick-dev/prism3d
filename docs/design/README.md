@@ -14,6 +14,17 @@ Foundations and Components are the source of truth for tokens and shared control
 
 ## The screen
 
+Use the [app link rules](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1294-871).
+An in-app text destination is a real link styled as an [unselected chip](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=132-1243)
+(`link-chip`), even after a visit. This includes article links, section jumps and linked breadcrumbs.
+Leave the current crumb plain. Group dense links beside their paragraph and let groups and long
+labels wrap. Keep navigation rows, tabs, menus and existing actions intact. **Learn more** and
+similar contextual actions look like chips but remain buttons.
+
+Only external text links (`external-link`) are underlined and marked ↗. Use accent, muted after
+a visit and ink on hover or focus. Let long addresses break. Give both links and chips a 2 px
+accent keyboard focus ring with 2 px clearance.
+
 The workshop keeps navigation in view while pages scroll. The [expanded sidebar and icon rail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-698) show the same primary destinations in the same order and keep the mark at the top. The width button stays at the bottom even in a [short window](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-701), where the middle can scroll independently. Rail links and the expand button keep their accessible names and show labels on hover or keyboard focus. Below the divider, the [expanded sidebar](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1201-1402) shows About Prism3D (About Filament in standalone Filament) with the GitHub icon on its right, then Help, then Settings. The About row is 44px high, with a 2px gap before the 40px Help row. To reach Help or Settings from the rail, expand it first. When either is open, the rail shows no selected item. The browser remembers the sidebar width, separately from the profile and fleet layout.
 
 [About Prism3D](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-700) is a disclosure in the expanded sidebar, not a dialog. The panel opens above the footer divider and keeps focus on the About button. Tab moves through the links and Close, then to the GitHub icon, Help, Settings, and the width button. Escape within the disclosure or activating Close returns focus to About. Report an issue opens the GitHub issue chooser without workshop details; License opens the repository's AGPL-3.0-or-later license. Show the installed version or build only when known. A [published build](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=807-47665) adds Release notes, linking to its GitHub release or the releases list if the tag is unknown. All About links open in new tabs. There is no update check.

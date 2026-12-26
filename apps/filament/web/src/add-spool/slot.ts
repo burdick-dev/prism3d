@@ -159,7 +159,7 @@ function spoolOption(spool: UntaggedSpool, busy: boolean, onPick: Options["onPic
       <strong>${spool.name ?? "Unknown color"}${listedCode(spool.code)}</strong>
       <small class="filament-add-spool-rfid-note">${spool.place ?? HOLDING} · about ${Math.round(spool.remaining_grams)} g left</small>
     </span>
-    <button type="button" class="filament-add-spool-text-link" ?disabled=${busy} aria-label=${`This one, spool ${spool.code}`}
+    <button type="button" class="link-chip" ?disabled=${busy} aria-label=${`This one, spool ${spool.code}`}
       @click=${() => onPick(spool)}>This one</button>
   </li>`;
 }

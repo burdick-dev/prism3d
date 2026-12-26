@@ -4,7 +4,7 @@ let nextQuestion = 0;
 
 /** Only activation requests a panel. Focus, including a keyboard pass through a dense list, never does. */
 export function learnMore(entry: string, label = "Learn more") {
-  return html`<button type="button" class="help-learn" @click=${(event: MouseEvent) => {
+  return html`<button type="button" class="help-learn link-chip" @click=${(event: MouseEvent) => {
     const trigger = event.currentTarget;
     if (!(trigger instanceof HTMLElement)) return;
     const popover = trigger.closest<HTMLElement>(".help-description");

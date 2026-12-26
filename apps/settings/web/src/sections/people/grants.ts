@@ -152,7 +152,7 @@ function printerScope(form: Editor) {
     changed();
   };
   return html`
-    <label><input type="checkbox" .checked=${ids === null} @change=${chooseAll}>
+    <label class="checkbox"><input type="checkbox" .checked=${ids === null} @change=${chooseAll}>
       All local printers, including future printers</label>
     ${ids === null ? nothing : printerChoices(ids, form)}`;
 }
@@ -169,7 +169,7 @@ function printerChoices(ids: readonly string[], { draft, printers, changed }: Ed
       ${
         data
           ? data.map(
-              ({ id, name }) => html`<label>
+              ({ id, name }) => html`<label class="checkbox">
         <input type="checkbox" .checked=${ids.includes(id)} @change=${() => {
           draft.printerIds = ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
           changed();

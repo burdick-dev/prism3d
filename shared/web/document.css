@@ -2,6 +2,7 @@
 @import "./links.css";
 @import "./help-controls.css";
 @import "./action.css";
+@import "./checkbox.css";
 
 :root {
   font-family: var(--font);

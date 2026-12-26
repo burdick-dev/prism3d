@@ -1,9 +1,15 @@
 name: Visual review
 
 on:
-  status:
-  issue_comment:
-    types: [created, edited]
+  workflow_run:
+    workflows: [Visual review request]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: string
 
 permissions: {}
 
@@ -11,8 +17,9 @@ jobs:
   discover:
     if: >-
       github.repository == 'burdick-dev/prism3d' &&
-      github.event.state != 'pending' &&
-      (github.event.context == 'RWX: Prism3D' || startsWith(github.event.comment.body, '/visual intended '))
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.head_repository.full_name == 'burdick-dev/prism3d')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -20,6 +27,7 @@ jobs:
       pull-requests: read
     outputs:
       number: ${{ steps.lookup.outputs.number }}
+      head: ${{ steps.lookup.outputs.head }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +42,7 @@ jobs:
     needs: discover
     if: needs.discover.outputs.number != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 52
     environment: main-coverage
     concurrency:
       group: visual-review-${{ needs.discover.outputs.number }}
@@ -61,6 +69,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
           RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
           VISUAL_REVIEW_PROVIDER: ${{ vars.VISUAL_REVIEW_PROVIDER }}
           VISUAL_REVIEW_MODEL: ${{ vars.VISUAL_REVIEW_MODEL }}

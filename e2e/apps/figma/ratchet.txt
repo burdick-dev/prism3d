@@ -1,26 +1,3 @@
-filament-place-form | Checkbox | checked=false, state=default | box.fill | --surface -> --bg
-filament-place-form | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
-filament-place-form | Checkbox | checked=false, state=default | box.stroke | --line -> none
-filament-place-form | Checkbox | checked=false, state=default | label.color | --ink -> --muted
-filament-place-form | Checkbox | checked=false, state=disabled | box.fill | --sunken -> --bg
-filament-place-form | Checkbox | checked=false, state=disabled | box.radius | 6px -> 0px
-filament-place-form | Checkbox | checked=false, state=disabled | box.stroke | --line -> none
-filament-place-form | Checkbox | checked=false, state=focus | box.fill | --surface -> --bg
-filament-place-form | Checkbox | checked=false, state=focus | box.radius | 6px -> 0px
-filament-place-form | Checkbox | checked=false, state=focus | box.stroke | --line -> none
-filament-place-form | Checkbox | checked=false, state=focus | focus.outline | 2px -> 1px
-filament-place-form | Checkbox | checked=false, state=focus | focus.ring | --accent -> auto
-filament-place-form | Checkbox | checked=false, state=focus | label.color | --ink -> --muted
-filament-place-form | Checkbox | checked=true, state=default | box.fill | --accent -> --bg
-filament-place-form | Checkbox | checked=true, state=default | box.radius | 6px -> 0px
-filament-place-form | Checkbox | checked=true, state=default | label.color | --ink -> --muted
-filament-place-form | Checkbox | checked=true, state=disabled | box.fill | --sunken -> --bg
-filament-place-form | Checkbox | checked=true, state=disabled | box.radius | 6px -> 0px
-filament-place-form | Checkbox | checked=true, state=focus | box.fill | --accent -> --bg
-filament-place-form | Checkbox | checked=true, state=focus | box.radius | 6px -> 0px
-filament-place-form | Checkbox | checked=true, state=focus | focus.outline | 2px -> 1px
-filament-place-form | Checkbox | checked=true, state=focus | focus.ring | --accent -> auto
-filament-place-form | Checkbox | checked=true, state=focus | label.color | --ink -> --muted
 filament-place-form | Chip | selected=false | root.gap | 6px 6px -> 0px 0px
 filament-place-form | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
 filament-place-form | Field | state=default | input.fill | --bg -> --surface
@@ -156,45 +133,6 @@ printers-editor | Field | state=focus | label.color | --ink -> --muted
 printers-editor | Field | state=focus | label.text | --type-body-strong -> normal 400 14.4px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
 printers-editor | Field | state=focus | value.color | --muted -> --ink
 printers-editor | Field | state=focus | value.text | --type-body -> normal 400 14.4px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-fleet | Checkbox | checked=false, state=default | box.fill | --surface -> none
-printers-fleet | Checkbox | checked=false, state=default | box.height | 18 -> 13
-printers-fleet | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
-printers-fleet | Checkbox | checked=false, state=default | box.stroke | --line -> none
-printers-fleet | Checkbox | checked=false, state=default | label.color | --ink -> --muted
-printers-fleet | Checkbox | checked=false, state=default | root.gap | 8px 8px -> 6.4px 6.4px
-printers-fleet | Checkbox | checked=false, state=disabled | box.fill | --sunken -> none
-printers-fleet | Checkbox | checked=false, state=disabled | box.height | 18 -> 13
-printers-fleet | Checkbox | checked=false, state=disabled | box.radius | 6px -> 0px
-printers-fleet | Checkbox | checked=false, state=disabled | box.stroke | --line -> none
-printers-fleet | Checkbox | checked=false, state=disabled | root.gap | 8px 8px -> 6.4px 6.4px
-printers-fleet | Checkbox | checked=false, state=focus | box.fill | --surface -> none
-printers-fleet | Checkbox | checked=false, state=focus | box.height | 18 -> 13
-printers-fleet | Checkbox | checked=false, state=focus | box.radius | 6px -> 0px
-printers-fleet | Checkbox | checked=false, state=focus | box.stroke | --line -> none
-printers-fleet | Checkbox | checked=false, state=focus | box.width | 18 -> 13
-printers-fleet | Checkbox | checked=false, state=focus | focus.outline | 2px -> 1px
-printers-fleet | Checkbox | checked=false, state=focus | focus.ring | --accent -> auto
-printers-fleet | Checkbox | checked=false, state=focus | label.color | --ink -> --muted
-printers-fleet | Checkbox | checked=false, state=focus | root.gap | 8px 8px -> 6.4px 6.4px
-printers-fleet | Checkbox | checked=true, state=default | box.fill | --accent -> none
-printers-fleet | Checkbox | checked=true, state=default | box.height | 18 -> 13
-printers-fleet | Checkbox | checked=true, state=default | box.radius | 6px -> 0px
-printers-fleet | Checkbox | checked=true, state=default | box.width | 18 -> 13
-printers-fleet | Checkbox | checked=true, state=default | label.color | --ink -> --muted
-printers-fleet | Checkbox | checked=true, state=default | root.gap | 8px 8px -> 6.4px 6.4px
-printers-fleet | Checkbox | checked=true, state=disabled | box.fill | --sunken -> none
-printers-fleet | Checkbox | checked=true, state=disabled | box.height | 18 -> 13
-printers-fleet | Checkbox | checked=true, state=disabled | box.radius | 6px -> 0px
-printers-fleet | Checkbox | checked=true, state=disabled | box.width | 18 -> 13
-printers-fleet | Checkbox | checked=true, state=disabled | root.gap | 8px 8px -> 6.4px 6.4px
-printers-fleet | Checkbox | checked=true, state=focus | box.fill | --accent -> none
-printers-fleet | Checkbox | checked=true, state=focus | box.height | 18 -> 13
-printers-fleet | Checkbox | checked=true, state=focus | box.radius | 6px -> 0px
-printers-fleet | Checkbox | checked=true, state=focus | box.width | 18 -> 13
-printers-fleet | Checkbox | checked=true, state=focus | focus.outline | 2px -> 1px
-printers-fleet | Checkbox | checked=true, state=focus | focus.ring | --accent -> auto
-printers-fleet | Checkbox | checked=true, state=focus | label.color | --ink -> --muted
-printers-fleet | Checkbox | checked=true, state=focus | root.gap | 8px 8px -> 6.4px 6.4px
 printers-fleet | Field | state=default | input.padding | 10px 12px 10px 12px -> 8.8px 12px 8.8px 12px
 printers-fleet | Field | state=default | input.radius | 10px -> 10.4px
 printers-fleet | Field | state=default | label.color | --ink -> --muted
@@ -271,29 +209,6 @@ printers-fleet | Fleet status | layout=tile, status=printing, selected=false | r
 printers-fleet | Fleet status | layout=tile, status=printing, selected=true | label.color | --ink -> --muted
 printers-fleet | Fleet status | layout=tile, status=printing, selected=true | root.radius | 14px -> 12px
 printers-fleet | Fleet status | layout=tile, status=printing, selected=true | root.stroke | --ink -> --accent
-printers-prusa | Checkbox | checked=false, state=default | box.fill | --surface -> --bg
-printers-prusa | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
-printers-prusa | Checkbox | checked=false, state=default | box.stroke | --line -> none
-printers-prusa | Checkbox | checked=false, state=default | label.color | --ink -> --muted
-printers-prusa | Checkbox | checked=false, state=disabled | box.fill | --sunken -> --bg
-printers-prusa | Checkbox | checked=false, state=disabled | box.radius | 6px -> 0px
-printers-prusa | Checkbox | checked=false, state=disabled | box.stroke | --line -> none
-printers-prusa | Checkbox | checked=false, state=focus | box.fill | --surface -> --bg
-printers-prusa | Checkbox | checked=false, state=focus | box.radius | 6px -> 0px
-printers-prusa | Checkbox | checked=false, state=focus | box.stroke | --line -> none
-printers-prusa | Checkbox | checked=false, state=focus | focus.outline | 2px -> 1px
-printers-prusa | Checkbox | checked=false, state=focus | focus.ring | --accent -> auto
-printers-prusa | Checkbox | checked=false, state=focus | label.color | --ink -> --muted
-printers-prusa | Checkbox | checked=true, state=default | box.fill | --accent -> --bg
-printers-prusa | Checkbox | checked=true, state=default | box.radius | 6px -> 0px
-printers-prusa | Checkbox | checked=true, state=default | label.color | --ink -> --muted
-printers-prusa | Checkbox | checked=true, state=disabled | box.fill | --sunken -> --bg
-printers-prusa | Checkbox | checked=true, state=disabled | box.radius | 6px -> 0px
-printers-prusa | Checkbox | checked=true, state=focus | box.fill | --accent -> --bg
-printers-prusa | Checkbox | checked=true, state=focus | box.radius | 6px -> 0px
-printers-prusa | Checkbox | checked=true, state=focus | focus.outline | 2px -> 1px
-printers-prusa | Checkbox | checked=true, state=focus | focus.ring | --accent -> auto
-printers-prusa | Checkbox | checked=true, state=focus | label.color | --ink -> --muted
 printers-prusa | Field | state=default | input.padding | 10px 12px 10px 12px -> 10.4px 12px 10.4px 12px
 printers-prusa | Field | state=default | input.radius | 10px -> 11.2px
 printers-prusa | Field | state=default | input.stroke | --field -> --line
@@ -379,45 +294,6 @@ printers-timelapses | Chip | selected=true | root.radius | 999px -> 10px
 printers-timelapses | Chip | selected=true | root.stroke | --ink -> none
 projects-project-detail | Badge | kind=type | label.text | --type-label -> --type-secondary
 projects-project-detail | Badge | kind=type | root.padding | 6px 8px 6px 8px -> 3px 10px 3px 10px
-projects-project-detail | Checkbox | checked=false, state=default | box.fill | --surface -> --bg
-projects-project-detail | Checkbox | checked=false, state=default | box.height | 18 -> 13
-projects-project-detail | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
-projects-project-detail | Checkbox | checked=false, state=default | box.stroke | --line -> none
-projects-project-detail | Checkbox | checked=false, state=default | label.color | --ink -> --muted
-projects-project-detail | Checkbox | checked=false, state=default | root.gap | 8px 8px -> 8px 16px
-projects-project-detail | Checkbox | checked=false, state=disabled | box.fill | --sunken -> --bg
-projects-project-detail | Checkbox | checked=false, state=disabled | box.height | 18 -> 13
-projects-project-detail | Checkbox | checked=false, state=disabled | box.radius | 6px -> 0px
-projects-project-detail | Checkbox | checked=false, state=disabled | box.stroke | --line -> none
-projects-project-detail | Checkbox | checked=false, state=disabled | root.gap | 8px 8px -> 8px 16px
-projects-project-detail | Checkbox | checked=false, state=focus | box.fill | --surface -> --bg
-projects-project-detail | Checkbox | checked=false, state=focus | box.height | 18 -> 13
-projects-project-detail | Checkbox | checked=false, state=focus | box.radius | 6px -> 0px
-projects-project-detail | Checkbox | checked=false, state=focus | box.stroke | --line -> none
-projects-project-detail | Checkbox | checked=false, state=focus | box.width | 18 -> 384
-projects-project-detail | Checkbox | checked=false, state=focus | focus.outline | 2px -> 1px
-projects-project-detail | Checkbox | checked=false, state=focus | focus.ring | --accent -> auto
-projects-project-detail | Checkbox | checked=false, state=focus | label.color | --ink -> --muted
-projects-project-detail | Checkbox | checked=false, state=focus | root.gap | 8px 8px -> 8px 16px
-projects-project-detail | Checkbox | checked=true, state=default | box.fill | --accent -> --bg
-projects-project-detail | Checkbox | checked=true, state=default | box.height | 18 -> 13
-projects-project-detail | Checkbox | checked=true, state=default | box.radius | 6px -> 0px
-projects-project-detail | Checkbox | checked=true, state=default | box.width | 18 -> 384
-projects-project-detail | Checkbox | checked=true, state=default | label.color | --ink -> --muted
-projects-project-detail | Checkbox | checked=true, state=default | root.gap | 8px 8px -> 8px 16px
-projects-project-detail | Checkbox | checked=true, state=disabled | box.fill | --sunken -> --bg
-projects-project-detail | Checkbox | checked=true, state=disabled | box.height | 18 -> 13
-projects-project-detail | Checkbox | checked=true, state=disabled | box.radius | 6px -> 0px
-projects-project-detail | Checkbox | checked=true, state=disabled | box.width | 18 -> 384
-projects-project-detail | Checkbox | checked=true, state=disabled | root.gap | 8px 8px -> 8px 16px
-projects-project-detail | Checkbox | checked=true, state=focus | box.fill | --accent -> --bg
-projects-project-detail | Checkbox | checked=true, state=focus | box.height | 18 -> 13
-projects-project-detail | Checkbox | checked=true, state=focus | box.radius | 6px -> 0px
-projects-project-detail | Checkbox | checked=true, state=focus | box.width | 18 -> 384
-projects-project-detail | Checkbox | checked=true, state=focus | focus.outline | 2px -> 1px
-projects-project-detail | Checkbox | checked=true, state=focus | focus.ring | --accent -> auto
-projects-project-detail | Checkbox | checked=true, state=focus | label.color | --ink -> --muted
-projects-project-detail | Checkbox | checked=true, state=focus | root.gap | 8px 8px -> 8px 16px
 projects-project-detail | Chip | selected=false | label.color | --muted -> --ink
 projects-project-detail | Chip | selected=false | label.text | --type-body -> --type-body-strong
 projects-project-detail | Chip | selected=false | root.gap | 6px 6px -> 0px 0px
@@ -480,43 +356,6 @@ settings-home-assistant | Field | state=focus | input.radius | 10px -> 10.4px
 settings-home-assistant | Field | state=focus | label.color | --ink -> --muted
 settings-home-assistant | Field | state=focus | label.text | --type-body-strong -> --type-label
 settings-home-assistant | Field | state=focus | value.color | --muted -> --ink
-settings-people | Checkbox | checked=false, state=default | box.fill | --surface -> none
-settings-people | Checkbox | checked=false, state=default | box.height | 18 -> 13
-settings-people | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
-settings-people | Checkbox | checked=false, state=default | box.stroke | --line -> none
-settings-people | Checkbox | checked=false, state=default | root.gap | 8px 8px -> 0px 0px
-settings-people | Checkbox | checked=false, state=disabled | box.fill | --sunken -> none
-settings-people | Checkbox | checked=false, state=disabled | box.height | 18 -> 13
-settings-people | Checkbox | checked=false, state=disabled | box.radius | 6px -> 0px
-settings-people | Checkbox | checked=false, state=disabled | box.stroke | --line -> none
-settings-people | Checkbox | checked=false, state=disabled | label.color | --muted -> --ink
-settings-people | Checkbox | checked=false, state=disabled | root.gap | 8px 8px -> 0px 0px
-settings-people | Checkbox | checked=false, state=focus | box.fill | --surface -> none
-settings-people | Checkbox | checked=false, state=focus | box.height | 18 -> 13
-settings-people | Checkbox | checked=false, state=focus | box.radius | 6px -> 0px
-settings-people | Checkbox | checked=false, state=focus | box.stroke | --line -> none
-settings-people | Checkbox | checked=false, state=focus | box.width | 18 -> 13
-settings-people | Checkbox | checked=false, state=focus | focus.outline | 2px -> 1px
-settings-people | Checkbox | checked=false, state=focus | focus.ring | --accent -> auto
-settings-people | Checkbox | checked=false, state=focus | root.gap | 8px 8px -> 0px 0px
-settings-people | Checkbox | checked=true, state=default | box.fill | --accent -> none
-settings-people | Checkbox | checked=true, state=default | box.height | 18 -> 13
-settings-people | Checkbox | checked=true, state=default | box.radius | 6px -> 0px
-settings-people | Checkbox | checked=true, state=default | box.width | 18 -> 13
-settings-people | Checkbox | checked=true, state=default | root.gap | 8px 8px -> 0px 0px
-settings-people | Checkbox | checked=true, state=disabled | box.fill | --sunken -> none
-settings-people | Checkbox | checked=true, state=disabled | box.height | 18 -> 13
-settings-people | Checkbox | checked=true, state=disabled | box.radius | 6px -> 0px
-settings-people | Checkbox | checked=true, state=disabled | box.width | 18 -> 13
-settings-people | Checkbox | checked=true, state=disabled | label.color | --muted -> --ink
-settings-people | Checkbox | checked=true, state=disabled | root.gap | 8px 8px -> 0px 0px
-settings-people | Checkbox | checked=true, state=focus | box.fill | --accent -> none
-settings-people | Checkbox | checked=true, state=focus | box.height | 18 -> 13
-settings-people | Checkbox | checked=true, state=focus | box.radius | 6px -> 0px
-settings-people | Checkbox | checked=true, state=focus | box.width | 18 -> 13
-settings-people | Checkbox | checked=true, state=focus | focus.outline | 2px -> 1px
-settings-people | Checkbox | checked=true, state=focus | focus.ring | --accent -> auto
-settings-people | Checkbox | checked=true, state=focus | root.gap | 8px 8px -> 0px 0px
 settings-sign-in | Toggle | checked=false, state=default | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
 settings-sign-in | Toggle | checked=false, state=disabled | knob.fill | --muted -> --surface
 settings-sign-in | Toggle | checked=false, state=disabled | root.fill | --sunken -> --muted

@@ -3,6 +3,7 @@ import type { Library } from "../../../apps/printers/web/src/elements/timelapses
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
 import { checkComponent, verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
+import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
 import { card, workshopApi } from "./workshop-fixture";
 
@@ -103,11 +104,33 @@ for (const [layout, width] of [
 
 test("fleet search and visibility controls use the workshop styles", async ({ page }) => {
   await openFleet(page);
-  // Hide offline keeps the native checkbox; search supplies the fleet's own field spacing and border.
+  // Hide offline uses the shared checkbox; search supplies the fleet's own field spacing and border.
   await checkControls(page, "printers-fleet", {
     checkbox: page.getByRole("checkbox", { name: "Hide offline" }),
     field: page.getByRole("textbox", { name: "Find a printer" }),
   });
+});
+
+test("the checkbox comparison rejects a hidden tick", async ({ page }) => {
+  await openFleet(page);
+  const checkbox = page.getByRole("checkbox", { name: "Hide offline" });
+  await checkbox.check();
+  const tick = () => measure(checkbox, "tick", "printers-fleet");
+  expect(await tick()).toMatchObject({ stroke: "--on-accent" });
+
+  await page.addStyleTag({ content: "label.checkbox > input:checked::after { display: none; }" });
+  await expect(tick()).rejects.toThrow("Missing visible tick pseudo-element");
+});
+
+test("forced colors leave the fleet checkbox's appearance to Chromium", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await openFleet(page);
+  const checkbox = page.getByRole("checkbox", { name: "Hide offline" });
+  await expect(checkbox).toHaveCSS("appearance", "auto");
+  await checkbox.press("Space");
+  await expect(checkbox).toBeChecked();
+  await checkbox.press("Space");
+  await expect(checkbox).not.toBeChecked();
 });
 
 test("camera preferences use the Printers toggle styles", async ({ page }) => {
@@ -134,7 +157,7 @@ test("local printer edits use the editor's action and field styles", async ({ pa
   });
 });
 
-test("Prusa Connect edits pair shared form controls with a larger snapshot checkbox", async ({ page }) => {
+test("Prusa Connect edit controls use the shared styles", async ({ page }) => {
   const personal: PrusaPrinter = {
     id: "5d21484d-2daf-45fb-a88b-b72f343bcd00",
     account_id: "08f850bd-74c3-468e-a955-d3b142100099",
@@ -157,7 +180,7 @@ test("Prusa Connect edits pair shared form controls with a larger snapshot check
   await office.getByRole("button", { name: "Actions for Office" }).click();
   await office.getByRole("button", { name: "Edit printer" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit printer" });
-  // Unlike the local editor, this dialog keeps the shared buttons and input but sizes and tints the checkbox.
+  // Prusa Connect uses the shared buttons and checkbox.
   await checkControls(page, "printers-prusa", {
     primary: dialog.getByRole("button", { name: "Save changes" }),
     secondary: dialog.getByRole("button", { name: "Cancel" }),

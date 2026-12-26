@@ -71,7 +71,7 @@ export class SnapshotCapture {
             this.changed();
           }}></textarea></label>
       </div>
-      <label class="projects-project-detail-chips"><input type="checkbox" .checked=${submitted?.release ?? this.release} ?disabled=${this.attempt.pinned}
+      <label class="checkbox"><input type="checkbox" .checked=${submitted?.release ?? this.release} ?disabled=${this.attempt.pinned}
         @change=${(event: Event) => {
           this.release = isChecked(event);
           this.changed();

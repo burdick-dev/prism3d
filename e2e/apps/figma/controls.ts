@@ -20,7 +20,10 @@ const controlParts = {
 };
 
 async function states(page: Page, usage: string, name: keyof typeof controlParts, prefix: string, control: Locator) {
-  const parts = Object.fromEntries(controlParts[name].map((id) => [id, control]));
+  const parts = {
+    ...Object.fromEntries(controlParts[name].map((id) => [id, control])),
+    ...(name === "Checkbox" && (await control.isChecked()) && { tick: control }),
+  };
   const disabled = await control.isDisabled();
   for (const state of ["default", "focus", "disabled"]) {
     await control.evaluate((node, state) => {

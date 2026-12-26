@@ -58,19 +58,17 @@ struct Budget {
 }
 
 impl Budget {
-    fn measured(report: &CapacitySettings, capacity: &Capacity) -> Result<Self, Error> {
-        let Ok(sample) = report.warning() else {
-            return Err(Error::Unavailable);
-        };
-        let low = match sample.state {
+    fn measured(report: &CapacitySettings, capacity: &Capacity) -> Self {
+        let available = capacity.available_bytes();
+        let low = match report.threshold.evaluate(available, capacity.quota_bytes) {
             WarningState::Low => Some(true),
             WarningState::AboveThreshold | WarningState::Disabled => Some(false),
             WarningState::NoLimit | WarningState::Unavailable => None,
         };
-        Ok(Self {
+        Self {
             charged_bytes: capacity.charged_bytes.to_string(),
             pending_bytes: capacity.pending_bytes.to_string(),
-            available_bytes: capacity.available_bytes().to_string(),
+            available_bytes: available.to_string(),
             free_bytes: capacity
                 .local
                 .as_ref()
@@ -80,9 +78,9 @@ impl Budget {
             deployment_limit_bytes: capacity
                 .deployment_limit_bytes
                 .map(|bytes| bytes.to_string()),
-            warning: sample.threshold.into(),
+            warning: report.threshold.into(),
             low,
-        })
+        }
     }
 }
 
@@ -169,7 +167,7 @@ async fn destination(registry: &LocalRegistry, entry: CatalogEntry) -> Result<De
         Ok(capacity) => {
             item.health = "available";
             item.removable = !entry.initial && !entry.retained;
-            item.capacity = Some(Budget::measured(&report, capacity)?);
+            item.capacity = Some(Budget::measured(&report, capacity));
         }
         Err(StorageError::WrongRoot) => item.health = "wrong_root",
         Err(StorageError::Unavailable) => {}

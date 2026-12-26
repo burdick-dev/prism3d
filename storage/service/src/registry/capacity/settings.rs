@@ -37,7 +37,9 @@ impl CapacitySettings {
         let state = match &self.capacity {
             Err(StorageError::Unavailable | StorageError::WrongRoot) => WarningState::Unavailable,
             Err(error) => return Err(*error),
-            Ok(capacity) => evaluate(self.threshold, capacity),
+            Ok(capacity) => self
+                .threshold
+                .evaluate(capacity.available_bytes(), capacity.quota_bytes),
         };
         Ok(WarningSample {
             threshold: self.threshold,
@@ -62,25 +64,6 @@ impl CapacitySettings {
             }
         }
         Limits::new(quota, threshold)
-    }
-}
-
-pub(super) fn evaluate(threshold: Threshold, capacity: &Capacity) -> WarningState {
-    let remaining = capacity.available_bytes();
-    let low = match threshold {
-        Threshold::Off => return WarningState::Disabled,
-        Threshold::RemainingBytes(bytes) => remaining <= bytes,
-        Threshold::RemainingPercent(percent) => {
-            let Some(limit @ 1..) = capacity.quota_bytes else {
-                return WarningState::NoLimit;
-            };
-            u128::from(remaining) * 100 <= u128::from(limit) * u128::from(percent)
-        }
-    };
-    if low {
-        WarningState::Low
-    } else {
-        WarningState::AboveThreshold
     }
 }
 

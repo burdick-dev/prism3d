@@ -28,6 +28,29 @@ pub enum WarningState {
     Unavailable,
 }
 
+impl Threshold {
+    /// Classify a verified remaining admission budget, not raw free disk space.
+    /// Compare before rounding; multiplication must fit even at the byte limit.
+    #[must_use]
+    pub fn evaluate(self, remaining_bytes: u64, effective_limit: Option<u64>) -> WarningState {
+        let low = match self {
+            Self::Off => return WarningState::Disabled,
+            Self::RemainingBytes(bytes) => remaining_bytes <= bytes,
+            Self::RemainingPercent(percent) => {
+                let Some(limit @ 1..) = effective_limit else {
+                    return WarningState::NoLimit;
+                };
+                u128::from(remaining_bytes) * 100 <= u128::from(limit) * u128::from(percent)
+            }
+        };
+        if low {
+            WarningState::Low
+        } else {
+            WarningState::AboveThreshold
+        }
+    }
+}
+
 /// The rule used for this observation, without any owner or connection data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WarningSample {

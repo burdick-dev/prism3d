@@ -62,7 +62,7 @@ impl Workshop {
         assert_eq!(response.headers()["cache-control"], "private, no-store");
         let status = response.status();
         let text = response.text().await.unwrap();
-        assert!(!text.contains("sensitive-input"));
+        assert!(!text.contains("sensitive-input")); // allow-text-assert: untrusted fields must not leak through error responses
         assert_eq!(status, expected, "{text}");
         if expected == 204 {
             assert!(text.is_empty());
@@ -147,7 +147,7 @@ async fn policy_and_capacity_edits_do_not_expose_private_files_or_grant_a_move()
     assert_eq!(report["locations"][0]["removable"], false);
     assert_eq!(report["policies"][0]["name"], "Move by age");
     let public = report.to_string();
-    assert!(!public.contains("sensitive-input"));
+    assert!(!public.contains("sensitive-input")); // allow-text-assert: private filename must not reach the Admin
     assert!(!public.contains(&writer.to_string()));
     assert!(!public.contains(&project_id(&project).to_string()));
     let port = w.api.staging.tiering().unwrap();

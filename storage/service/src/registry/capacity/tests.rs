@@ -8,7 +8,9 @@ use crate::registry::store::{Decision, Reservation};
 #[test]
 fn only_percentages_follow_the_limit_and_both_use_available_disk_space() {
     use prism3d_contracts::storage::warnings_v1::{Threshold, WarningState};
-    use settings::evaluate;
+    let evaluate = |threshold: Threshold, report: &Capacity| {
+        threshold.evaluate(report.available_bytes(), report.quota_bytes)
+    };
 
     let percent = Threshold::RemainingPercent(20);
     let fixed = Threshold::RemainingBytes(20_000);

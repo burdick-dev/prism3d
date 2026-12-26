@@ -15,6 +15,10 @@ use super::{
     series_row,
 };
 
+// Fit a week at one reading per minute (10,080) with room for changes
+// and outages. Bound the indexed read independently of the display budget.
+const MAX_GRAPH_INPUTS: u32 = 16_384;
+
 fn at(time: DateTime<Utc>) -> Expr {
     Expr::tuple([
         Expr::val(time.timestamp()),
@@ -24,9 +28,10 @@ fn at(time: DateTime<Utc>) -> Expr {
 
 fn scoped(scope: BindingScope) -> SelectStatement {
     let mut rows = Query::select();
-    rows.from(SAMPLES).and_where(
-        Expr::col("series_id").in_subquery(series_row(scope.series).column("id").take()),
-    );
+    // The series key is unique. Scalar equality lets the time index supply
+    // the requested order without sorting an unbounded set of series.
+    rows.from(SAMPLES)
+        .and_where(Expr::col("series_id").eq(series_row(scope.series).column("id").take()));
     in_interval(rows, scope.from, scope.until)
 }
 
@@ -114,7 +119,6 @@ impl Store {
         &self,
         scope: BindingScope,
         range: TimeRange,
-        limit: u64,
     ) -> Result<(bool, Vec<Record>), Failure> {
         // A range can start during an outage. Look back only within this
         // binding, in the same snapshot, and never return the predecessor.
@@ -128,7 +132,9 @@ impl Store {
             ..scope
         };
         let prior = ordered(before, Order::Desc, 1).column("quality").take();
-        let query = ordered(within, Order::Asc, limit).columns(EVIDENCE).take();
+        let query = ordered(within, Order::Asc, u64::from(MAX_GRAPH_INPUTS) + 1)
+            .columns(EVIDENCE)
+            .take();
         with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
             let state: Option<(String,)> = fetch!(tx, builder, prior, fetch_optional);
             let rows = fetch!(tx, builder, query, fetch_all);
@@ -143,10 +149,11 @@ impl Store {
         range: TimeRange,
         budget: NonZeroU32,
     ) -> Result<HistorySlice, ReadError> {
-        let (down, records) = self
-            .graph(scope, range, u64::from(budget.get()) + 1)
-            .await
-            .map_err(unavailable)?;
+        let (down, records) = self.graph(scope, range).await.map_err(unavailable)?;
+        // The extra row is a refusal sentinel, never a truncated summary.
+        if records.len() > usize::try_from(MAX_GRAPH_INPUTS).unwrap_or(usize::MAX) {
+            return Err(ReadError::PointBudget);
+        }
         let rows = records
             .into_iter()
             .map(|r| r.decode(scope.series).ok_or(ReadError::Unavailable))

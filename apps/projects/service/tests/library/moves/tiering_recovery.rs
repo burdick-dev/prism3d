@@ -234,6 +234,57 @@ async fn interrupted() -> ManagedMove {
 }
 
 #[tokio::test]
+async fn a_stalled_policy_lookup_records_the_deadline_and_can_retry() {
+    let m = ManagedMove::start().await;
+    m.approve(PRESSURE).await;
+    // Stop the real policy lookup, not the Projects journal that must
+    // record the timeout. Only this fixture uses this Storage database.
+    let catalog = &m.storage_db.pool;
+    let mut lock = catalog.begin().await.unwrap();
+    sqlx::query("lock table storage_policy_assignments in access exclusive mode")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let tiers = m.tiers();
+    let id = m.project();
+    let attempt = tiers.run_once(id, UNIX_EPOCH);
+    tokio::pin!(attempt);
+    let waiting = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists(select from pg_locks where not granted
+             and database = (select oid from pg_database where datname = current_database())
+             and relation = 'storage_policy_assignments'::regclass)",
+        )
+        .fetch_one(catalog)
+        .await
+        .unwrap()
+        {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        result = &mut attempt => panic!("lookup should be blocked: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(30), waiting) => result.unwrap(),
+    }
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_hours(25)).await;
+    tokio::time::resume();
+    assert_eq!(
+        attempt.await,
+        Ok(Outcome::Blocked {
+            step: Step::Preview,
+            reason: StorageError::Unavailable,
+        })
+    );
+    lock.rollback().await.unwrap();
+    let status = tiers.status(m.case.writer, id).await.unwrap().unwrap();
+    assert_eq!(status.blocked_step, Some(Step::Preview));
+    assert_eq!(status.destination, None);
+    assert_eq!(m.charges().await, (0, 0));
+    assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Switched));
+}
+
+#[tokio::test]
 async fn restart_reuses_verified_publications_even_when_they_filled_the_destination() {
     let mut m = interrupted().await;
     let id = m.project();

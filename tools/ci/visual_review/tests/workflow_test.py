@@ -207,6 +207,7 @@ class Workflow(unittest.TestCase):
             (verdict["name"], verdict["head_sha"], verdict["conclusion"]), (github.CHECK, PR.head, "failure")
         )
         self.assertEqual(message["body"].splitlines()[0], github.MARKER)
+        self.assertEqual(message["body"].split("\n", 1)[1], verdict["output"]["summary"])
         self.assertEqual(
             (receipt["name"], receipt["head_sha"], receipt["conclusion"]), (github.PUBLISHED, PR.head, "success")
         )

@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v3.json
+version: 3
+inheritance: false
+
+reviews:
+  # A positive label opts in a ready PR, not every push to its branch.
+  auto_review:
+    enabled: false
+    labels: ["review:deep"]
+    drafts: false
+    incremental_review: false
+
+  behavior:
+    profile: chill
+    auto_approvals:
+      enabled: false
+    # Keep handwritten sources, migrations, tests and fixtures available together.
+    path_filters:
+      - "!shared/web/foundation-tokens.css"
+      - "!shared/web/appearance-canvas.css"
+      - "!docs/design/tokens.md"
+      - "!apps/filament/service/api/spoolman/upstream/**"
+    code_guidelines:
+      enabled: true
+      filePatterns:
+        - "REVIEW.md"
+        - files: "docs/development/testing.md"
+          applyTo: "**/tests/**,**/__tests__/**,**/tests.rs,**/*_tests.rs,**/*.test.ts,e2e/**,**/*_test.py"
+
+  output:
+    summary:
+      placement: "off"
+    agent_fixes: true
+    walkthrough:
+      collapse: true
+      review_status: false
+      changed_files_summary: false
+      related_issues: false
+      related_prs: false
+    metadata:
+      labels: {mode: "off"}
+      reviewers: {mode: "off"}
+
+  tools:
+    clippy: {enabled: false}
+    biome: {enabled: false}
+    ruff: {enabled: false}
+    markdownlint: {enabled: false}
+    languagetool: {enabled: false}

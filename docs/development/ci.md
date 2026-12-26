@@ -127,7 +127,7 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 Semgrep from GitHub Actions. RWX runs the PR matrix and enforces coverage. Actions
 [publishes Main coverage](#main-publication-on-actions).
 
-`main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. CodeRabbit summaries belong in its walkthrough comment, not the description.
+`main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. [CodeRabbit reviews](#selective-coderabbit-reviews) leave the PR description alone.
 
 The [RWX planner](../../tools/ci/rwx.py) selects tasks from the tested merge. For `scripts`,
 `lint` and `package`, [check inputs](../../tools/ci/check_inputs.py) map paths to checks and
@@ -195,6 +195,37 @@ protected-input tests against real Production; the executable also contains non-
 owner is already selected, its independent lane provides the same executable without a duplicate run.
 
 Suite selection and whole-file coverage compare the first parent of GitHub's PR merge commit with the tested merge tree. The merge's second parent must match the PR head SHA. The event payload's base SHA can be older than the merge's first parent; it is not a comparison input.
+
+### Selective CodeRabbit reviews
+
+CodeRabbit is advisory, not a required check. After [local preflight](#local-preflight),
+push the changes together and add `review:deep` to the non-draft PR targeting
+`main` when it is ready for feedback. From the PR branch, run `gh pr edit --add-label review:deep`.
+Choose by the risk of the **whole diff**, not the issue, file count or last commit.
+
+- Request review for changes to permissions, equipment commands, persistent
+  data, migrations, storage, concurrency, recovery, shared contracts, external
+  integrations or release security.
+- Use judgment for complex UI state, refactors, test infrastructure, packaging
+  and CI. For example, a stale response that can reveal another profile's data
+  merits review; a spacing correction does not.
+- Normally skip prose, generated output, visual polish, mechanical renames,
+  routine dependency bumps and straightforward test additions. A risky change
+  in the same PR still qualifies.
+
+The [repository configuration](../../.coderabbit.yaml) uses a positive label to
+[opt in](https://docs.coderabbit.ai/pr-reviews/when-reviews-run) with automatic
+reviews otherwise off. Leave the label in place. Later pushes do not request
+another review. Only if a follow-up materially changes correctness or safety,
+comment `@coderabbitai review` once for the changes since the last review.
+Check the actual review on the relevant commit: a [rate-limited review](https://docs.coderabbit.ai/management/rate-limits)
+can have a passing status without reviewing anything.
+
+[Reviewer guidance](../../REVIEW.md) focuses on defects rather than style.
+The file exclusions remove generated token outputs and the upstream Spoolman
+reference, not tests or migrations. To diagnose unexpected behavior, comment
+`@coderabbitai configuration` and check the resolved settings and their sources,
+including any organization or workspace overrides.
 
 ## Public site and release delivery
 

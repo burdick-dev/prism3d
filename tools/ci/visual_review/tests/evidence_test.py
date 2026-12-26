@@ -9,10 +9,11 @@ from unittest.mock import patch
 
 from tools.ci.visual_review import anthropic, evidence, github, https
 from tools.ci.visual_review.github import Document, Target
-from tools.ci.visual_review.report import read_report
+from tools.ci.visual_review.report import CAPTURES, MAX_JSON, read_report
 from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
 from tools.ci.visual_review.tests.rules_test import CARD, COLOR, NEW, OLD
 from tools.design.figma_tokens import to_text
+from tools.e2e.visual import SCREENS
 from tools.e2e.visual_report import write_report
 
 BASE = "a" * 40
@@ -64,7 +65,7 @@ class Evidence(unittest.TestCase):
         self.parents = [BASE, PR.head]
         self.enterContext(patch.object(github, "request", self.read))
         self.enterContext(patch.object(evidence, "rwx", self.cli))
-        for screen in ("fleet", "my-spools"):
+        for screen in SCREENS:
             for profile in ("desktop-light", "phone-dark"):
                 for side in ("before", "after"):
                     path = self.root / side / screen / profile
@@ -80,7 +81,7 @@ class Evidence(unittest.TestCase):
         path.with_suffix(".json").write_text(json.dumps({"printer-name": row}))
 
     def render(self) -> None:
-        write_report(self.root, self.report, BASE, ("fleet", "my-spools"))
+        write_report(self.root, self.report, BASE, SCREENS)
 
     def read(self, path: str) -> Document:
         if path == "issues/42":
@@ -110,6 +111,16 @@ class Evidence(unittest.TestCase):
         self.files.append({"filename": TOKEN_PATH})
         (change,) = evidence.review(PR, {}).findings
         self.assertEqual((change.change, change.reason), (COLOR, Reason.FIGMA))
+
+    def test_a_change_to_every_measurement_on_every_screen_still_fits_the_reader(self) -> None:
+        sources = [CARD, *(f"apps/printers/web/src/elements/card/a-long-source-name-{i}.css" for i in range(4))]
+        for screen, profile in CAPTURES:
+            for side, value in (("before", "0px none rgb(35, 38, 45)"), ("after", "0px none rgb(95, 100, 110)")):
+                row = {"sources": sources, "properties": {f"border-property-{i}": value for i in range(21)}}
+                path = self.root / side / screen / f"{profile}.json"
+                path.write_text(json.dumps({f"mapped-element-{i}": row for i in range(8)}))
+        self.render()
+        self.assertEqual(len(evidence.review(PR, {}).findings), len(CAPTURES) * 8 * 21)
 
     def test_verified_code_changes_receive_advice_but_the_provider_cannot_erase_an_unexplained_failure(self) -> None:
         self.files[0]["patch"] = "@@ -1 +1 @@\n-.card {display:grid}\n+.card {display:flex}"
@@ -206,7 +217,7 @@ class Evidence(unittest.TestCase):
                 bundle.add(report, arcname=name)
             with self.assertRaises(KeyError):
                 read_report(archive, BASE)
-        report.write_bytes(report.read_bytes() + b" " * 524288)
+        report.write_bytes(report.read_bytes() + b" " * MAX_JSON)
         self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
 
     def test_empty_report_must_agree_with_measurements(self) -> None:

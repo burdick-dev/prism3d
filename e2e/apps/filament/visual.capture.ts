@@ -13,7 +13,7 @@ test("capture My Spools with stocked and running-low rows", async ({ context, pa
   await expect(page.getByRole("link", { name: "Prusa Orange" })).toBeVisible();
   const sources = ["apps/filament/web/src/my-spools/group.ts", "apps/filament/web/src/my-spools/cards.css"];
   const row = (name: string) => group.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
-  await capture(page, info, {
+  await capture(page, info, "my-spools", {
     "spool-group": { locator: group, sources },
     "group-title": { locator: group.getByRole("heading"), sources },
     "mounted-row": { locator: row("Aqua Blue"), sources },

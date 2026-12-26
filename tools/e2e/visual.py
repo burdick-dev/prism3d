@@ -14,7 +14,15 @@ from tools.e2e.visual_report import write_report
 from tools.packaging.checks import exit_on_signals
 from tools.process import ROOT, ToolError, exit_status, output, run, run_test
 
-SCREENS = {"printers": "fleet", "filament": "my-spools"}
+# The screens each app's visual.capture.ts writes.
+APP_SCREENS = {
+    "printers": ("fleet",),
+    "filament": ("my-spools",),
+    "projects": ("library", "project", "add-to-library", "my-designs"),
+    "settings": ("settings",),
+    "help": ("help", "help-article"),
+}
+SCREENS = tuple(screen for screens in APP_SCREENS.values() for screen in screens)
 INSTALL = ["bun", "install", "--frozen-lockfile"]
 
 
@@ -43,19 +51,20 @@ def unpack_main(sha: str, archive: Path, source: Path) -> None:
 
 
 def render(source: Path, captures: Path) -> None:
-    for app, screen in SCREENS.items():
+    for app in APP_SCREENS:
         run(["bun", "run", "--cwd", f"apps/{app}/web", "build", "--logLevel", "warn"], cwd=source)
         env = {
             **os.environ,
             "PRISM3D_BROWSER_APP": app,
             "PRISM3D_VISUAL_HOST": str(source / "e2e"),
+            "PRISM3D_VISUAL_CAPTURES": str(captures),
             "TMPDIR": str(captures.parent),
         }
         # Wait on Playwright itself, not a bunx launcher that can exit before its children.
-        command = ["node_modules/.bin/playwright", "test", "-c", "visual.config.ts", "--output", str(captures / screen)]
-        with chdir(E2E):
+        with TemporaryDirectory(dir=captures.parent) as results, chdir(E2E):
+            command = ["node_modules/.bin/playwright", "test", "-c", "visual.config.ts", "--output", results]
             if status := run_test(command, env):
-                raise ToolError(f"Visual capture of {screen} from {source} exited {status}")
+                raise ToolError(f"Visual capture of {app} from {source} exited {status}")
 
 
 def compare() -> None:
@@ -76,7 +85,7 @@ def compare() -> None:
         (ROOT / "target").mkdir(exist_ok=True)
         with TemporaryDirectory(prefix="visual-", dir=ROOT / "target") as staging:
             report = Path(staging).with_name(f"{Path(staging).name}-report")
-            write_report(work, Path(staging), sha, SCREENS.values())
+            write_report(work, Path(staging), sha, SCREENS)
             Path(staging).rename(report)
         print(report / "report.json")
 
@@ -105,7 +114,7 @@ def hosted(stage: str) -> None:
         if (before / "commit").read_text() != sha:
             raise ToolError(f"Expected visual captures from main at {sha}")
         render(ROOT, work / "after")
-        write_report(work, work / "report", sha, SCREENS.values())
+        write_report(work, work / "report", sha, SCREENS)
 
 
 def main(argv: Sequence[str]) -> int:

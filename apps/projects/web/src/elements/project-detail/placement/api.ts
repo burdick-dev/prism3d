@@ -92,7 +92,10 @@ function decimal(value: unknown) {
 function policy(value: unknown): value is Policy {
   if (!object(value) || !nonempty(value["id"]) || !nonempty(value["name"]) || !nonempty(value["revision"]))
     return false;
-  const rule = value["transition"];
+  return transition(value["transition"]);
+}
+
+function transition(rule: unknown) {
   return (
     rule === null ||
     (object(rule) &&
@@ -109,16 +112,26 @@ function assignment(value: unknown): value is Assignment {
 }
 
 function receipt(value: unknown): value is Receipt {
-  if (!object(value) || !assignment(value["assignment"])) return false;
-  const { destination, blocked_step, switched, stale } = value;
   return (
+    object(value) &&
+    assignment(value["assignment"]) &&
     nullableText(value["policy_name"]) &&
-    (destination === null || place(destination)) &&
-    typeof stale === "boolean" &&
+    typeof value["stale"] === "boolean" &&
+    switchState(value)
+  );
+}
+
+function switchState({ destination, blocked_step, switched }: Record<string, unknown>) {
+  return (
+    optional(destination, place) &&
     typeof switched === "boolean" &&
     (!switched || (destination !== null && blocked_step === null)) &&
     [null, "selection", "preview", "copy", "switch"].some((step) => step === blocked_step)
   );
+}
+
+function optional(value: unknown, validate: (v: unknown) => boolean) {
+  return value === null || validate(value);
 }
 
 function status(value: unknown): value is Status {
@@ -128,33 +141,38 @@ function status(value: unknown): value is Status {
     place(value["current"]) &&
     Array.isArray(value["policies"]) &&
     value["policies"].every(policy) &&
-    (value["assignment"] === null || assignment(value["assignment"])) &&
-    (value["receipt"] === null || receipt(value["receipt"]))
+    optional(value["assignment"], assignment) &&
+    optional(value["receipt"], receipt)
   );
 }
 
 function assessment(value: unknown, choice: Choice): value is Assessment {
   if (!object(value)) return false;
   const { current, rule, impact, review, latest_save } = value;
-  if (
-    !place(current) ||
-    !policy(rule) ||
-    !object(impact) ||
-    rule.id !== choice.policy_id ||
-    rule.revision !== choice.policy_revision ||
-    !nonempty(latest_save) ||
-    !Number.isFinite(Date.parse(latest_save))
-  )
-    return false;
-  const destination = rule.transition?.destination;
-  if (impact["kind"] === "blocked")
-    return (
-      review === null &&
-      nonempty(impact["location_id"]) &&
-      (impact["location_id"] === current.id || impact["location_id"] === destination?.id) &&
-      ["capacity", "unavailable", "changed", "unverified"].some((reason) => impact["reason"] === reason)
-    );
+  if (!place(current) || !matchesChoice(rule, choice) || !object(impact)) return false;
+  if (!nonempty(latest_save) || !Number.isFinite(Date.parse(latest_save))) return false;
+  return impactOf(impact, review, current, rule.transition?.destination);
+}
+
+function matchesChoice(rule: unknown, choice: Choice): rule is Policy {
+  return policy(rule) && rule.id === choice.policy_id && rule.revision === choice.policy_revision;
+}
+
+function impactOf(impact: Record<string, unknown>, review: unknown, current: Place, destination?: Place) {
+  if (impact["kind"] === "blocked") return review === null && blockage(impact, current, destination);
   if (!nonempty(review) || !current.available || destination?.available === false) return false;
+  return estimate(impact, destination);
+}
+
+function blockage(impact: Record<string, unknown>, current: Place, destination?: Place) {
+  return (
+    nonempty(impact["location_id"]) &&
+    [current.id, destination?.id].includes(impact["location_id"]) &&
+    ["capacity", "unavailable", "changed", "unverified"].some((reason) => impact["reason"] === reason)
+  );
+}
+
+function estimate(impact: Record<string, unknown>, destination?: Place) {
   return (
     impact["kind"] === "stay" ||
     (impact["kind"] === "would_move" &&

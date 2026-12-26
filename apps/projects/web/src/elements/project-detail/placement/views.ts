@@ -98,18 +98,24 @@ export function reviewPage(data: Assessment, approve: (token: string) => void, c
   };
 }
 
+function sameAssignment(selected: NonNullable<Status["assignment"]>, receipt: NonNullable<Status["receipt"]>) {
+  const saved = receipt.assignment;
+  return (
+    selected.operation === saved.operation &&
+    selected.policy_id === saved.policy_id &&
+    selected.policy_revision === saved.policy_revision
+  );
+}
+
 function outcome({ assignment, receipt, current }: Status) {
   if (!assignment) return receipt ? "interrupted" : "none";
-  const saved = receipt?.assignment;
-  if (
-    !saved ||
-    assignment.operation !== saved.operation ||
-    assignment.policy_id !== saved.policy_id ||
-    assignment.policy_revision !== saved.policy_revision
-  )
-    return "unconfirmed";
+  if (!receipt || !sameAssignment(assignment, receipt)) return "unconfirmed";
   if (receipt.stale) return "stale";
   if (receipt.switched) return current.available ? "switched" : "outage";
+  return pending(receipt);
+}
+
+function pending(receipt: NonNullable<Status["receipt"]>) {
   if (receipt.blocked_step) return receipt.destination ? "incomplete" : "blocked";
   return receipt.destination ? "admitted" : "approved";
 }
@@ -164,36 +170,41 @@ interface Controls {
   close: () => void;
 }
 
+function nextLocation(receipt: Status["receipt"], policy?: Policy) {
+  const destination = receipt?.destination ?? policy?.transition?.destination;
+  if (!destination || receipt?.switched) return nothing;
+  return tile(
+    receipt?.destination ? "Admitted destination" : "Next destination",
+    destination.name + (destination.available ? "" : " · Unavailable"),
+  );
+}
+
 function statusSummary({ current, assignment, policies, receipt }: Status) {
   const observed = assignment ?? receipt?.assignment;
-  const policy = policies.find((p) => p.id === observed?.policy_id && p.revision === observed.policy_revision);
-  const destination = receipt?.destination ?? policy?.transition?.destination;
-  return html`${tile("Current location", current.name + (current.available ? "" : " · Unavailable"))}
-      ${tile(
-        "Policy",
-        observed
-          ? html`${policy?.name ?? receipt?.policy_name ?? observed.policy_id} · Version ${observed.policy_revision}
-        ${policy ? ` · ${condition(policy)}` : nothing}`
-          : "No assignment",
-      )}
-      ${observed ? tile("Operation", observed.operation) : nothing}
-      ${
-        destination && !receipt?.switched
-          ? tile(
-              receipt?.destination ? "Admitted destination" : "Next destination",
-              destination.name + (destination.available ? "" : " · Unavailable"),
-            )
-          : nothing
-      }
+  const location = tile("Current location", current.name + (current.available ? "" : " · Unavailable"));
+  if (!observed) return html`${location}${tile("Policy", "No assignment")}`;
+  const policy = policies.find((p) => p.id === observed.policy_id && p.revision === observed.policy_revision);
+  const name = policy?.name ?? receipt?.policy_name ?? observed.policy_id;
+  return html`${location}
+      ${tile("Policy", html`${name} · Version ${observed.policy_revision}${policy ? ` · ${condition(policy)}` : nothing}`)}
+      ${tile("Operation", observed.operation)}
+      ${nextLocation(receipt, policy)}
       ${receipt?.blocked_step ? html`<p role="alert" data-error=${receipt.blocked_step}>Blocked at ${receipt.blocked_step}.</p>` : nothing}`;
+}
+
+type State = ReturnType<typeof outcome>;
+
+function withdrawal(status: Status, state: State, controls: Controls) {
+  const observed = status.assignment ?? status.receipt?.assignment;
+  const retry = state === "interrupted";
+  if (!observed || state === "outage" || state === "switched") return nothing;
+  return button(retry ? "Retry withdrawal" : "Withdraw approval", () => controls.withdraw(observed.operation), !retry);
 }
 
 export function statusPage(status: Status, controls: Controls): Page {
   const state = outcome(status);
   const [title, note] = messages[state];
-  const observed = status.assignment ?? status.receipt?.assignment;
-  const retry = state === "interrupted";
-  const choose = state === "none" || state === "unconfirmed" || state === "stale" || state === "switched";
+  const choose = ["none", "unconfirmed", "stale", "switched"].includes(state);
   // A receipt for an older operation cannot describe the newly selected rule.
   const summary = state === "unconfirmed" ? { ...status, receipt: null } : status;
   return {
@@ -202,16 +213,8 @@ export function statusPage(status: Status, controls: Controls): Page {
     content: html`${statusSummary(summary)}<p>${note}</p>`,
     actions: html`
       ${choose ? button(state === "none" || state === "switched" ? "Choose policy" : "Review again", controls.choose) : nothing}
-      ${state !== "none" ? button("Check status", controls.check, choose || retry) : nothing}
-      ${
-        observed && state !== "outage" && state !== "switched"
-          ? button(
-              retry ? "Retry withdrawal" : "Withdraw approval",
-              () => controls.withdraw(observed.operation),
-              !retry,
-            )
-          : nothing
-      }
+      ${state !== "none" ? button("Check status", controls.check, choose || state === "interrupted") : nothing}
+      ${withdrawal(status, state, controls)}
       ${button("Back to project", controls.close, true)}`,
   };
 }

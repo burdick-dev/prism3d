@@ -82,6 +82,10 @@ class ProjectDetail extends LitElement {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
     if (this.visit.use(this.projectId ?? "", runtime)) this.reset();
     if (changed.has("arrived") && this.arrived && !this.details.fragment) this.focusHeading = true;
+    this.syncAccess(runtime);
+  }
+
+  private syncAccess(runtime: BrowserRuntime) {
     const project = this.visit.record;
     if (!project) {
       if (this.access !== "hidden") this.reset();
@@ -112,12 +116,9 @@ class ProjectDetail extends LitElement {
   protected override render() {
     const { project, record } = this.visit;
     const value = project.value;
-    if (record && this.placement.active) return this.placement.render();
     if (value?.status === "signed-out" || this.projectError(401)) return this.signIn();
-    if (this.projectError(403) || this.projectError(404))
-      return html`
-      ${this.heading("Project not found", this.backLink())}
-      ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}`;
+    if (this.projectError(403) || this.projectError(404)) return this.notFound();
+    if (this.placement.active) return this.placement.render();
     return html`
       ${this.jumps(record)}
       ${!record && value?.status === "failed" ? this.heading("Project") : nothing}
@@ -129,6 +130,12 @@ class ProjectDetail extends LitElement {
         "Could not refresh this project. The details shown may be out of date.",
       )}
       ${record ? this.record(record) : nothing}`;
+  }
+
+  private notFound() {
+    return html`
+      ${this.heading("Project not found", this.backLink())}
+      ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}`;
   }
 
   private projectError(status: number) {

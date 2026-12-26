@@ -110,25 +110,12 @@ impl Mount {
         archive: Option<PathBuf>,
         slots: Option<PathBuf>,
     ) -> Result<Self, MountError> {
-        if !dedicated_path(&directory) {
-            return Err(MountError::Directory);
-        }
         let key = primary.key();
         let name = match primary {
             Primary::Local => "Local storage",
             Primary::Clips { .. } => "Timelapses",
         };
-        let mut roots = BTreeMap::from([(key.into(), directory.join(key))]);
-        if let Some(archive) = archive {
-            if !dedicated_path(&archive)
-                || archive.starts_with(&directory)
-                || directory.starts_with(&archive)
-            {
-                return Err(MountError::Archive);
-            }
-            // Mapping a mount neither creates nor enrolls it.
-            roots.insert("archive".into(), archive);
-        }
+        let roots = deployment_roots(&directory, key, archive)?;
         let catalog = directory.join(CATALOG);
         let lock = tokio::task::spawn_blocking(move || lock_directory(&directory, primary))
             .await
@@ -163,6 +150,28 @@ impl Mount {
             _lock: Arc::new(lock),
         })
     }
+}
+
+fn deployment_roots(
+    directory: &Path,
+    key: &str,
+    archive: Option<PathBuf>,
+) -> Result<BTreeMap<String, PathBuf>, MountError> {
+    if !dedicated_path(directory) {
+        return Err(MountError::Directory);
+    }
+    let mut roots = BTreeMap::from([(key.into(), directory.join(key))]);
+    if let Some(archive) = archive {
+        if !dedicated_path(&archive)
+            || archive.starts_with(directory)
+            || directory.starts_with(&archive)
+        {
+            return Err(MountError::Archive);
+        }
+        // Mapping a mount neither creates nor enrolls it.
+        roots.insert("archive".into(), archive);
+    }
+    Ok(roots)
 }
 
 fn dedicated_path(path: &Path) -> bool {

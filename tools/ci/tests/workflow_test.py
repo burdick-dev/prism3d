@@ -22,6 +22,10 @@ def selects_owner(condition: str, owners: set[str]) -> bool:
     return match[1] in owners
 
 
+def render(value: str, context: dict[str, str]) -> str:
+    return re.sub(r"\$\{\{ ([^}]+) \}\}", lambda match: context[match[1]], value)
+
+
 class RequiredChecks(unittest.TestCase):
     def test_policy_checks_and_main_publication_stay_automatic(self) -> None:
         for name in ("attribution", "semgrep"):
@@ -37,15 +41,37 @@ class RequiredChecks(unittest.TestCase):
 
     def test_each_owner_selects_just_its_own_codecov_upload(self) -> None:
         steps = load(".github/actions/publish-coverage/action.yml")["runs"]["steps"]
-        uploads = [s for s in steps if "flags" in s.get("with", {})]
+        owner_action = "./.github/actions/upload-coverage-owner"
+        uploads = [s for s in steps if s.get("uses") == owner_action]
+        (codecov,) = load(owner_action[2:] + "/action.yml")["runs"]["steps"]
         for flag in read_owners():
             with self.subTest(flag=flag):
                 (upload,) = [s["with"] for s in uploads if selects_owner(s["if"], {flag})]
-                name = upload["name"].replace("${{ github.run_id }}", "123").replace("${{ github.run_attempt }}", "2")
-                path = upload["files"].replace("${{ inputs.reports-dir }}", "reports")
-                self.assertEqual(upload["flags"], flag)
-                self.assertEqual(path, f"reports/{flag}.lcov")
-                self.assertEqual(name, f"123-2-{flag}")
+                self.assertEqual(upload["flag"], flag)
+                with_inputs = {
+                    "inputs.flag": upload["flag"],
+                    "inputs.reports-dir": "reports",
+                    "github.run_id": "123",
+                    "github.run_attempt": "2",
+                    "fromJSON(inputs.target).merge": "a" * 40,
+                    "fromJSON(inputs.target).base": "b" * 40,
+                    "fromJSON(inputs.target).number": "17",
+                }
+                wire = {
+                    key: render(codecov["with"][key], with_inputs)
+                    for key in ("name", "files", "flags", "override_commit", "commit_parent", "override_pr")
+                }
+                self.assertEqual(
+                    wire,
+                    {
+                        "name": f"123-2-{flag}",
+                        "files": f"reports/{flag}.lcov",
+                        "flags": flag,
+                        "override_commit": "a" * 40,
+                        "commit_parent": "b" * 40,
+                        "override_pr": "17",
+                    },
+                )
 
 
 class EvidenceWorkflows(unittest.TestCase):

@@ -1,0 +1,33 @@
+name: Upload owner coverage
+description: Upload one validated owner report to Codecov
+inputs:
+  flag:
+    description: Source owner flag
+    required: true
+  reports-dir:
+    description: Directory containing the validated LCOV reports
+    required: true
+  target:
+    description: Verified PR publication target, or an empty object for Main
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.flag }}
+        files: ${{ inputs.reports-dir }}/${{ inputs.flag }}.lcov
+        flags: ${{ inputs.flag }}
+        use_oidc: true
+        disable_search: true
+        fail_ci_if_error: true
+        version: v11.4.0
+        override_commit: ${{ fromJSON(inputs.target).merge }}
+        override_pr: ${{ fromJSON(inputs.target).number }}
+        # A synthetic PR ref, not the workflow's real main ref or a fork-controlled branch name.
+        override_branch: ${{ fromJSON(inputs.target).branch }}
+        commit_parent: ${{ fromJSON(inputs.target).base }}
+        root_dir: ${{ fromJSON(inputs.target).network }}
+        disable_file_fixes: ${{ fromJSON(inputs.target).merge != '' }}
+        plugins: ${{ fromJSON(inputs.target).merge != '' && 'noop' || '' }}

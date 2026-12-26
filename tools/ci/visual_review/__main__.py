@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import resource
 import sys
 from collections.abc import Sequence
@@ -17,26 +16,6 @@ from tools.process import ToolError
 
 WAIT_SECONDS = 45 * 60
 POLL_SECONDS = 30
-
-
-def discover(name: str, event: github.Document) -> tuple[int, str] | None:
-    if name == "workflow_run":
-        run = event["workflow_run"]
-        if (run["event"], run["conclusion"]) != ("pull_request", "success"):
-            return None
-        head = run["head_sha"]
-        if number := github.for_head(head, run["head_branch"], run["head_repository"]["full_name"]):
-            return number, head
-        return None
-    if name == "workflow_dispatch":
-        raw = event["inputs"]["pr_number"]
-        if not re.fullmatch("[1-9][0-9]*", raw):
-            raise ToolError("Visual review: enter a pull request number")
-        number = int(raw)
-        if head := github.current_head(number):
-            return number, head
-        raise ToolError("Visual review: expected an open PR to main")
-    raise ToolError("Visual review: unexpected workflow event")
 
 
 def publish(number: int, head: str) -> None:
@@ -64,7 +43,7 @@ def publish(number: int, head: str) -> None:
 def dispatch(argv: Sequence[str]) -> int:
     if argv == ["discover"]:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        if target := discover(os.environ["GITHUB_EVENT_NAME"], event):
+        if target := github.discover(os.environ["GITHUB_EVENT_NAME"], event):
             number, head = target
             with Path(os.environ["GITHUB_OUTPUT"]).open("a") as destination:
                 print(f"number={number}", file=destination)

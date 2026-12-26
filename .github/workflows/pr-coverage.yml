@@ -1,0 +1,125 @@
+name: Publish PR coverage
+
+on:
+  workflow_run:
+    # Keep the existing signal name so main can still run required reviews during rollout.
+    workflows: [Visual review request]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open PR to main whose RWX coverage should be published
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  discover:
+    if: >-
+      github.repository == 'prism3d-app/prism3d' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.lookup.outputs.number }}
+      head: ${{ steps.lookup.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: lookup
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B -m tools.ci.coverage.pr_publish discover
+
+  collect:
+    needs: discover
+    if: needs.discover.outputs.number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: main-coverage
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    concurrency:
+      group: pr-coverage-collect-${{ needs.discover.outputs.number }}
+      cancel-in-progress: true
+    outputs:
+      merge: ${{ steps.reports.outputs.merge }}
+      base: ${{ steps.reports.outputs.base }}
+      owners: ${{ steps.reports.outputs.owners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install RWX CLI 3.39.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/rwx-cloud/rwx/releases/download/v3.39.0/rwx-linux-x86_64 -o rwx
+          echo '2fac8e7137415b0a9ca504cba2014f17b4f395bb1b530f911fae7688b5773441  rwx' | sha256sum -c -
+          sudo install -m 0755 rwx /usr/local/bin/rwx
+      - name: Verify and collect RWX PR coverage
+        id: reports
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
+          RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
+        run: python3 -B -m tools.ci.coverage.pr_publish collect
+      - name: Transfer validated LCOV to the publish job
+        if: steps.reports.outputs.merge != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0af93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-coverage-${{ steps.reports.outputs.merge }}
+          path: ${{ runner.temp }}/pr-coverage
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    needs: [discover, collect]
+    if: needs.collect.outputs.merge != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    concurrency:
+      group: pr-coverage-publish-${{ needs.discover.outputs.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify and index this tested merge without checkout
+        id: fresh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
+          PR_MERGE: ${{ needs.collect.outputs.merge }}
+          PR_BASE: ${{ needs.collect.outputs.base }}
+        run: python3 -B -m tools.ci.coverage.pr_publish prepare
+      - name: Read validated LCOV from this workflow run
+        if: steps.fresh.outputs.target != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-coverage-${{ needs.collect.outputs.merge }}
+          path: ${{ runner.temp }}/pr-coverage
+          digest-mismatch: error
+      - name: Publish coverage for the tested merge
+        if: steps.fresh.outputs.target != ''
+        uses: ./.github/actions/publish-coverage
+        with:
+          owners: ${{ needs.collect.outputs.owners }}
+          reports-dir: ${{ runner.temp }}/pr-coverage
+          target: ${{ steps.fresh.outputs.target }}

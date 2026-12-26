@@ -161,13 +161,28 @@ length and SHA-256. If interrupted, retry the same operation:
 | Reserved | Copy only from the original live version and binding. |
 | Staged or verified | Verify the same candidate again, never overwrite it. |
 | Staging without a confirmed result | Report `Uncertain`; keep the charge and do not repeat I/O. |
+| Switched | Return the saved result without opening either backend. |
 
 The owner cannot publish or abandon the private copy through the ordinary
-write port. The source remains authoritative; an outstanding transfer blocks
-physical reclamation even if the owner releases its live reference. Policy
-changes stop further preparation, not the protection of existing copies.
-Switching placement and retiring or reconciling outstanding transfers are
-separate work. No packaged release starts these operations.
+write port. The source stays authoritative until `switch_transfer` succeeds.
+
+### Switching a finalized version
+
+Migration 12 adds a nullable backing object ID to the original publication.
+Existing publications keep serving their own bytes. The owner must confirm
+the selection is still authorized before requesting a switch. Storage opens
+the source and rechecks the destination bytes, then conditionally sets the
+backing ID in one statement against the live publication, verified candidate,
+transfer request, policy and owner assignment. The original `ObjectRef`,
+write receipts and owner release path do not change.
+
+After an ambiguous result, check `transfer_status` with the exact request.
+`Verified` still needs an authorized switch; `Switched` is a historical
+receipt, not proof of current availability. Admitted readers keep their
+original version. New reads use only the selected backing, even if it goes
+offline. Neither a switch nor a release frees either charge: the transfer
+continues to protect the original, and the private copy is not independently
+releasable. Transfer retirement and background execution are separate work.
 
 ### Staging and publication
 

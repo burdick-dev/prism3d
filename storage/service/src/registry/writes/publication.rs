@@ -1,7 +1,8 @@
 use std::ops::Deref;
 
 use prism3d_contracts::storage::objects_v1::{
-    ByteRange, ByteStream, ObjectRef, OwnerGrant, OwnerId, ReleaseRequest, StorageError, WriteId,
+    ByteRange, ByteStream, ObjectId, ObjectRef, OwnerGrant, OwnerId, ReleaseRequest, StorageError,
+    WriteId,
 };
 
 use super::reader::RangeReader;
@@ -69,35 +70,43 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         range: ByteRange,
     ) -> Result<Box<dyn ByteStream>, StorageError> {
         let owner = self.access.authorize(grant)?;
-        let write = self.live(owner, reference).await?;
-        if !range.fits(reference.content.bytes) {
-            return Err(StorageError::InvalidRange);
+        loop {
+            let write = self.live(owner, reference).await?;
+            if !range.fits(reference.content.bytes) {
+                return Err(StorageError::InvalidRange);
+            }
+            let destination = self.destination(owner, write.location()).await?;
+            let reader = RangeReader::open(
+                &self.registry.readers,
+                owner,
+                destination,
+                write.reference()?,
+                range,
+                saved_stamp(&write)?,
+            )
+            .await?;
+            if let Some(reader) = self
+                .admit_reader(owner, reference, write.object(), reader)
+                .await?
+            {
+                return Ok(reader);
+            }
         }
-        let destination = self.destination(owner, write.location()).await?;
-        let stamp = saved_stamp(&write)?;
-        let reader = RangeReader::open(
-            &self.registry.readers,
-            owner,
-            destination,
-            reference,
-            range,
-            stamp,
-        )
-        .await?;
-        self.admit_reader(owner, reference, reader).await
     }
 
     async fn admit_reader(
         &self,
         owner: OwnerId,
         reference: ObjectRef,
+        backing: ObjectId,
         reader: RangeReader,
-    ) -> Result<Box<dyn ByteStream>, StorageError> {
-        // Checking again with the pin held orders admission against release.
-        // A release before this decision rejects the open. One after it does
-        // not affect this FD or stop the stream.
-        self.live(owner, reference).await?;
-        Ok(Box::new(reader))
+    ) -> Result<Option<Box<dyn ByteStream>>, StorageError> {
+        // Order admission with the pin held. Release rejects the open; a
+        // switch before admission requires reopening on the new backing.
+        if self.live(owner, reference).await?.object() != backing {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(reader)))
     }
 
     /// Record the owner's irrevocable logical release, without reclaiming bytes.
@@ -139,7 +148,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             return Err(StorageError::Missing);
         }
         match_reference(&write, reference)?;
-        Ok(write)
+        self.registry.store.backing(write).await
     }
 
     async fn lookup(&self, owner: OwnerId, reference: ObjectRef) -> Result<Write, StorageError> {
@@ -245,7 +254,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            objects.admit_reader(owner, reference, reader).await.err(),
+            objects
+                .admit_reader(owner, reference, reference.object, reader)
+                .await
+                .err(),
             Some(StorageError::Missing)
         );
         assert!(registry.readers.is_empty());

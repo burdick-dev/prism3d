@@ -14,6 +14,9 @@ use super::super::s3::Host;
 use super::reclaim::Coordinator;
 use super::*;
 
+#[path = "switch.rs"]
+mod switch;
+
 const AGE: Duration = Duration::from_secs(60);
 
 async fn single_slot(fixture: &super::super::common::Fixture) -> LocalRegistry {

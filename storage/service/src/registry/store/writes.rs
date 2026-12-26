@@ -14,6 +14,7 @@ mod publication;
 mod reclaim;
 mod transfer;
 pub(in crate::registry) use reclaim::Reclaim;
+pub(in crate::registry) use transfer::Transfer;
 
 const WRITES: &str = "storage_writes";
 const WRITE_COLUMNS: [&str; 8] = [
@@ -55,6 +56,7 @@ pub(in crate::registry) struct Write {
     owner_id: Uuid,
     write_id: Uuid,
     object_id: Uuid,
+    backing_object_id: Option<Uuid>,
     location_id: Uuid,
     pub bytes: i64,
     pub sha256: Vec<u8>,
@@ -124,11 +126,12 @@ impl Store {
     ) -> Result<Option<Write>, StorageError> {
         let mut select = Query::select();
         select
-            .columns(
-                WRITE_COLUMNS
-                    .into_iter()
-                    .chain(["disposition", "release_id", "reclaim"]),
-            )
+            .columns(WRITE_COLUMNS.into_iter().chain([
+                "disposition",
+                "release_id",
+                "reclaim",
+                "backing_object_id",
+            ]))
             .expr_as(transfer::is_candidate(), "is_transfer")
             .from(WRITES)
             .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))

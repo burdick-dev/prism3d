@@ -99,6 +99,28 @@ impl Destination {
         }
     }
 
+    /// Hold a freshly verified candidate through the placement decision.
+    /// Remote reads already hash the entire private spool.
+    pub(super) async fn verified_copy(
+        self,
+        reference: ObjectRef,
+        stamp: file::Stamp,
+    ) -> Result<Candidate, StorageError> {
+        let local = matches!(self, Self::Local(_));
+        let (candidate, ()) = self.readable(reference, stamp, ()).await?;
+        if !local {
+            return Ok(candidate);
+        }
+        file::blocking(move || {
+            if file::digest(&candidate.file, candidate.bytes)? != reference.content.sha256 {
+                return Err(StorageError::Unverified);
+            }
+            file::confirm(&candidate.file, candidate.bytes, candidate.stamp)?;
+            Ok(candidate)
+        })
+        .await
+    }
+
     /// Keep the pin with the worker preparing the exact readable backing even
     /// when its caller drops the open future.
     pub(super) async fn readable<P: Send + 'static>(

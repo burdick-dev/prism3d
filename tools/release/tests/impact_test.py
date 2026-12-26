@@ -103,7 +103,9 @@ class ImpactTest(unittest.TestCase):
         self.assert_impact(
             {"workshop"},
             "compose.yaml",
+            "deploy/compose/managed-clips.yaml",
             "deploy/compose/postgres.yaml",
+            "deploy/charts/prism3d/templates/clip-storage.yaml",
             "deploy/charts/prism3d/Caddyfile",
             "deploy/container/entrypoint.sh",
         )

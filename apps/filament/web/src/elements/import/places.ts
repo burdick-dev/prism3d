@@ -151,7 +151,7 @@ function newPlace(row: PlaceRow, spools: string) {
       ${
         picked === "new" && !editing
           ? html`
-        <button type="button" class="filament-import-link" aria-label=${`Rename ${location.text}`}
+        <button type="button" class="link-chip" aria-label=${`Rename ${location.text}`}
           @click=${() => rename.start(location.text)}>Rename</button>`
           : nothing
       }

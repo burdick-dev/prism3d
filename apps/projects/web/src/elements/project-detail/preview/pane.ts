@@ -74,7 +74,7 @@ export class PreviewPane {
     const legacy = revision.id === project.revision_id && isPrintProject(project) && !project.original;
     const href = asset(projectDownload({ id: project.id, revision_id: revision.id }, legacy ? "rebuilt" : "original"));
     return html`<div class="revision-preview">${this.content(revision.file_name)}</div>
-      <a class="project-chip preview-download" href=${href} download>${legacy ? "Download 3MF" : "Download original"}</a>`;
+      <a class="link-chip" href=${href} download>${legacy ? "Download 3MF" : "Download original"}</a>`;
   }
 
   private content(name: string) {

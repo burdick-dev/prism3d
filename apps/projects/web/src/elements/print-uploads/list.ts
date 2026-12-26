@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { projectLink, uploadAddress, WORKSPACE } from "../../screen/navigation";
+import { projectLink, UPLOADS, uploadAddress, WORKSPACE } from "../../screen/navigation";
 import { type Attempt, type PrintUpload, UploadRefused } from "./api";
 import { status } from "./status";
 import { action, aside, detailTitle, frame, listTitle, uploadBanner } from "./views";
@@ -9,13 +9,14 @@ type Picker = { select: (event: Event) => void; choose: () => void; retry: () =>
 
 export function uploadRows(uploads: PrintUpload[], send: Send | undefined, { select, choose, retry }: Picker) {
   return frame(
+    "list",
     listTitle,
     html`<section class="card projects-print-uploads-panel" aria-label="Uploads">
       ${
         uploads.length
           ? html`<ul class="projects-print-uploads-list">${uploads.map(
               (upload) => html`<li>
-          ${projectLink(uploadAddress(upload.id), upload.original.file_name, { className: "projects-print-uploads-link" })}
+          ${projectLink(uploadAddress(upload.id), upload.original.file_name)}
           <p class="projects-print-uploads-note">${status(upload)}</p>
         </li>`,
             )}</ul>`
@@ -28,8 +29,9 @@ export function uploadRows(uploads: PrintUpload[], send: Send | undefined, { sel
   );
 }
 
-export function failure(signIn: boolean, retry: () => void) {
+export function failure(signIn: boolean, retry: () => void, path = UPLOADS) {
   return frame(
+    path === UPLOADS ? "list" : "detail",
     listTitle,
     html`<section class="card projects-print-uploads-panel">
       ${
@@ -44,6 +46,7 @@ export function failure(signIn: boolean, retry: () => void) {
 
 export function missing() {
   return frame(
+    "detail",
     detailTitle,
     html`<section class="card projects-print-uploads-panel">
       <h2 class="projects-print-uploads-heading">This upload isn't available</h2>

@@ -110,8 +110,8 @@ function projectPicker(view: PickerView, project: Project | undefined, kind: Ref
       @click=${() => choose(key)}>${kinds[key]}</button>`,
     )}
     ${kind ? choices(view.reads, project.id, kind, pick) : nothing}
-    <a class="projects-my-designs-text-link" target="_blank" rel="noreferrer"
-      href=${projectsHref(page, projectAddress(project.id))}>View project ↗</a>`;
+    <a class="link-chip" target="_blank" rel="noreferrer"
+      href=${projectsHref(page, projectAddress(project.id))}>View project <span aria-hidden="true">↗</span></a>`;
 }
 
 function choices(reads: DesignReads, project_id: string, kind: ReferenceKind, onPick: (target: LibraryTarget) => void) {

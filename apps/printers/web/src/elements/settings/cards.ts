@@ -187,7 +187,7 @@ export function overlayShortcut(href: string, navigate: (href: string) => void) 
   return html`<section class="settings-card settings-page-card" aria-label="Streaming overlays" id="streaming-overlays" tabindex="-1">
     ${settingsHeading("Streaming overlays", "Workshop", undefined, "Share one printer’s camera and selected details with OBS.")}
     ${learnMore(settingsHelp["streaming-overlays"])}
-    <a class="streaming-settings-link printers-settings-link" href=${href} @click=${(e: MouseEvent) => {
+    <a class="link-chip" href=${href} @click=${(e: MouseEvent) => {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       navigate(href);

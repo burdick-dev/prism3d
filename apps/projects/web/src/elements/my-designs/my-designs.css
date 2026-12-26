@@ -270,10 +270,6 @@ projects-my-designs .projects-my-designs-recent {
   overflow-wrap: anywhere;
 }
 
-projects-my-designs .projects-my-designs-text-link {
-  color: var(--accent);
-  font: var(--type-body-strong);
-}
 @media (max-width: 719px) {
   projects-my-designs .projects-my-designs-panels {
     grid-template-columns: minmax(0, 1fr);

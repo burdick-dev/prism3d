@@ -8,7 +8,7 @@ interface Controls {
   readonly field?: Locator;
   readonly checkbox?: Locator;
   readonly toggle?: Locator;
-  readonly chip?: readonly [Locator, Locator];
+  readonly chip?: readonly [unselected: Locator, selected?: Locator];
   readonly badge?: Locator;
 }
 
@@ -61,9 +61,9 @@ export async function checkControls(page: Page, usage: string, controls: Control
   if (controls.checkbox) await selections(page, usage, "Checkbox", controls.checkbox);
   if (controls.toggle) await selections(page, usage, "Toggle", controls.toggle);
   if (controls.chip) {
-    for (const [index, root] of controls.chip.entries()) {
-      await checkComponent(page, usage, "Chip", `selected=${index === 1}`, { root, label: root });
-    }
+    const [idle, selected] = controls.chip;
+    await checkComponent(page, usage, "Chip", "selected=false", { root: idle, label: idle });
+    if (selected) await checkComponent(page, usage, "Chip", "selected=true", { root: selected, label: selected });
   }
   const root = controls.badge;
   if (root) await checkComponent(page, usage, "Badge", "kind=type", { root, label: root });

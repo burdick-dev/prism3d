@@ -29,12 +29,6 @@ printers-fleet .printers-fleet-actions {
   justify-content: end;
 }
 
-printers-fleet .printers-fleet-timelapses {
-  font: var(--type-body);
-  color: var(--ink);
-  text-underline-offset: 0.2em;
-}
-
 printers-fleet .printers-fleet-short,
 printers-fleet .printers-fleet-search-label {
   display: none;

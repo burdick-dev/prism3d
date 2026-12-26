@@ -191,6 +191,6 @@ function listing(result: ListingResult, name: string) {
       <div><strong>${listingTitle(result)}</strong>${result.snippet ? html`<p>${result.snippet}</p>` : nothing}</div>
     </div>
     <div><p>${downloadStep(name)} Sign in there if needed, then return here.</p>
-      ${href ? html`<a class=${intakeClass("listing-link")} href=${href} target="_blank" rel="noreferrer">Open ${name} <span aria-hidden="true">↗</span></a>` : nothing}
+      ${href ? html`<a class="external-link" href=${href} target="_blank" rel="noreferrer">Open ${name} <span aria-hidden="true">↗</span></a>` : nothing}
     </div>`;
 }

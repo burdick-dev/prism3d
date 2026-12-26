@@ -125,21 +125,6 @@ printers-timelapses .printers-timelapses-link {
   text-decoration: none;
 }
 
-printers-timelapses button.printers-timelapses-link,
-printers-timelapses .printers-timelapses-danger-link {
-  color: var(--accent);
-  background: transparent;
-  border: 0;
-  padding: 0;
-  font-size: 0.85rem;
-  justify-self: start;
-  text-decoration: underline;
-}
-
-printers-timelapses .printers-timelapses-danger-link {
-  color: var(--danger);
-}
-
 printers-timelapses .printers-timelapses-danger {
   background: var(--danger);
   color: var(--on-accent);
@@ -156,28 +141,12 @@ printers-timelapses .printers-timelapses-chip[aria-pressed="false"]:hover {
   background: var(--sunken);
 }
 
-printers-timelapses .printers-timelapses-back,
-printers-timelapses .printers-timelapses-back-link {
-  padding: 0;
-  border: 0;
-  color: var(--muted);
-  background: transparent;
-  font: var(--type-body);
-  text-decoration: none;
-}
-
 printers-timelapses .printers-timelapses-back {
-  display: flex;
-  gap: var(--space-10);
   margin: 0 0 0.875rem;
 }
 
-printers-timelapses a.printers-timelapses-back:hover,
-printers-timelapses button.printers-timelapses-back:hover,
-printers-timelapses .printers-timelapses-back-link:hover,
-printers-timelapses button.printers-timelapses-link:hover {
-  cursor: pointer;
-  text-decoration: underline;
+printers-timelapses p.printers-timelapses-back {
+  color: var(--muted);
 }
 
 printers-timelapses .printers-timelapses-chips {

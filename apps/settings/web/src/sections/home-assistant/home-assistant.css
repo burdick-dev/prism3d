@@ -234,10 +234,6 @@ settings-page .settings-page-ha-link {
   text-align: start;
 }
 
-settings-page .settings-page-ha-link:not(:disabled):hover {
-  text-decoration: underline;
-}
-
 settings-page .settings-page-ha-sensors {
   display: grid;
   gap: var(--space-8);

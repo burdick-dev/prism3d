@@ -11,7 +11,12 @@ test("capture My Spools with stocked and running-low rows", async ({ context, pa
   const group = page.getByRole("region", { name: "Polymaker PolyTerra PLA" });
   await expect(group.getByRole("listitem")).toHaveCount(2);
   await expect(page.getByRole("link", { name: "Prusa Orange" })).toBeVisible();
-  const sources = ["apps/filament/web/src/my-spools/group.ts", "apps/filament/web/src/my-spools/cards.css"];
+  const sources = [
+    "apps/filament/web/src/my-spools/group.ts",
+    "apps/filament/web/src/my-spools/cards.css",
+    "apps/filament/web/src/link.ts",
+    "shared/web/links.css",
+  ];
   const row = (name: string) => group.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
   await capture(page, info, "my-spools", {
     "spool-group": { locator: group, sources },

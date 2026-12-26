@@ -24,6 +24,7 @@ projects-project-detail .projects-project-detail-browser {
 
 projects-project-detail .projects-project-detail-browser-group,
 projects-project-detail .projects-project-detail-browser-mode,
+projects-project-detail .projects-project-detail-revision-links,
 projects-project-detail .projects-project-detail-revision,
 projects-project-detail .projects-project-detail-session {
   margin: 0;

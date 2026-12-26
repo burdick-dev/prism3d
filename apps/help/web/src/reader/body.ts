@@ -1,7 +1,7 @@
 import type { InstalledApp, Resource } from "@prism3d/shared/runtime";
 import { helpId, imageFile } from "../../../../../shared/web/src/help/page";
 import type { HelpPublication } from "../../../../../shared/web/src/help/publication";
-import { resolveLink } from "./links";
+import { resolveLinks } from "./links";
 import { readAsset } from "./publication";
 
 const tags = new Set([
@@ -56,7 +56,7 @@ function checkedBody(html: string, apps: readonly InstalledApp[]) {
     if (tag === "code") node.removeAttribute("class");
     if (tag === "aside") node.setAttribute("role", "note");
   }
-  for (const link of fragment.querySelectorAll("a")) resolveLink(link, apps);
+  resolveLinks(fragment, apps);
   return fragment;
 }
 

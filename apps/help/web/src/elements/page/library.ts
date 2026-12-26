@@ -102,7 +102,7 @@ class HelpLibrary extends LitElement {
       ${
         query
           ? nothing
-          : html`<a class="help-page-back" href=${appHref("/help")}>‹ Help</a>
+          : html`<a class="help-page-back link-chip" href=${appHref("/help")}>‹ Help</a>
         <h1 class="help-page-not-found">This help page isn’t here</h1>
         <p class="help-page-message">The link may come from a different version of Prism3D.
           Help in the app always matches the version that is installed.</p>`
@@ -112,7 +112,7 @@ class HelpLibrary extends LitElement {
         query
           ? nothing
           : html`<p class="help-page-message">
-        <a class="help-page-docs" href=${`${siteOrigin}/docs/`} target="_blank" rel="noopener noreferrer">Docs on prism3d.app ↗</a>
+        <a class="external-link" href=${`${siteOrigin}/docs/`} target="_blank" rel="noopener noreferrer">Docs on prism3d.app <span aria-hidden="true">↗</span></a>
         <small>(opens prism3d.app · needs internet)</small></p>`
       }
     </div>`;
@@ -123,16 +123,16 @@ class HelpLibrary extends LitElement {
     const card = Object.entries(group.source.settingsHelp ?? {}).find(([, target]) => target === page?.id)?.[0];
     const home = appHref("/help");
     const back = `${home}#group-${group.id}`;
-    return html`<a class="help-page-back" href=${back}>‹ ${group.source.label}</a>
+    return html`<a class="help-page-back link-chip" href=${back}>‹ ${group.source.label}</a>
       <p class="help-page-trail">
-        <a class="help-page-crumb" href=${home}>Help</a> ›
-        <a class="help-page-crumb" href=${back}>${group.source.label}</a>
+        <a class="link-chip" href=${home}>Help</a> ›
+        <a class="link-chip" href=${back}>${group.source.label}</a>
       </p>
       ${
         page
           ? html`<help-article-view .runtime=${this.runtime} .page=${page}
           .source=${group.source} .section=${fragment()}></help-article-view>
-        ${card ? html`<a class="help-page-docs" href=${appHref(`/settings#${card}`)}>Open Settings →</a>` : nothing}`
+        ${card ? html`<a class="link-chip" href=${appHref(`/settings#${card}`)}>Open Settings →</a>` : nothing}`
           : group.state()
       }`;
   }

@@ -24,7 +24,7 @@ class ReusableCard extends LitElement {
     const { value, error } = readValue(this.types.value);
     return html`<section class="filament-places-card filament-places-reusable place-card reusable-card" aria-label="Reusable spools">
       ${placeHead("Reusable spools", "Empty spools a refill can go on")}
-      ${addType({ label: "+ Type", className: "text-link filament-places-reusable-type reusable-type", scope: "filament-places" })}
+      ${addType({ label: "+ Type", className: "link-chip filament-places-reusable-type reusable-type", scope: "filament-places" })}
       ${
         error
           ? banner(

@@ -112,7 +112,12 @@ test("capture every General card an Admin sees", async ({ page }, info) => {
   await expect(network.getByRole("article", { name: "Workshop proxy" })).toBeVisible();
 
   const root = "apps/settings/web/src";
-  const shared = [`${root}/elements/page/page.css`, "shared/web/document.css"];
+  const shared = [
+    `${root}/elements/page/page.css`,
+    "shared/web/document.css",
+    "shared/web/help-controls.css",
+    "shared/web/links.css",
+  ];
   const section = (name: string, view: string, css: string) => [
     `${root}/sections/${name}/${view}`,
     `${root}/sections/${name}/${css}`,

@@ -88,7 +88,7 @@ class DetectionDialog extends DryerEditor {
       ${
         dryer.power_linked
           ? fact("Meter", `${dryer.meter_name ?? "Linked meter"} · power in watts`)
-          : html`<p>Link a power meter in <a href=${appHref("/settings")}>Settings → General → Home Assistant</a>.</p>`
+          : html`<p>Link a power meter in <a class="link-chip" href=${appHref("/settings")}>Settings → General → Home Assistant</a>.</p>`
       }
       <div class=${sessionActionsClass}>
         <button type="button" class=${secondaryClass} @click=${this.close}>Close</button>

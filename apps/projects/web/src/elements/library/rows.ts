@@ -37,10 +37,7 @@ function savedProject(project: Project, cover: Cover) {
   return html`<li class="projects-library-record">
     ${projectCover(project, cover)}
     <div class="projects-library-summary">
-      <h3 class="projects-library-subtitle">${projectLink(projectAddress(project.id), project.title, {
-        className: "projects-library-link",
-        page: cover.page,
-      })}</h3>
+      <h3 class="projects-library-subtitle">${projectLink(projectAddress(project.id), project.title, { page: cover.page })}</h3>
       <p class="projects-library-row-note">${[source.name, project.creator].filter(Boolean).join(" · ")}</p>
       <p class="projects-library-file-meta">Initial file license: ${project.license || "Unknown"}</p>
       ${description ? html`<p class="projects-library-excerpt">${description}</p>` : nothing}

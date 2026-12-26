@@ -18,15 +18,6 @@ printers-streaming-overlays .printers-streaming-overlays-path {
   margin-bottom: var(--space-10);
 }
 
-printers-streaming-overlays .printers-streaming-overlays-back {
-  color: inherit;
-  text-decoration: none;
-}
-
-printers-streaming-overlays .printers-streaming-overlays-back:hover {
-  text-decoration: underline;
-}
-
 printers-streaming-overlays .printers-streaming-overlays-tab-list,
 printers-streaming-overlays .printers-streaming-overlays-tabs,
 printers-streaming-overlays .printers-streaming-overlays-failure,

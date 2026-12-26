@@ -64,6 +64,9 @@ test("Project file filters, snapshot controls and file type match the Figma comp
     route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
   );
   await page.goto(`/library/${project.id}`);
+  await checkControls(page, "projects-project-detail:jumps", {
+    chip: [page.getByRole("link", { name: "Browse files" })],
+  });
   await page.getByRole("button", { name: "Snapshots" }).click();
   const filters = page.getByRole("navigation", { name: "File browser" });
   await filters.getByRole("button", { name: "Pinned" }).click();

@@ -64,14 +64,6 @@ filament-spool-detail .filament-spool-detail-drying-readings {
   overflow-wrap: anywhere;
 }
 
-filament-spool-detail .filament-spool-detail-drying-correct {
-  align-self: flex-start;
-  min-height: 36px;
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 filament-spool-detail .filament-spool-detail-drying-session-fact {
   display: flex;
   flex-direction: column;
@@ -177,12 +169,6 @@ filament-spool-detail .filament-spool-detail-drying-chip-detail {
   overflow-wrap: anywhere;
 }
 
-filament-spool-detail .filament-spool-detail-drying-remove {
-  color: var(--muted);
-  font: var(--type-secondary);
-  text-decoration: none;
-}
-
 filament-spool-detail .filament-spool-detail-drying-pick {
   padding: var(--space-10) 14px;
   border: 1px dashed var(--line);
@@ -219,10 +205,6 @@ filament-spool-detail .filament-spool-detail-drying-suggestion-note {
 }
 
 @media (max-width: 719px) {
-  filament-spool-detail .filament-spool-detail-drying-correct {
-    min-height: 44px;
-  }
-
   filament-spool-detail .filament-spool-detail-drying-timing {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

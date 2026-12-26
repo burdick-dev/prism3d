@@ -24,21 +24,6 @@ filament-places .filament-places-printer-label {
   gap: var(--space-4);
 }
 
-filament-places .filament-places-printer-link {
-  flex: 1;
-  min-width: 0;
-  color: var(--ink);
-  font: var(--type-body-strong);
-  text-decoration: none;
-}
-
-filament-places .filament-places-holder-link {
-  color: inherit;
-  text-decoration: none;
-}
-filament-places .filament-places-holder-link:hover {
-  text-decoration: underline;
-}
 filament-places .filament-places-printer-detail {
   color: var(--muted);
   font: var(--type-secondary);
@@ -54,15 +39,6 @@ filament-places .filament-places-reported {
   font: var(--type-label);
   font-weight: 500;
   letter-spacing: 0.06em;
-}
-
-filament-places button.filament-places-reported {
-  align-self: flex-start;
-  padding: 0;
-  background: none;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 filament-places .filament-places-slot-reading {

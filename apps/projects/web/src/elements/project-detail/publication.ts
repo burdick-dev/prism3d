@@ -108,7 +108,7 @@ export class Publication {
   ) {
     const publish = project.can_move && (!shown?.ready || failed);
     return html`<div class="projects-project-detail-chips">
-      ${shown?.published ? html`<a class="projects-project-detail-link" href=${asset(`${projectApi(project.id)}/project.json`)} download>Download project.json</a>` : nothing}
+      ${shown?.published ? html`<a class="link-chip" href=${asset(`${projectApi(project.id)}/project.json`)} download>Download project.json</a>` : nothing}
       ${
         publish
           ? html`<button type="button" class="projects-project-detail-chip" ?disabled=${this.writing}

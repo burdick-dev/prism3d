@@ -111,6 +111,6 @@ export class FilamentCombobox {
 function noMatches({ offerBlank = true, onStart }: Options) {
   return html`<p class="hint" role="status" aria-label="No catalog filament matches">
     No catalog filament matches.
-    ${offerBlank ? html`<button type="button" class="text-link" @click=${() => onStart({ kind: "blank" })}>Start blank</button>` : nothing}
+    ${offerBlank ? html`<button type="button" class="link-chip" @click=${() => onStart({ kind: "blank" })}>Start blank</button>` : nothing}
   </p>`;
 }

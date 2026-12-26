@@ -81,7 +81,7 @@ export const element = class FilamentPlaceDetail extends LitElement {
   protected override render() {
     const { value, error } = readValue(this.place.value);
     const hidden = value && inPrinter(value.place) && !capabilities().printers;
-    return html`${link(PLACES, "← Places", { className: "back" })}
+    return html`${link(PLACES, "← Places")}
       ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(!!hidden, !!error)}`;
   }
 

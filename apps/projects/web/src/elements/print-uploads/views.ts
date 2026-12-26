@@ -6,17 +6,14 @@ import { keptReason, onDay, recoverableUntil, soon, status } from "./status";
 
 export const listTitle = "Your print uploads";
 export const detailTitle = "Print upload";
-export const discardTitle = "Discard this upload?";
+const discardTitle = "Discard this upload?";
 
-export function frame(title: string, content: unknown) {
+export function frame(view: "list" | "detail", title: string, content: unknown) {
   return html`<div class="projects-print-uploads-frame">
     <nav aria-label="Breadcrumb" class="projects-print-uploads-trail">
-      ${projectLink(WORKSPACE, "Workspace", { className: "projects-print-uploads-link" })}
+      ${projectLink(WORKSPACE, "Workspace")}
       <span aria-hidden="true">/</span>
-      ${projectLink(UPLOADS, "Print uploads", {
-        className: "projects-print-uploads-link",
-        current: title === listTitle,
-      })}
+      ${view === "list" ? html`<span aria-current="page" tabindex="-1">Print uploads</span>` : projectLink(UPLOADS, "Print uploads")}
     </nav>
     <h1 class="projects-print-uploads-title" tabindex="-1">${title}</h1>
     <div class="projects-print-uploads-panels">${content}</div>
@@ -44,6 +41,7 @@ export function uploadDetails(
 ) {
   const sha = upload.original.sha256;
   return frame(
+    "detail",
     detailTitle,
     html`
     <section class="card projects-print-uploads-panel" aria-label=${upload.original.file_name}>
@@ -57,6 +55,7 @@ export function uploadDetails(
 
 export function confirmation(upload: PrintUpload, { ask, change, busy }: Actions) {
   return frame(
+    "detail",
     discardTitle,
     html`<section class="card projects-print-uploads-panel" aria-label=${upload.original.file_name}>
       <h2 class="projects-print-uploads-heading">${upload.original.file_name}</h2>

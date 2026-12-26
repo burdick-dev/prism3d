@@ -212,10 +212,6 @@ printers-job .printers-job-error-code {
   color: var(--muted);
 }
 
-printers-job .printers-job-error-link {
-  color: inherit;
-}
-
 printers-job .printers-job-announcement {
   position: absolute;
   width: 1px;

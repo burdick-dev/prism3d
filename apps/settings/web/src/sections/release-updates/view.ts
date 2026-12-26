@@ -53,7 +53,7 @@ export function consent(busy: boolean, enable: () => void, cancel: () => void) {
 
 function guidance({ notes, upgrade }: Release, standalone: boolean) {
   return html`
-    <a class="settings-page-release-notes" href=${notes} target="_blank" rel="noopener noreferrer">
+    <a class="external-link settings-page-release-notes" href=${notes} target="_blank" rel="noopener noreferrer">
       Release notes <span aria-hidden="true">↗</span>
     </a>
     <div class="settings-page-release-panel">

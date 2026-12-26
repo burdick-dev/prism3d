@@ -74,7 +74,7 @@ function remaining(percent: number) {
 function source(filament: Filament | undefined) {
   if (!filament?.cataloged) return nothing;
   return html`<p class="printers-filament-source">Details from the
-    <a href="https://openfilamentdatabase.org" target="_blank" rel="noreferrer">Open Filament Database</a>.
+    <a class="external-link" href="https://openfilamentdatabase.org" target="_blank" rel="noreferrer">Open Filament Database <span aria-hidden="true">↗</span></a>.
   </p>`;
 }
 
@@ -82,7 +82,7 @@ function monitoring(edit: DetailOptions["edit"]) {
   return html`<div class="printers-filament-monitoring">
     <strong>${bambuControlCopy.monitoringOnly}</strong>
     <p class="printers-filament-monitoring-copy">Filament details are read-only here. Readings keep updating.</p>
-    ${edit ? html`<button type="button" class="printers-filament-link printers-filament-monitoring-edit" @click=${edit}>Open Edit printer</button>` : nothing}
+    ${edit ? html`<button type="button" class="link-chip printers-filament-monitoring-edit" @click=${edit}>Open Edit printer</button>` : nothing}
   </div>`;
 }
 
@@ -108,7 +108,7 @@ function spoolBox(options: DetailOptions) {
     ${inventory.status === "not-installed" ? notInstalled() : availableSpool(options)}
     ${
       inventory.status === "failed" && readAnswer(inventory)?.spool && !options.slot.unreported
-        ? html`<p class="printers-filament-spool-copy" role="alert">Spool may be out of date. <button type="button" class="printers-filament-link" @click=${retry}>Try again</button></p>`
+        ? html`<p class="printers-filament-spool-copy" role="alert">Spool may be out of date. <button type="button" class="link-chip" @click=${retry}>Try again</button></p>`
         : nothing
     }
   </div>`;
@@ -130,7 +130,7 @@ function availableSpool(options: DetailOptions) {
 
 function unavailable(retry?: () => void) {
   return html`<p class="printers-filament-spool-copy" role="alert" aria-label="Filament unavailable">Your spools can't be read right now.
-    ${retry ? html`<button type="button" class="printers-filament-link" @click=${retry}>Try again</button>` : nothing}
+    ${retry ? html`<button type="button" class="link-chip" @click=${retry}>Try again</button>` : nothing}
   </p>`;
 }
 
@@ -148,14 +148,14 @@ function unmatched(
     ${assign && place ? assignButton("Assign a spool…", () => assign(place)) : nothing}
     ${
       assign
-        ? html`<a class="printers-filament-link spool-action" href=${addFromSlotHref(slot, printerId, tile.unit)}>
+        ? html`<a class="link-chip printers-filament-spool-action" href=${addFromSlotHref(slot, printerId, tile.unit)}>
       ${slot.tag ? "Add this spool →" : "Add a spool →"}</a>`
         : nothing
     }`;
 }
 
 function assignButton(label: string, action: () => void) {
-  return html`<button type="button" class="printers-filament-link spool-action" @click=${action}>${label}</button>`;
+  return html`<button type="button" class="link-chip printers-filament-spool-action" @click=${action}>${label}</button>`;
 }
 
 function spoolLoading() {

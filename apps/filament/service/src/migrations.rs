@@ -1,5 +1,7 @@
 //! Filament's inventory schema is identical in every release.
 
+mod snapshot;
+
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::{PgPool, SqlitePool};
 

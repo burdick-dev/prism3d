@@ -238,6 +238,7 @@ def workspace_change(path: str) -> Selection | None:
             "rustfmt.toml",
             "crates/test-support/*",
             "crates/host-db/*",
+            "shared/snapshots/*",
             "crates/contracts/Cargo.toml",
         ),
     ):

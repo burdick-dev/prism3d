@@ -74,6 +74,8 @@ class ImageBuilds(unittest.TestCase):
         for service in ("printer-rust", "project-rust", "filament-rust", "projects-fixture-rust"):
             self.assertLessEqual(set(STAGES["rust-source"]), set(STAGES[service]))
             self.assertIn("storage/service", STAGES[service])
+            self.assertIn("shared/snapshots", STAGES[service])
+            self.assertIn("!shared/snapshots/tests", STAGES[service])
             self.assertIn("!storage/service/tests", STAGES[service])
             self.assertNotIn("apps/*/service", STAGES[service])
         self.assertIn("apps/projects/service", STAGES["project-rust"])

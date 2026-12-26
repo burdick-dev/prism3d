@@ -1,5 +1,6 @@
 use std::sync::{Arc, RwLock};
 
+use prism3d_contracts::snapshots_v1::OwnerAction;
 use prism3d_contracts::snapshots_v1::{
     CaptureSet, DatabaseFormat, Header, History, Image, Module, ObjectPin, OwnerCapture,
     OwnerImage, OwnerVersion, PinRequest, Product, RegisteredOwner, Release, ReleaseBuild,
@@ -7,6 +8,7 @@ use prism3d_contracts::snapshots_v1::{
     StoragePins, StorageScope, bind_scope,
 };
 use prism3d_contracts::storage::objects_v1::{Content, OwnerId};
+use prism3d_snapshots::Config;
 use prism3d_storage::registry::{
     PinMode, ReclaimTarget, SnapshotCustody, SnapshotPermit, SnapshotPort,
 };
@@ -17,6 +19,70 @@ use super::*;
 
 #[path = "snapshots/recovery.rs"]
 mod recovery;
+
+#[tokio::test]
+async fn registry_image_rejects_a_different_lineage_and_does_not_adopt_owner_pins() {
+    on_both_engines(async |fixture| {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let registry = Arc::new(fixture.connect().await);
+        let location = registry.register(ROOT, "Primary").await.unwrap().id;
+        let owner = Uuid::new_v4().into();
+        let (grant, access) = bind_owner(owner);
+        let object = published(
+            &registry.objects(access),
+            &grant,
+            request(location, BYTES),
+            BYTES,
+        )
+        .await;
+        let host = Handoff::start(&registry).await;
+        host.pin(owner, &[object.reference]).await.unwrap();
+        let namespace = Uuid::new_v4().into();
+        let export = async |lineage| {
+            let port = registry.snapshot(
+                Config {
+                    namespace,
+                    directory: directory.path().canonicalize().unwrap(),
+                    requirements: vec![],
+                },
+                lineage,
+            );
+            let key = SnapshotKey {
+                id: Uuid::new_v4().into(),
+                ..host.key
+            };
+            let result = port
+                .port
+                .capture(&port.grant(key, OwnerAction::Capture), key)
+                .await;
+            port.port
+                .release(&port.grant(key, OwnerAction::Release), key)
+                .await
+                .unwrap();
+            result
+        };
+        assert_eq!(export(Uuid::new_v4()).await, Err(SnapshotError::Diverged));
+        let report = export(registry.installation().await.unwrap().lineage)
+            .await
+            .unwrap();
+        assert_eq!(report.image.owner.module, Module::Storage);
+        assert_eq!(report.image.image.schema_version, SchemaVersion(14));
+        assert!(report.objects.is_empty());
+        assert_eq!(
+            host.pin(owner, &[object.reference])
+                .await
+                .unwrap()
+                .objects
+                .len(),
+            1
+        );
+    })
+    .await;
+}
 
 #[derive(Clone, Copy)]
 struct Evidence {

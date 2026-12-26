@@ -2375,6 +2375,7 @@ dependencies = [
  "prism3d-home-assistant",
  "prism3d-host",
  "prism3d-identity",
+ "prism3d-snapshots",
  "prism3d-storage",
  "reqwest 0.12.28",
  "resvg 0.51.0",
@@ -5040,6 +5041,7 @@ dependencies = [
  "prism3d-contracts",
  "prism3d-home-assistant-protocol",
  "prism3d-http",
+ "prism3d-snapshots",
  "prism3d-storage",
  "rcgen",
  "reqwest 0.12.28",
@@ -5098,6 +5100,7 @@ dependencies = [
  "prism3d-host",
  "prism3d-http",
  "prism3d-identity",
+ "prism3d-snapshots",
  "prism3d-storage",
  "production-service",
  "project-service",
@@ -5212,6 +5215,7 @@ dependencies = [
  "prism3d-home-assistant",
  "prism3d-host-db",
  "prism3d-identity",
+ "prism3d-snapshots",
  "prism3d-storage",
  "reqwest 0.12.28",
  "rusqlite",
@@ -5288,6 +5292,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism3d-snapshots"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "prism3d-contracts",
+ "rusqlite",
+ "rustix",
+ "sea-query",
+ "sea-query-sqlx",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tempfile",
+ "test-support",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "prism3d-storage"
 version = "0.1.0"
 dependencies = [
@@ -5297,6 +5322,7 @@ dependencies = [
  "digest-io",
  "getrandom 0.4.4",
  "prism3d-contracts",
+ "prism3d-snapshots",
  "rustix",
  "sea-query",
  "sea-query-sqlx",
@@ -5334,6 +5360,7 @@ name = "production-service"
 version = "0.1.0"
 dependencies = [
  "prism3d-contracts",
+ "prism3d-snapshots",
  "sea-query",
  "sea-query-sqlx",
  "serde",
@@ -5365,6 +5392,7 @@ dependencies = [
  "image",
  "percent-encoding",
  "prism3d-contracts",
+ "prism3d-snapshots",
  "prism3d-storage",
  "production-service",
  "quick-xml",

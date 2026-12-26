@@ -32,7 +32,7 @@ the transaction gap or drop a predicate to fit the portable API.
 
 | Store operation | PostgreSQL behavior to preserve |
 | --- | --- |
-| Host `snapshots::image::store::postgres` | Use one read-only repeatable-read transaction for the full Host image. `json_build_array` preserves PostgreSQL's row conversion, including arrays and binary fields. SQLite uses its online backup API on a read transaction, not a query over individual tables. |
+| Shared `prism3d_snapshots::store` | Each owner verifies its schema and selects committed references inside the same read-only repeatable-read transaction as its PostgreSQL export. `json_build_array` preserves PostgreSQL's row conversion, including arrays and binary fields. A release fence protects sequence allocations. SQLite inventories the completed online backup, not another live read. |
 | Filament `details::store::lock_refresh` | The transaction-scoped advisory lock serializes catalog refresh across simultaneous starts. |
 | Filament `details::store::save_copies` | A typed JSON recordset and a data-modifying CTE write one batch and derive its history from only the returned updated rows, in spool order. |
 | Filament `details::store::outdated_copies` | JSON text extraction distinguishes a missing copy from a present copy whose catalog version is null. |

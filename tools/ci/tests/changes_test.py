@@ -108,6 +108,7 @@ class Changes(unittest.TestCase):
             ("e2e/owner-database.ts", all_owners),
             ("host/service/src/lib.rs", all_owners),
             ("shared/http/src/lib.rs", all_owners),
+            ("shared/snapshots/src/lib.rs", all_owners),
             ("tools/e2e/sandbox.py", all_owners),
             ("Dockerfile", all_owners),
             ("deploy/compose/postgres.yaml", {"printers", "projects"}),
@@ -189,7 +190,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(result.service, set())
 
     def test_shared_and_workspace_inputs_select_their_language_consumers(self) -> None:
-        for path in ("Cargo.lock", "crates/test-support/build.rs"):
+        for path in ("Cargo.lock", "crates/test-support/build.rs", "shared/snapshots/src/store.rs"):
             with self.subTest(path=path):
                 result = self.plan(path)
                 self.assertEqual(result.service, SERVICES)

@@ -9,6 +9,7 @@ const HISTORY: &str = "timelapse_storage";
 const MEDIA: &str = "timelapse_media";
 
 pub(super) mod retirement;
+mod snapshot;
 
 pub(super) async fn bind(pool: &Pool, lineage: Option<Uuid>) -> sqlx::Result<()> {
     let version = i32::from(VERSION);

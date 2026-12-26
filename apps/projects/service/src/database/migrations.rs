@@ -1,8 +1,53 @@
 //! Admit only the Projects owner schema before applying its SQLx history.
 
-use sqlx::{PgPool, SqlitePool};
+use sqlx::{PgPool, SqlitePool, migrate::Migrator, types::Json};
 
 use crate::StartError;
+
+pub(super) static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
+pub(super) static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
+
+// The first relation is a counter table on SQLite and a sequence on Postgres.
+// Admission and snapshot export must agree on the owner's relations.
+pub(super) const SQLITE_TABLES: &[&str] = &[
+    "discover_check_attempt",
+    "_sqlx_migrations",
+    "community_accounts",
+    "discover_credentials",
+    "discover_searxng",
+    "discover_settings",
+    "projects",
+    "project_artifacts",
+    "project_derivations",
+    "project_design_queues",
+    "project_design_receipts",
+    "project_designs",
+    "project_file_revisions",
+    "project_files",
+    "project_grouped_imports",
+    "project_imports",
+    "project_managed_objects",
+    "project_managed_releases",
+    "project_managed_storage",
+    "project_members",
+    "project_models",
+    "project_production_references",
+    "project_revision_credits",
+    "project_revision_inputs",
+    "project_revision_presentations",
+    "project_snapshot_entries",
+    "project_snapshot_models",
+    "project_snapshot_restores",
+    "project_snapshots",
+    "project_storage_cleanup",
+    "project_storage_locations",
+    "project_storage_settings",
+    "project_usage_reviews",
+    "project_working_directories",
+    "project_working_paths",
+];
+pub(super) const POSTGRES_SEQUENCES: &[&str] = SQLITE_TABLES.split_at(1).0;
+pub(super) const POSTGRES_TABLES: &[&str] = SQLITE_TABLES.split_at(1).1;
 
 pub(super) async fn postgres(pool: &PgPool) -> Result<(), StartError> {
     let mut connection = pool.acquire().await.map_err(StartError::Connect)?;
@@ -18,31 +63,19 @@ pub(super) async fn postgres(pool: &PgPool) -> Result<(), StartError> {
               and not starts_with(n.nspname, 'pg_temp_')
               and not (
                   n.nspname = 'public' and (
-                      (c.relkind = 'r' and c.relname in (
-                          '_sqlx_migrations', 'community_accounts', 'discover_credentials',
-                          'discover_searxng', 'discover_settings', 'projects',
-                          'project_artifacts', 'project_derivations', 'project_design_queues',
-                          'project_design_receipts', 'project_designs', 'project_file_revisions',
-                          'project_files', 'project_grouped_imports', 'project_imports',
-                          'project_managed_objects', 'project_managed_releases', 'project_managed_storage',
-                          'project_members', 'project_models', 'project_production_references',
-                          'project_revision_credits', 'project_revision_inputs',
-                          'project_revision_presentations', 'project_snapshot_entries',
-                          'project_snapshot_models', 'project_snapshot_restores', 'project_snapshots',
-                          'project_storage_cleanup', 'project_storage_locations',
-                          'project_storage_settings', 'project_usage_reviews',
-                          'project_working_directories', 'project_working_paths'
-                      ))
+                      (c.relkind = 'r' and c.relname::text = any($1::text[]))
                       or (c.relkind = 'v' and c.relname in (
                           'project_artifact_retention', 'project_design_list', 'project_library',
                           'project_location_references', 'project_revision_attribution',
                           'project_revision_edges', 'project_revision_lineage', 'project_snapshot_summaries'
                       ))
-                      or (c.relkind = 'S' and c.relname = 'discover_check_attempt')
+                      or (c.relkind = 'S' and c.relname::text = any($2::text[]))
                   )
               )
         )) is true",
     )
+    .bind(POSTGRES_TABLES)
+    .bind(POSTGRES_SEQUENCES)
     .fetch_one(&mut *connection)
     .await
     .map_err(StartError::VerifyDatabase)?;
@@ -50,7 +83,7 @@ pub(super) async fn postgres(pool: &PgPool) -> Result<(), StartError> {
         return Err(StartError::SharedDatabase);
     }
 
-    sqlx::migrate!("./migrations/postgres")
+    POSTGRES
         .run(&mut *connection)
         .await
         .map_err(StartError::Migrate)
@@ -67,20 +100,7 @@ pub(super) async fn sqlite(pool: &SqlitePool) -> Result<(), StartError> {
             where type in ('table', 'view', 'trigger')
               and name not like 'sqlite\\_%' escape '\\'
               and not (
-                (type = 'table' and name in (
-                    '_sqlx_migrations', 'community_accounts', 'discover_check_attempt',
-                    'discover_credentials', 'discover_searxng', 'discover_settings', 'projects',
-                    'project_artifacts', 'project_derivations', 'project_design_queues',
-                    'project_design_receipts', 'project_designs', 'project_file_revisions',
-                    'project_files', 'project_grouped_imports', 'project_imports',
-                    'project_managed_objects', 'project_managed_releases', 'project_managed_storage',
-                    'project_members', 'project_models', 'project_production_references',
-                    'project_revision_credits', 'project_revision_inputs',
-                    'project_revision_presentations', 'project_snapshot_entries',
-                    'project_snapshot_models', 'project_snapshot_restores', 'project_snapshots',
-                    'project_storage_cleanup', 'project_storage_locations', 'project_storage_settings',
-                    'project_usage_reviews', 'project_working_directories', 'project_working_paths'
-                ))
+                (type = 'table' and name in (select value from json_each(?)))
                 or (type = 'view' and name in (
                     'project_artifact_retention', 'project_design_list', 'project_library',
                     'project_location_references', 'project_revision_attribution',
@@ -92,6 +112,7 @@ pub(super) async fn sqlite(pool: &SqlitePool) -> Result<(), StartError> {
               )
         )",
     )
+    .bind(Json(SQLITE_TABLES))
     .fetch_one(&mut *connection)
     .await
     .map_err(StartError::VerifyDatabase)?;
@@ -106,7 +127,7 @@ pub(super) async fn sqlite(pool: &SqlitePool) -> Result<(), StartError> {
     if journal != "wal" {
         return Err(StartError::JournalMode);
     }
-    sqlx::migrate!("./migrations/sqlite")
+    SQLITE
         .run(&mut *connection)
         .await
         .map_err(StartError::Migrate)

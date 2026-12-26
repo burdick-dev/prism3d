@@ -15,6 +15,7 @@ files:
   - crates/prism3d/src/**/*.rs
   - host/service/src/**/*.rs
   - observations/service/src/**/*.rs
+  - shared/snapshots/src/**/*.rs
   - storage/service/src/**/*.rs
 ignores:
   - "**/tests/**"

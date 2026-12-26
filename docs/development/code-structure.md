@@ -41,7 +41,7 @@ shared/                              code more than one app uses
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
-- `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers.
+- `shared/` holds what more than one app uses: the web runtime, design tokens, contract definitions and their stand-ins, the filament rules library, and test helpers. [`shared/snapshots`](../../shared/snapshots/src/lib.rs) implements owner-local export and image custody. Each service keeps its own schema and inventory logic.
 - Nothing under one app's folder is imported by another app. Code two apps need moves to `shared/`, or is reached through a contract.
 - `e2e/`, `tools/`, `deploy/` and `docs/` stay at the root. `e2e/apps/` runs each app in isolation, `*.owner.browser.ts` checks real single-owner packages locally, and the bundled scenarios cover what crosses apps. [Tooling languages](ci.md#tooling-languages) says what `tools/` and `deploy/` hold.
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/printers/service", "apps/production/service", "apps/projects/service", "host/service", "storage/service", "shared/http", "shared/home-assistant", "crates/prism3d", "crates/host-db", "crates/identity", "crates/ai", "crates/home-assistant", "crates/filament", "apps/filament/service", "crates/contracts", "crates/test-support", "crates/observations-bench"]
+members = ["apps/printers/service", "apps/production/service", "apps/projects/service", "host/service", "storage/service", "shared/http", "shared/home-assistant", "shared/snapshots", "crates/prism3d", "crates/host-db", "crates/identity", "crates/ai", "crates/home-assistant", "crates/filament", "apps/filament/service", "crates/contracts", "crates/test-support", "crates/observations-bench"]
 
 [workspace.package]
 edition = "2024"
@@ -8,6 +8,7 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
+prism3d-snapshots = { path = "shared/snapshots" }
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "backend-sqlite"] }
 sea-query-sqlx = { version = "0.9.1", default-features = false }
 

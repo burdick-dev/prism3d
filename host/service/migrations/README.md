@@ -43,7 +43,8 @@ authorization, an active handoff or proof of completed cleanup.
 
 - **[#622](https://github.com/burdick-dev/prism3d/issues/622):** the
   [Host adapter](../../../docs/development/snapshots-v1.md#host-adapter)
-  registers Host once. Host image version 1 checks the SQLx history and
+  registers Host once. The [shared image adapter](../../../docs/development/snapshots-v1.md#image-version-1)
+  checks the SQLx history and
   exports a SQLite online backup or a PostgreSQL logical image from one
   read-only repeatable-read transaction. The latter is JSON Lines, one
   `[table, row]` per record in migration dependency order, including migration

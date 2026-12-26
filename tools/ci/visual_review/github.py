@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from http.client import HTTPSConnection
 from typing import Any
+from urllib.parse import quote
 
 from tools.ci.coverage.from_rwx import REPOSITORY
 from tools.ci.visual_review.rules import Review
@@ -15,6 +16,7 @@ Document = dict[str, Any]
 MAX_RESPONSE = 8 * 1024 * 1024
 RWX_URL = "https://cloud.rwx.com/cloudscape/runs/"
 CHECK = "Visual review"
+PUBLISHED = "Visual review published"
 MARKER = "<!-- prism3d-visual-review -->"
 
 
@@ -64,12 +66,19 @@ def eligible(pr: Document) -> bool:
     )
 
 
-def for_head(head: str) -> int | None:
+def for_head(head: str, branch: str) -> int | None:
     if not re.fullmatch("[0-9a-f]{40}", head):
         return None
     pulls = listing(f"commits/{head}/pulls?per_page=100")
-    numbers = [int(pr["number"]) for pr in pulls if eligible(pr) and pr["head"]["sha"] == head]
+    numbers = [
+        int(pr["number"]) for pr in pulls if eligible(pr) and (pr["head"]["sha"], pr["head"]["ref"]) == (head, branch)
+    ]
     return numbers[0] if len(numbers) == 1 else None
+
+
+def current_head(number: int) -> str | None:
+    pr = request(f"pulls/{number}")
+    return str(pr["head"]["sha"]) if eligible(pr) else None
 
 
 @dataclass(frozen=True)
@@ -100,11 +109,7 @@ def linked(pr: Target) -> Document:
     return pull
 
 
-def target(number: int) -> Target | None:
-    pr = request(f"pulls/{number}")
-    if not eligible(pr):
-        return None
-    head = pr["head"]["sha"]
+def target(number: int, head: str) -> Target | None:
     statuses = listing(f"commits/{head}/statuses?per_page=100")
     for status in statuses:  # Newest first: never fall back past an in-progress retry.
         if status["context"] == "RWX: Prism3D" and status["creator"]["login"] == "rwx-integration[bot]":
@@ -136,15 +141,15 @@ def existing(entries: list[Document]) -> int | None:
     return None
 
 
-def publish_check(pr: Target, review: Review, body: str) -> None:
-    check_id = f"visual-review-{pr.number}"
-    runs = request(f"commits/{pr.head}/check-runs?check_name=Visual%20review&filter=all&per_page=100")
+def publish_check(pr: Target, name: str, conclusion: str, title: str, summary: str) -> None:
+    check_id = f"{name.lower().replace(' ', '-')}-{pr.number}"
+    runs = request(f"commits/{pr.head}/check-runs?check_name={quote(name)}&filter=all&per_page=100")
     payload = {
-        "name": CHECK,
+        "name": name,
         "external_id": check_id,
         "status": "completed",
-        "conclusion": review.verdict.value,
-        "output": {"title": f"{CHECK}: {review.verdict.name.lower()}", "summary": body},
+        "conclusion": conclusion,
+        "output": {"title": title, "summary": summary},
     }
     for check in runs["check_runs"]:
         if check["app"]["slug"] == "github-actions" and check["external_id"] == check_id:
@@ -153,12 +158,14 @@ def publish_check(pr: Target, review: Review, body: str) -> None:
     send("check-runs", "POST", payload | {"head_sha": pr.head})
 
 
-def publish(pr: Target, review: Review, body: str, comment: int | None) -> None:
-    if target(pr.number) != pr:
-        return
-    publish_check(pr, review, body)
+def publish(pr: Target, review: Review, body: str, comment: int | None) -> bool:
+    if current_head(pr.number) != pr.head or target(pr.number, pr.head) != pr:
+        return False
+    publish_check(pr, CHECK, review.verdict.value, f"{CHECK}: {review.verdict.name.lower()}", body)
     message = {"body": f"{MARKER}\n{body}"}
     if comment:
         send(f"issues/comments/{comment}", "PATCH", message)
     else:
         send(f"issues/{pr.number}/comments", "POST", message)
+    publish_check(pr, PUBLISHED, "success", PUBLISHED, "See the advisory Visual review check and PR comment.")
+    return True

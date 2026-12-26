@@ -931,20 +931,30 @@ retention. A missing or expired artifact isn't an empty report. The `selection` 
 
 #### Visual review
 
-The [reviewer](../../.github/workflows/visual-review.yml) runs outside RWX. A terminal
-`RWX: Prism3D` commit `status` wakes it; an `issue_comment` can request a fresh decision.
-Both events use the default branch. Both jobs check out `refs/heads/main` without persisted
-credentials. Neither checks out or runs the PR. Forks get no verdict: RWX doesn't run for
-them and the reviewer checks the head repository.
+The [request workflow](../../.github/workflows/visual-review-request.yml) runs on PR open, reopen
+and new commits to the PR. It has no token permissions, checkout or secrets. The
+[reviewer](../../.github/workflows/visual-review.yml) starts from its completion or by manual
+dispatch. It does not subscribe to comments or repository-wide commit statuses. Both reviewer
+jobs check out `refs/heads/main` without persisted credentials. Neither checks out or runs the PR.
+Forks get no verdict: RWX doesn't run for them and the reviewer checks the head repository.
 
-The read-only job identifies an open PR to `main`. Writers serialize per PR, read the current
-head again and follow only the newest status from `rwx-integration[bot]` to its RWX run.
+The read-only job identifies an open PR to `main` and pins the requested head. Writers serialize
+per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from `rwx-integration[bot]`
+on that head to go terminal. They stop if the PR closes or its head changes. A pending retry
+never falls back to an older run. If the wait times out, rerun the reviewer after RWX finishes.
 The writer reuses the `main`-only `main-coverage` environment because it already holds
 `RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
 GitHub's workflow token reads contents, issues and statuses and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
 **Visual review** check per head. A fail verdict shows a red **failure** on the PR, but
-doesn't fail the publishing job or block merging. The check is not required.
+doesn't fail the publishing job or block merging. After both writes succeed, the publisher
+records **Visual review published** on that head, regardless of verdict. This is the merge gate,
+not **Visual review**. A timed-out or failed publication doesn't produce a successful receipt.
+
+For rollout, first land both workflows on `main`. Verify the advisory verdict, PR comment and
+successful publication check on a same-repository PR. Refresh any open PRs whose current heads
+don't have the new check yet, then add **Visual review published** from **GitHub Actions** to
+`Protect main`'s required status checks. Don't require **Visual review** or either workflow's job.
 
 The [reader](../../tools/ci/visual_review/evidence.py) verifies the run's repository,
 definition, trigger, PR inputs, task results, merge tuple and GitHub parents. It compares
@@ -976,15 +986,18 @@ inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
    neutral. A possible unrequested side effect makes the verdict **fail**. The judge
    can't change a classification or improve a verdict.
 3. **Fail** for any other unexplained change. To mark one intended, copy the line below it
-   (`/visual intended <16-hex-id>`) and post it alone in a PR comment. Only a person with current write
-   or admin access counts. The review credits them and treats just that item as neutral.
+   (`/visual intended <16-hex-id>`) and post it alone in a PR comment. Then refresh the review
+   with `gh workflow run visual-review.yml --ref main -f pr_number=<PR-number>`, or wait for
+   the next push. Only a person with current write or admin access counts. The review credits
+   them and treats just that item as neutral.
    The ID covers screen, profile, element, property and both values (both image hashes for
    picture-only differences). A reply stays effective across pushes on that PR while the
    same difference remains. It can't override a contradiction.
 
 Fail takes precedence over neutral and pass. Unverifiable evidence (including an expired
-artifact) gives **neutral** with a reason, never a clean bill of health. Retry the workflow
-after recovering evidence; a superseded event must not publish against a stale head.
+artifact) gives **neutral** with a reason, never a clean bill of health. It still counts as
+published once the check and comment are visible. Retry the workflow after recovering evidence;
+a superseded request must not publish against a stale head.
 If RWX didn't render files that `main` counts as visual, check whether the PR itself
 changes the selector. The reviewer uses the trusted selector from `main`.
 

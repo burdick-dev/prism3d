@@ -1,0 +1,31 @@
+import { test } from "@playwright/test";
+import { places } from "../../../apps/filament/web/src/places/__tests__/answers";
+import { verifyBudget } from "../figma/check";
+import { checkControls } from "../figma/controls";
+import { fixture, json } from "./api";
+
+test("Filament place controls match the Figma components", async ({ context, page }) => {
+  await fixture(context, { "GET /api/filament/places": json(places) });
+  await page.goto("/filament/places");
+
+  // The shelf's inline action looks like a link but is a native button.
+  await checkControls(page, "filament-places", {
+    text: page.getByRole("region", { name: "Shelf A" }).getByRole("button", { name: "Edit", exact: true }),
+  });
+
+  // The form mixes inventory-wide pills and chips with Places' own field and checkbox styles.
+  await page.getByRole("button", { name: "Add a place" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a place" });
+  await checkControls(page, "filament-place-form", {
+    primary: dialog.getByRole("button", { name: "Add place" }),
+    secondary: dialog.getByRole("button", { name: "Cancel" }),
+    field: dialog.getByRole("textbox", { name: "Name" }),
+    checkbox: dialog.getByRole("checkbox", { name: "Divide into columns and rows" }),
+    chip: [
+      dialog.getByRole("button", { name: "Cabinet", pressed: false }),
+      dialog.getByRole("button", { name: "Shelf", pressed: true }),
+    ],
+  });
+});
+
+test("Filament agrees with the Figma difference budget", verifyBudget);

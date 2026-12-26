@@ -35,6 +35,16 @@ fn run_release() -> Result<(), String> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+fn bind_address(
+    setting: Result<String, std::env::VarError>,
+) -> Result<std::net::SocketAddr, &'static str> {
+    setting
+        .unwrap_or_else(|_| "127.0.0.1:8080".into())
+        .parse()
+        .map_err(|_parse_error| "PROJECT_BIND must be an ip:port address")
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run_release() -> Result<(), String> {
     let directory =
         std::path::PathBuf::from(std::env::var_os("PROJECT_STORAGE_DATA_DIR").unwrap_or_default());
@@ -43,10 +53,7 @@ fn run_release() -> Result<(), String> {
         Err(std::env::VarError::NotPresent) => Database::Sqlite(directory.join("projects.sqlite3")),
         Err(std::env::VarError::NotUnicode(_)) => return Err("DATABASE_URL must be UTF-8".into()),
     };
-    let bind = std::env::var("PROJECT_BIND")
-        .unwrap_or_else(|_| "127.0.0.1:8080".into())
-        .parse()
-        .map_err(|_parse_error| "PROJECT_BIND must be an ip:port address")?;
+    let bind = bind_address(std::env::var("PROJECT_BIND"))?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -114,4 +121,15 @@ async fn run(
         .await
         .expect("cleanup is never aborted and reports failures instead of panicking");
     Ok(())
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    #[test]
+    fn an_unconfigured_listener_stays_on_loopback() {
+        let address = super::bind_address(Err(std::env::VarError::NotPresent)).unwrap();
+        assert_eq!(address, SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)));
+    }
 }

@@ -336,6 +336,81 @@ async fn a_stalled_policy_lookup_records_the_deadline_and_can_retry() {
 }
 
 #[tokio::test]
+async fn restored_writer_access_clears_the_blocked_step_without_bypassing_age() {
+    let m = ManagedMove::start().await;
+    let id = m.project();
+    let tiers = m.tiers();
+    let writer = m.case.writer;
+    let approved = m.approve(TierTrigger::Age(Duration::from_hours(24))).await;
+    let access = async |role: &'static str| {
+        owner_sql!(
+            m.case.api.pool(),
+            sqlx::query(
+                "update project_members set access=$1 where project_id=$2 and profile_id=$3"
+            )
+            .bind(role)
+            .bind(id)
+            .bind(writer),
+            execute
+        )
+        .unwrap()
+    };
+    assert_eq!(access("read").await, 1);
+    assert_eq!(
+        tiers.run_once(id, UNIX_EPOCH).await,
+        Ok(Outcome::Blocked {
+            step: Step::Selection,
+            reason: StorageError::Missing,
+        })
+    );
+    assert_eq!(access("write").await, 1);
+    assert_eq!(
+        tiers
+            .status(writer, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .blocked_step,
+        Some(Step::Selection)
+    );
+    assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Stay));
+    let status = tiers.status(writer, id).await.unwrap().unwrap();
+    assert_eq!(status.assignment, approved);
+    assert_eq!(status.blocked_step, None);
+    assert_eq!(status.destination, None);
+    assert_eq!(m.charges().await, (0, 0));
+}
+
+#[tokio::test]
+async fn a_restored_destination_must_match_the_policy_before_retrying_copy() {
+    let mut m = interrupted().await;
+    let id = m.project();
+    let wrong = Uuid::new_v4();
+    owner_sql!(
+        m.case.api.pool(),
+        sqlx::query("update project_tier_moves set destination_id=$1 where project_id=$2")
+            .bind(wrong)
+            .bind(id),
+        execute
+    )
+    .unwrap();
+    m.restart().await;
+    assert_eq!(
+        m.tiers().run_once(id, UNIX_EPOCH).await,
+        Ok(Outcome::Blocked {
+            step: Step::Preview,
+            reason: StorageError::Conflict,
+        })
+    );
+    let visible = m.case.detail(m.case.writer).await;
+    assert_eq!(
+        visible["location_revision"],
+        m.case.project["location_revision"]
+    );
+    assert_eq!(m.charges().await, (5 * 4096, 0));
+}
+
+#[tokio::test]
 async fn restart_reuses_verified_publications_even_when_they_filled_the_destination() {
     let mut m = interrupted().await;
     let id = m.project();

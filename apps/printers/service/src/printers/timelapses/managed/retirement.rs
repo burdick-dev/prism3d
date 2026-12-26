@@ -61,6 +61,10 @@ impl ClipStorage {
                     id: item.write_id.into(),
                     reference,
                 };
+                let _permit = self
+                    .placement
+                    .try_write()
+                    .map_err(|_busy| StorageError::Conflict)?;
                 self.port.release(&self.grant, release).await?;
             }
             WriteStatus::Reserved

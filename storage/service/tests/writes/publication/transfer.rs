@@ -14,6 +14,8 @@ use super::super::s3::Host;
 use super::reclaim::Coordinator;
 use super::*;
 
+#[path = "retirement.rs"]
+mod retirement;
 #[path = "switch.rs"]
 mod switch;
 #[path = "worker.rs"]

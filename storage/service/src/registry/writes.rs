@@ -8,6 +8,7 @@ mod publication;
 mod reader;
 mod reclaim;
 mod remote;
+mod retirement;
 mod tiering;
 mod transfer;
 mod verifier;
@@ -15,6 +16,7 @@ mod worker;
 
 pub(super) use reader::Readers;
 pub use reclaim::{ReclaimCoordinator, ReclaimFence, ReclaimTarget};
+pub use retirement::{TierReclaimTarget, TierRetirement};
 pub use tiering::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
 pub use transfer::{TransferRequest, TransferStatus};
 pub use worker::{TierOutcome, TierStep, TieringOwner};

@@ -10,7 +10,9 @@ use prism3d_storage::registry::{
 
 use super::*;
 
-struct Admin(CallerAudience);
+pub(in crate::printers::timelapses::managed) struct Admin(
+    pub(in crate::printers::timelapses::managed) CallerAudience,
+);
 
 impl Identity for Admin {
     fn admit<'a>(

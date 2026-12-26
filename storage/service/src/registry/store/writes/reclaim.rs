@@ -55,6 +55,14 @@ impl Store {
         write: &Write,
     ) -> Result<(), StorageError> {
         let update = transition(write, Reclaim::Removing, Reclaim::Removed);
+        self.credit_removal(write, update).await
+    }
+
+    pub(super) async fn credit_removal(
+        &self,
+        write: &Write,
+        update: UpdateStatement,
+    ) -> Result<(), StorageError> {
         let charge = std::cmp::max(write.bytes, MIN_CHARGE);
         let credit = Query::update()
             .table(LOCATIONS)

@@ -1,7 +1,7 @@
 //! One encoder for the single printer service (ADR 0010). Machines owns
 //! the queue: processing/running rows resume after a process restart. No
 //! database transaction or printer-session lock spans an encode.
-mod publish;
+pub(super) mod publish;
 mod store;
 
 #[cfg(test)]

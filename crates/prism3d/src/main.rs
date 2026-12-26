@@ -144,10 +144,11 @@ async fn run() -> Result<(), RunError> {
         .map_err(|error| format!("bind failed: {error}"))?;
     let worker = state.printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
+    let tier_pool = state.pool.clone();
     let production = production.map_or_else(axum::Router::new, |app| app.routes(host.clone()));
     let router = prism3d::router(host, &web_root, settings, state, workshop, production)
         .merge(filament_routes);
-    server::serve(listener, proxy, router)
+    clip_storage::supervise(clips, tier_pool, server::serve(listener, proxy, router))
         .await
         .map_err(RunError::Other)
 }

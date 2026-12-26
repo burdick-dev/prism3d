@@ -7,7 +7,7 @@ use prism3d_contracts::storage::objects_v1::{
 };
 use uuid::Uuid;
 
-use super::{LocalObjects, file, saved_stamp, uncertain};
+use super::{LocalObjects, TierReclaimTarget, file, saved_stamp, uncertain};
 use crate::registry::store::{Reclaim, Store, Write};
 use crate::registry::{LocalRegistry, destination_error};
 
@@ -46,9 +46,9 @@ async fn journal(
 
 /// Exclusive protection for this exact release. Must outlive cancellation:
 /// the filesystem worker owns it until the last destructive operation finishes.
-pub trait ReclaimFence: Send {
+pub trait ReclaimFence<T = ReclaimTarget>: Send {
     /// Return the binding actually fenced, not an unchecked caller selection.
-    fn target(&self) -> ReclaimTarget;
+    fn target(&self) -> T;
 }
 
 /// Trusted installation coordination, never an owner or Admin input.
@@ -63,6 +63,18 @@ pub trait ReclaimFence: Send {
 pub trait ReclaimCoordinator: Send + Sync {
     /// Acquire fresh protection even when resuming an interrupted removal.
     fn fence(&self, target: ReclaimTarget) -> Operation<'_, Box<dyn ReclaimFence>>;
+
+    /// An ordinary release fence never covers a transfer. Independently
+    /// prove the owner's committed handoff, the authoritative backing, and
+    /// the absence of protections on the selected physical version. For the
+    /// backing also require the committed final unlink and exact release.
+    /// Exclude competing retirement of either version until the guard drops.
+    fn fence_tier(
+        &self,
+        _: TierReclaimTarget,
+    ) -> Operation<'_, Box<dyn ReclaimFence<TierReclaimTarget>>> {
+        Box::pin(async { Err(StorageError::Uncertain) })
+    }
 }
 
 impl LocalRegistry {
@@ -72,6 +84,25 @@ impl LocalRegistry {
     pub fn with_reclaim_coordinator(mut self, coordinator: Box<dyn ReclaimCoordinator>) -> Self {
         self.reclaim = Some(coordinator);
         self
+    }
+
+    pub(super) async fn prepare_removal(
+        &self,
+        write: &Write,
+        state: Reclaim,
+    ) -> Result<file::Removal, StorageError> {
+        let binding = self
+            .store
+            .binding(write.location())
+            .await
+            .map_err(uncertain)?;
+        if binding.bucket_binding.is_some() {
+            return Err(StorageError::Uncertain);
+        }
+        let root = self.open_local(&binding).await.map_err(destination_error)?;
+        let stamp = saved_stamp(write)?;
+        let reference = write.reference()?;
+        file::blocking(move || file::Removal::open(root, reference, stamp, state)).await
     }
 }
 
@@ -109,19 +140,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         if write.reclaim == Reclaim::Removed {
             return Ok(());
         }
-        let binding = store.binding(target.location).await.map_err(uncertain)?;
-        if binding.bucket_binding.is_some() {
-            return Err(StorageError::Uncertain);
-        }
-        let root = registry
-            .open_local(&binding)
-            .await
-            .map_err(destination_error)?;
-        let stamp = saved_stamp(&write)?;
-        let state = write.reclaim;
-        let removal =
-            file::blocking(move || file::Removal::open(root, release.reference, stamp, state))
-                .await?;
+        let removal = registry.prepare_removal(&write, write.reclaim).await?;
         store.begin_removal(&write).await?;
         let _fence = file::blocking(move || {
             removal.remove()?;

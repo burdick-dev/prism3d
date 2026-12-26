@@ -2,7 +2,8 @@ name: Publish PR coverage
 
 on:
   workflow_run:
-    workflows: [PR review request]
+    # Keep the existing signal name so main can still run required reviews during rollout.
+    workflows: [Visual review request]
     types: [completed]
   workflow_dispatch:
     inputs:

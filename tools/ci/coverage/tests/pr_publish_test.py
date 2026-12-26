@@ -264,7 +264,7 @@ class TreeIndex(unittest.TestCase):
 class Workflow(unittest.TestCase):
     def test_rwx_access_and_oidc_are_in_different_trusted_jobs(self) -> None:
         workflow = load(".github/workflows/pr-coverage.yml")
-        signal = load(".github/workflows/pr-review-request.yml")
+        signal = load(".github/workflows/visual-review-request.yml")
         self.assertEqual(workflow["on"]["workflow_run"], {"workflows": [signal["name"]], "types": ["completed"]})
         self.assertNotIn("pull_request", workflow["on"])
         jobs = workflow["jobs"]

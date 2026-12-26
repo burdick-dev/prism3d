@@ -994,7 +994,7 @@ retention. A missing or expired artifact isn't an empty report. The `selection` 
 
 #### Visual review
 
-The [request workflow](../../.github/workflows/pr-review-request.yml) runs on PR open, reopen
+The [request workflow](../../.github/workflows/visual-review-request.yml) runs on PR open, reopen
 and new commits to the PR. It has no token permissions, checkout or secrets. The
 [reviewer](../../.github/workflows/visual-review.yml) starts from its completion or by manual
 dispatch. It does not subscribe to comments or repository-wide commit statuses. Both reviewer
@@ -1526,7 +1526,7 @@ upload failure affects Main publication, not the merge decision.
 ### Advisory PR comments on Codecov
 
 [Publish PR coverage](../../.github/workflows/pr-coverage.yml) reuses RWX's measured LCOV; it
-does not run tests or decide whether a PR can merge. The credential-free PR review request
+does not run tests or decide whether a PR can merge. The credential-free `Visual review request`
 signals a workflow on `main` for same-repository and fork PRs. The collector uses the existing
 `main-coverage` environment's read-only RWX credential, waits for the linked PR run, and
 requires a successful run with fresh `coverage` and `coverage-gate` tasks. A run with no

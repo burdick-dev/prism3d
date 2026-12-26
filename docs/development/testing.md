@@ -185,14 +185,14 @@ A standard browser API, such as `navigator.credentials` for passkeys, is a contr
 
 ### Appearance
 
-[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. The first two checks cover color and type today. [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks spacing, radius and the remaining checks.
+[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. The first two checks cover color, type, spacing and radius. [#877](https://github.com/burdick-dev/prism3d/issues/877) tracks the remaining checks.
 
 | Check | Proven by |
 | --- | --- |
 | The token stylesheet and `tokens.md` match the committed [Figma export](../design/figma-export.md) | `python3 -m tools.design.tokens check`, and the generator's tests under `tools/design/` |
 | Element styles use tokens, not raw values | `python3 -m tools.ci.ratchet source` checks the [per-file budget](ci.md#ratchet); `tools/ci/tests/ratchet_styles_test.py` exercises the rules and budget updates |
 | A shared element matches its Figma component | A Playwright suite that mounts the element and compares computed styles with the committed spec |
-| A pull request's visual changes | The [RWX render report](ci.md#visual-changes) compares main with the tested merge for web changes. Reproduce it locally with `sh e2e/run-visual.sh`. Differences never fail CI. The planned review bot's verdict is advice, not a gate. |
+| A pull request's visual changes | The [RWX render report](ci.md#visual-changes) compares main with the tested merge for web changes. Reproduce it locally with `sh e2e/run-visual.sh`. The [reviewer's verdict](ci.md#visual-review) is advice, not a gate. [Tooling tests](../../tools/ci/visual_review/tests/) exercise the rules and publication with report fixtures, not a live PR. |
 
 - Do not add a screenshot baseline, committed or hosted, or compare a screen with a Figma frame by pixels.
 - A check reads the committed export. It never contacts Figma.

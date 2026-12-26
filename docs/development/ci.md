@@ -987,6 +987,13 @@ that expires within minutes ([workload identity federation](https://platform.cla
    the branch also matches pull requests from forks. Keep the rule's token lifetime
    at the Console's default of 10 minutes or at least 2 minutes. A run signs in once and
    its four attempts can take 80 seconds.
+
+   To also limit the rule to the publish job, set its subject pattern to the job's
+   subject. This repository uses GitHub's immutable subject format, which adds numeric
+   IDs to the owner and repository names. Read the prefix with
+   `gh api repos/burdick-dev/prism3d/actions/oidc/customization/sub` and append
+   `:environment:main-coverage`. A pattern in the older `repo:owner/name:…` form
+   refuses every sign-in with `match_subject_prefix`.
 2. In the GitHub repository, open **Settings → Secrets and variables → Actions →
    Variables → New repository variable**. None of these is a secret:
 

@@ -58,7 +58,7 @@ class HelpLibrary extends LitElement {
         <h1 class="help-page-mobile-title">Help</h1>
         ${this.#searchBox("Search help")}
         <nav class="help-page-contents" aria-label="Help contents">
-          ${this.#groups.map((item) => item.contents(query ? null : this.current))}
+          ${this.#groups.map((item) => item.contents(query ? null : this.current, item === group))}
         </nav>
       </div>
       <div class="help-page-main">

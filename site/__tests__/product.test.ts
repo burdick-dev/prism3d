@@ -54,7 +54,7 @@ function build(env: Record<string, string>, expectedExitCode = 0) {
   const directory = join(repository({}), "dist");
   const result = Bun.spawnSync(["node", "node_modules/astro/bin/astro.mjs", "build", "--outDir", directory], {
     cwd: site,
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", ...env },
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", PRISM3D_SITE_VERSION: "", ...env },
   });
   expect(result.exitCode, result.stderr.toString()).toBe(expectedExitCode);
   return directory;
@@ -63,7 +63,7 @@ function build(env: Record<string, string>, expectedExitCode = 0) {
 test("the beta offers the site's install guide but keeps later features marked", () => {
   const directory = build({ PRISM3D_SITE_STAGE: "beta", CF_PAGES: "", PRISM3D_SITE_RELEASED: "true" });
   const product = page(directory);
-  expect(product.querySelector(".preview-banner, footer time")).toBeNull();
+  expect(product.querySelector(".preview-banner, footer time, footer code")).toBeNull();
   expect(existsSync(join(directory, "_headers"))).toBe(false);
   checkApps(product);
   expect(marked(product)).toEqual(["slice", "model", "production"]);
@@ -71,6 +71,20 @@ test("the beta offers the site's install guide but keeps later features marked",
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
   }
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
+}, 60_000);
+
+test("a published site identifies its release and UTC build date across product, docs and developers", () => {
+  const version = "v0.1.0-alpha.2";
+  const directory = build({ CF_PAGES: "", PRISM3D_SITE_VERSION: version });
+  expect(existsSync(join(directory, "_headers"))).toBe(false);
+  for (const path of ["/", "/docs/help/workshop/", "/developers/api/filament/listSpools/"]) {
+    const content = page(directory, path);
+    expect(content.querySelector(".preview-banner")).toBeNull();
+    const identity = content.querySelector("footer [data-pagefind-ignore]");
+    expect(identity?.querySelector("code")?.textContent).toBe(version);
+    const date = identity?.querySelector("time")?.getAttribute("datetime") ?? "";
+    expect(new Date(date).toISOString().slice(0, 10)).toBe(date);
+  }
 }, 60_000);
 
 test("a Pages build cannot silently lose its preview identity", () => {
@@ -84,6 +98,7 @@ for (const stage of ["pre-beta", "beta"]) {
     const directory = build({
       CF_PAGES: "1",
       CF_PAGES_COMMIT_SHA: `123abcd${"0".repeat(33)}`,
+      PRISM3D_SITE_VERSION: "v0.1.0-alpha.2",
       PRISM3D_SITE_STAGE: stage,
       PRISM3D_SITE_RELEASED: String(released),
     });

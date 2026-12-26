@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const preview = process.env["CF_PAGES"] === "1";
 const released = process.env["PRISM3D_SITE_RELEASED"] === "true";
+const version = preview ? process.env["CF_PAGES_COMMIT_SHA"]?.slice(0, 7) : process.env["PRISM3D_SITE_VERSION"];
 
 for (const width of [1440, 390, 320]) {
   test(`at ${width}px the build identity stays separate from the public release`, async ({ page }, info) => {
@@ -10,14 +11,16 @@ for (const width of [1440, 390, 320]) {
       await page.goto(path);
       const banner = page.getByRole("complementary", { name: "Development preview" });
       const footer = page.getByRole("contentinfo");
-      if (!preview) {
-        await expect(banner).toHaveCount(0);
-        await expect(footer.locator("time")).toHaveCount(0);
+      if (!preview) await expect(banner).toHaveCount(0);
+      if (!version) {
+        await expect(footer.locator("code, time")).toHaveCount(0);
         continue;
       }
-      await expect(banner).toBeVisible();
-      await expect(footer.locator("code")).toHaveText(process.env["CF_PAGES_COMMIT_SHA"]?.slice(0, 7) ?? "");
+      await expect(footer.locator("code")).toHaveText(version);
       await expect(footer.locator("time")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (!preview) continue;
+      await expect(banner).toBeVisible();
       const link = banner.getByRole("link");
       if (released) await expect(link).toHaveAttribute("href", "https://prism3d.app/");
       else await expect(link).toHaveCount(0);

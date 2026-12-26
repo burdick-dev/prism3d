@@ -1,23 +1,34 @@
 //! SQLx keeps native codecs on both engines. Only the pool and SQL dialect vary.
 
 use prism3d_contracts::observations::measurements_v1::{Capability, Series};
+use prism3d_contracts::snapshots_v1::History;
 use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub(super) enum Store {
-    Sqlite(sqlx::SqlitePool),
-    Postgres(sqlx::PgPool),
+pub(super) struct Store {
+    pool: Pool,
+    history: History,
 }
 
-macro_rules! with_pool {
-    ($store:expr, |$pool:ident, $builder:ident| $body:block) => {
-        match $store {
-            Store::Sqlite($pool) => {
+#[derive(Clone)]
+enum Backend<S, P> {
+    Sqlite(S),
+    Postgres(P),
+}
+
+type Pool = Backend<sqlx::SqlitePool, sqlx::PgPool>;
+type Transaction =
+    Backend<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Transaction<'static, sqlx::Postgres>>;
+
+macro_rules! with_backend {
+    ($backend:expr, |$handle:pat_param, $builder:ident| $body:block) => {
+        match $backend {
+            crate::store::Backend::Sqlite($handle) => {
                 let $builder = || sea_query::SqliteQueryBuilder;
                 $body
             }
-            Store::Postgres($pool) => {
+            crate::store::Backend::Postgres($handle) => {
                 let $builder = || sea_query::PostgresQueryBuilder;
                 $body
             }
@@ -45,6 +56,49 @@ macro_rules! fetch {
             .$method(&mut *$conn)
             .await?
     }};
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Read,
+    Write,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Failure {
+    #[error("Observations history is absent or has changed")]
+    Diverged,
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+impl Store {
+    // Check lineage in the same snapshot as the result. For mutations the
+    // owner row must also stay fixed until commit, even on cancellation.
+    async fn begin(&self, mode: Mode) -> Result<Transaction, Failure> {
+        let mut lineage = start::lineage();
+        let mut tx = match (&self.pool, mode) {
+            (Pool::Sqlite(pool), Mode::Read) => Transaction::Sqlite(pool.begin().await?),
+            (Pool::Postgres(pool), Mode::Read) => Transaction::Postgres(
+                pool.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    .await?,
+            ),
+            (Pool::Sqlite(pool), Mode::Write) => {
+                Transaction::Sqlite(pool.begin_with("BEGIN IMMEDIATE").await?)
+            }
+            (Pool::Postgres(pool), Mode::Write) => {
+                lineage.lock_shared();
+                Transaction::Postgres(pool.begin().await?)
+            }
+        };
+        let saved: Option<(Uuid, Uuid)> = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, lineage, fetch_optional)
+        });
+        if saved != Some(start::identity(self.history)) {
+            return Err(Failure::Diverged);
+        }
+        Ok(tx)
+    }
 }
 
 mod read;

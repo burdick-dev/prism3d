@@ -175,9 +175,18 @@ does **not** contain unsaved files in an editable directory.
 
 ### Evidence for release integration
 
-`cargo test --locked -p prism3d-observations --test snapshots` exercises the
-real Observations participant independently on both engines. This is not a
-replacement for the installed archive and recovery drill.
+Observations registers with `participant_in_history`. After grant verification,
+capture, image reads and release reject a key from another installation
+(`Missing`) or timeline (`Diverged`) before touching staging. Capture also
+verifies the identity in the exported database. These checks do not replace
+the coordinator's independent deployment guard.
+
+`cargo test --locked -p prism3d-observations --test snapshots` exercises this
+participant on both engines. It reopens the SQLite backup and loads the
+PostgreSQL records into an isolated matching schema, verifies replay at the
+cut, refuses both copies under a rotated timeline and tests cleanup after an
+interrupted handoff. This is not a deployed restore tool or a replacement for
+the installed archive and recovery drill.
 
 Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots`
 and repeat with `MACHINES_TEST_ENGINE=postgres`. The [Workshop test](../../crates/prism3d/tests/installation_snapshots.rs)

@@ -15,9 +15,11 @@ selection uses one transaction: the SQLite writer or PostgreSQL `FOR SHARE`
 on the publication and its backing orders the inventory against release and
 tier switches. Both local cleanup paths exclude pinned physical IDs.
 The [Observations store](../../observations/service/src/store.rs) uses the
-same builders for both engines. PostgreSQL uses its catalog for owner admission
-and read-only repeatable read for the scoped replay counts and page. SQLite
-inspects its schema before enabling WAL and reads each page in one transaction.
+same builders for both engines. The lineage check and each read use one
+snapshot, including scoped replay counts and page rows. PostgreSQL uses
+read-only repeatable read for this and `FOR SHARE` on the owner row through
+each mutation. SQLite inspects its schema before enabling WAL and reserves
+the writer with `BEGIN IMMEDIATE` before checking lineage for a mutation.
 Use the owning tests to prove the result, not a snapshot of emitted SQL. For
 example, Filament's inventory suite checks fractional weights in `RETURNING`,
 catalog JSON and rollback when a history insert fails. Its owner-boundary suite

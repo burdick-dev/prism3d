@@ -1,7 +1,10 @@
+use std::num::NonZeroU32;
+
 use chrono::DateTime;
 use prism3d_contracts::observations::measurements_v1::{
-    Capability, Finite, MeasurementWriter, Observation, Quality, Reading, Series, WriteOutcome,
-    bind_producer,
+    BindingScope, Capability, Finite, MeasurementWriter, Observation, Quality, ReadPurpose,
+    Reading, ReplayReader, Resource, ResourceOwner, Series, WriteOutcome, bind_producer,
+    bind_reader,
 };
 use prism3d_contracts::snapshots_v1::{
     DatabaseFormat, History, Module, OwnerAction, OwnerImage, OwnerVersion, SchemaVersion,
@@ -65,14 +68,50 @@ async fn capture(owner: &Participant, format: DatabaseFormat) -> OwnerImage {
     image
 }
 
-async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<u8> {
-    let series = Series {
+async fn rejects_foreign_keys(owner: &Participant, image: OwnerImage) {
+    let key = point();
+    let other = History {
+        installation: Uuid::from_u128(12).into(),
+        ..key.history
+    };
+    let rotated = History {
+        timeline: Uuid::from_u128(13).into(),
+        ..key.history
+    };
+    for (history, refusal) in [
+        (other, SnapshotError::Missing),
+        (rotated, SnapshotError::Diverged),
+    ] {
+        let foreign = SnapshotKey { history, ..key };
+        let wrong = owner.grant(key, OwnerAction::Capture);
+        assert_eq!(
+            owner.port.capture(&wrong, foreign).await,
+            Err(SnapshotError::Forbidden)
+        );
+        let capture = owner.grant(foreign, OwnerAction::Capture);
+        assert_eq!(owner.port.capture(&capture, foreign).await, Err(refusal));
+        let open = owner.grant(foreign, OwnerAction::Open(image));
+        assert_eq!(
+            owner.port.open_image(&open, foreign, image).await.err(),
+            Some(refusal)
+        );
+        let release = owner.grant(foreign, OwnerAction::Release);
+        assert_eq!(owner.port.release(&release, foreign).await, Err(refusal));
+    }
+}
+
+fn series() -> Series {
+    Series {
         source: Uuid::from_u128(5).into(),
         generation: Uuid::from_u128(6).into(),
         device: Uuid::from_u128(7).into(),
         channel: Uuid::from_u128(8).into(),
         capability: Capability::Temperature,
-    };
+    }
+}
+
+async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<u8> {
+    let series = series();
     owner
         .activate(series.source, None, series.generation)
         .await
@@ -97,6 +136,7 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
     let directory = private_directory();
     let first = participant(owner, &directory);
     let image = capture(&first, format).await;
+    rejects_foreign_keys(&first, image).await;
     assert_eq!(
         writer.submit(&producer, sample(10, 101, 25.0)).await,
         Ok(WriteOutcome::Committed)
@@ -150,6 +190,39 @@ async fn copy_and_release(owner: &Participant, image: OwnerImage) -> Vec<u8> {
     bytes
 }
 
+fn rotated() -> History {
+    History {
+        timeline: Uuid::from_u128(12).into(),
+        ..point().history
+    }
+}
+
+// Inspect only in an isolated fixture. The restored IDs are not permission
+// to use the old database in a deployment that has already moved on.
+async fn check_cut(copy: &Observations) {
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let scope = BindingScope {
+        resource: Resource::Machine(Uuid::from_u128(14).into()),
+        revision: Uuid::from_u128(15).into(),
+        series: series(),
+        from: DateTime::from_timestamp(100, 0).unwrap(),
+        until: None,
+    };
+    let grant = issuer.issue(scope, ReadPurpose::Recovery).unwrap();
+    let page = copy
+        .reader(access)
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!(page.next().position, 1);
+    assert!(!page.more());
+    assert_eq!(page.inputs()[0].observation.id, Uuid::from_u128(9).into());
+    assert_eq!(
+        copy.active_generation(series().source).await,
+        Ok(Some(series().generation))
+    );
+}
+
 #[tokio::test]
 async fn sqlite_private_backup_keeps_only_the_reading_at_capture() {
     let db = tempfile::tempdir().unwrap();
@@ -158,16 +231,11 @@ async fn sqlite_private_backup_keeps_only_the_reading_at_capture() {
     let bytes = captured_readings(&owner, DatabaseFormat::SqliteOnlineBackup).await;
     let copy = db.path().join("copy.db");
     tokio::fs::write(&copy, bytes).await.unwrap();
-    // The deployment identified this as an older restore and rotated the
-    // timeline. Reopening it must not silently admit the previous history.
-    let rotated = History {
-        timeline: Uuid::from_u128(12).into(),
-        ..point().history
-    };
     assert!(matches!(
-        Observations::sqlite(&copy, rotated).await,
+        Observations::sqlite(&copy, rotated()).await,
         Err(StartError::DifferentHistory)
     ));
+    check_cut(&Observations::sqlite(&copy, point().history).await.unwrap()).await;
     for (file, expected) in [(copy, vec![21.5]), (path, vec![21.5, 25.0])] {
         let mut conn = SqliteConnectOptions::new()
             .filename(file)
@@ -183,6 +251,50 @@ async fn sqlite_private_backup_keeps_only_the_reading_at_capture() {
     }
 }
 
+// Load the fixture's known relations in dependency order, not line order.
+// Only literal table names enter SQL; PostgreSQL decodes its own row types.
+async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
+    let db = test_support::postgres().await;
+    sqlx::migrate!("./migrations/postgres")
+        .run(&db.pool)
+        .await
+        .unwrap();
+    let mut tx = db.pool.begin().await.unwrap();
+    sqlx::query("delete from _sqlx_migrations")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let mut tables = std::collections::HashMap::<String, Vec<serde_json::Value>>::new();
+    for line in std::str::from_utf8(bytes).unwrap().lines() {
+        let (table, row) = serde_json::from_str(line).unwrap();
+        tables.entry(table).or_default().push(row);
+    }
+    macro_rules! restore {
+        ($table:literal) => {{
+            let rows = tables.remove($table).unwrap();
+            sqlx::query(concat!(
+                "insert into ",
+                $table,
+                " select * from json_populate_recordset(null::",
+                $table,
+                ", $1::json)"
+            ))
+            .bind(serde_json::to_string(&rows).unwrap())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }};
+    }
+    restore!("_sqlx_migrations");
+    restore!("observation_owner");
+    restore!("observation_sources");
+    restore!("observation_series");
+    restore!("observations");
+    assert!(tables.is_empty());
+    tx.commit().await.unwrap();
+    db
+}
+
 #[tokio::test]
 async fn postgres_private_export_keeps_only_the_reading_at_capture() {
     let db = test_support::postgres().await;
@@ -190,13 +302,21 @@ async fn postgres_private_export_keeps_only_the_reading_at_capture() {
         .await
         .unwrap();
     let bytes = captured_readings(&owner, DatabaseFormat::PostgresExport).await;
-    let values: Vec<_> = std::str::from_utf8(&bytes)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str::<(String, serde_json::Value)>(line).unwrap())
-        .filter(|(name, _)| name == "observations")
-        .map(|(_, row)| row["value"].as_f64().unwrap())
-        .collect();
+    let copy = restore_export(&bytes).await;
+    assert!(matches!(
+        Observations::postgres(&copy.url, rotated()).await,
+        Err(StartError::DifferentHistory)
+    ));
+    check_cut(
+        &Observations::postgres(&copy.url, point().history)
+            .await
+            .unwrap(),
+    )
+    .await;
+    let values: Vec<f64> = sqlx::query_scalar("select value from observations order by value")
+        .fetch_all(&copy.pool)
+        .await
+        .unwrap();
     assert_eq!(values, [21.5]);
     let live: Vec<f64> = sqlx::query_scalar("select value from observations order by value")
         .fetch_all(&db.pool)
@@ -205,16 +325,27 @@ async fn postgres_private_export_keeps_only_the_reading_at_capture() {
     assert_eq!(live, [21.5, 25.0]);
 }
 
-async fn refuses_incomplete_export(owner: &Observations) {
+async fn refuses_incomplete_export(observations: &Observations) {
     let directory = private_directory();
-    let owner = participant(owner, &directory);
+    let owner = participant(observations, &directory);
     let capture = owner.grant(point(), OwnerAction::Capture);
     assert_eq!(
         owner.port.capture(&capture, point()).await,
         Err(SnapshotError::ExportFailed)
     );
-    let release = owner.grant(point(), OwnerAction::Release);
-    owner.port.release(&release, point()).await.unwrap();
+    // Interrupt cleanup after the failed export. Rebinding must not grant
+    // the old process authority or strand its partial files.
+    let stale = owner.grant(point(), OwnerAction::Release);
+    drop(owner);
+    let mut staged = tokio::fs::read_dir(directory.path()).await.unwrap();
+    assert!(staged.next_entry().await.unwrap().is_some());
+    let rebound = participant(observations, &directory);
+    assert_eq!(
+        rebound.port.release(&stale, point()).await,
+        Err(SnapshotError::Forbidden)
+    );
+    let release = rebound.grant(point(), OwnerAction::Release);
+    rebound.port.release(&release, point()).await.unwrap();
     let mut staged = tokio::fs::read_dir(directory.path()).await.unwrap();
     assert!(staged.next_entry().await.unwrap().is_none());
 }

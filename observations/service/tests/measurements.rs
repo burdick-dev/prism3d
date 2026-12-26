@@ -437,6 +437,11 @@ async fn database_loss(db: &Fixture) {
     db.change("alter table observations rename to offline")
         .await;
     assert_eq!(reader.latest(&grant).await, Err(ReadError::Unavailable));
+    let recovery = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    assert_eq!(
+        reader.catch_up(&recovery, None, NonZeroU32::MIN).await,
+        Err(ReplayError::Read(ReadError::Unavailable))
+    );
     let pending = reading(50, 20, 1.0);
     assert_eq!(
         writer.submit(&permit, pending).await,
@@ -628,6 +633,152 @@ async fn missing_table(db: &Fixture) {
     ));
 }
 
+async fn divergent_history(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let cursor = reader
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap()
+        .next();
+    // The journal still has the exact same positions, but now belongs to a
+    // different timeline. Neither an old handle nor an old cursor can resume.
+    db.change("update observation_owner set timeline = installation")
+        .await;
+    for after in [Some(cursor), None] {
+        assert_eq!(
+            reader.catch_up(&grant, after, NonZeroU32::MAX).await,
+            Err(ReplayError::DifferentHistory)
+        );
+    }
+    let rotated = History {
+        timeline: id(1),
+        ..history()
+    };
+    let reopened = db.open(rotated).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let fresh = reopened.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    assert_eq!(
+        fresh.catch_up(&grant, Some(cursor), NonZeroU32::MAX).await,
+        Err(ReplayError::DifferentHistory)
+    );
+    let page = fresh.catch_up(&grant, None, NonZeroU32::MAX).await.unwrap();
+    assert_eq!(page.next().position, cursor.position);
+    assert_ne!(page.next().timeline, cursor.timeline);
+}
+
+async fn missing_lineage(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::History).unwrap();
+    let recovery = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let mut notices = owner.subscribe();
+    db.change("delete from observation_owner").await;
+    assert_eq!(reader.latest(&grant).await, Err(ReadError::Unavailable));
+    let range = TimeRange::new(at(10), at(30)).unwrap();
+    assert_eq!(
+        reader.range(&grant, range, NonZeroU32::MAX).await,
+        Err(ReadError::Unavailable)
+    );
+    assert_eq!(
+        reader.catch_up(&recovery, None, NonZeroU32::MAX).await,
+        Err(ReplayError::DifferentHistory)
+    );
+    let (permit, access) = bind_producer(series());
+    let writer = owner.writer(access);
+    assert_eq!(
+        writer.submit(&permit, reading(55, 25, 1.0)).await,
+        Err(WriteError::Unavailable)
+    );
+    assert_eq!(
+        owner.active_generation(series().source).await,
+        Err(ReadError::Unavailable)
+    );
+    assert_eq!(
+        owner
+            .activate(series().source, Some(series().generation), id(99))
+            .await,
+        Err(WriteError::Unavailable)
+    );
+    assert_eq!(
+        notices.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    );
+}
+
+async fn blocked_by(pool: &sqlx::PgPool, blocker: i32) -> i32 {
+    // Bound a broken test, not the ordering: PostgreSQL's wait graph is the barrier.
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+    tokio::time::timeout(LIMIT, async {
+        loop {
+            let waiting = sqlx::query_scalar(
+                "select pid from pg_stat_activity where datname = current_database()
+                 and $1 = any(pg_blocking_pids(pid))",
+            )
+            .bind(blocker)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+            if let Some(pid) = waiting {
+                return pid;
+            }
+        }
+    })
+    .await
+    .expect("expected a blocked database session")
+}
+
+#[tokio::test]
+async fn postgres_holds_lineage_through_measurement_commit() {
+    let db = test_support::postgres().await;
+    let owner = Observations::postgres(&db.url, history()).await.unwrap();
+    let s = series();
+    owner.activate(s.source, None, s.generation).await.unwrap();
+
+    // Submission checks lineage before updating the source. Hold the source
+    // so the write is paused between checking lineage and inserting its row.
+    let mut gate = db.pool.begin().await.unwrap();
+    let gate_pid =
+        sqlx::query_scalar("select pg_backend_pid() from observation_sources for update")
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+    let (grant, access) = bind_producer(s);
+    let writer = owner.writer(access);
+    let mut submission = writer.submit(&grant, reading(55, 25, 1.0));
+    let writer_pid = tokio::select! {
+        result = &mut submission => panic!("submission passed the source lock: {result:?}"),
+        pid = blocked_by(&db.pool, gate_pid) => pid,
+    };
+
+    let mut replacement = db.pool.acquire().await.unwrap();
+    let replacement_pid: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *replacement)
+        .await
+        .unwrap();
+    let rotate = sqlx::query("update observation_owner set timeline = installation")
+        .execute(&mut *replacement);
+    tokio::pin!(rotate);
+    tokio::select! {
+        result = &mut rotate => panic!("rotation passed an active writer: {result:?}"),
+        pid = blocked_by(&db.pool, writer_pid) => assert_eq!(pid, replacement_pid),
+    }
+    gate.commit().await.unwrap();
+    let (submitted, rotated) = tokio::join!(submission, rotate);
+    assert_eq!(submitted, Ok(WriteOutcome::Committed));
+    assert_eq!(rotated.unwrap().rows_affected(), 1);
+    assert_eq!(
+        writer.submit(&grant, reading(56, 26, 2.0)).await,
+        Err(WriteError::Unavailable)
+    );
+}
+
 macro_rules! both {
     ($test:ident, $sqlite:ident, $postgres:ident) => {
         #[tokio::test]
@@ -642,6 +793,16 @@ macro_rules! both {
 }
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    divergent_history,
+    sqlite_rejects_old_timeline,
+    postgres_rejects_old_timeline
+);
+both!(
+    missing_lineage,
+    sqlite_requires_lineage,
+    postgres_requires_lineage
+);
 both!(
     reconcile_replacement,
     sqlite_reconciles_replacement,

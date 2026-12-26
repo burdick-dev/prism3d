@@ -5,12 +5,11 @@ use prism3d_contracts::observations::measurements_v1::{
     BindingScope, CommittedInput, Cursor, HistorySlice, Observation, ReadError, ReplayError,
     ReplayPage, ReplayWindow, SourceGeneration, SourceId, TimeRange, VERSION,
 };
-use prism3d_contracts::snapshots_v1::History;
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{
-    Journal, SAMPLES, SOURCES, Store,
+    Failure, Journal, Mode, SAMPLES, SOURCES, Store,
     record::{EVIDENCE, Record},
     series_row,
 };
@@ -34,7 +33,7 @@ fn scoped(scope: BindingScope) -> SelectStatement {
     rows
 }
 
-fn unavailable(error: sqlx::Error) -> ReadError {
+fn unavailable(error: Failure) -> ReadError {
     tracing::warn!(%error, "Observations read failed");
     ReadError::Unavailable
 }
@@ -49,16 +48,17 @@ fn ordered(scope: BindingScope, order: Order, limit: u64) -> SelectStatement {
 }
 
 impl Store {
-    async fn registration(&self, source: SourceId) -> sqlx::Result<Option<(Uuid,)>> {
+    async fn registration(&self, source: SourceId) -> Result<Option<(Uuid,)>, Failure> {
         let query = Query::select()
             .column("generation")
             .from(SOURCES)
             .and_where(Expr::col("source").eq(Uuid::from(source)))
             .and_where(Expr::col("active").eq(true))
             .take();
-        with_pool!(self, |pool, builder| {
-            let mut conn = pool.acquire().await?;
-            Ok(fetch!(conn, builder, query, fetch_optional))
+        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
+            let row = fetch!(tx, builder, query, fetch_optional);
+            tx.commit().await?;
+            Ok(row)
         })
     }
 
@@ -70,18 +70,12 @@ impl Store {
         Ok(active.map(|(generation,)| generation.into()))
     }
 
-    fn read_snapshot(&self) -> &'static str {
-        match self {
-            Store::Postgres(_) => "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
-            Store::Sqlite(_) => "BEGIN",
-        }
-    }
-
-    async fn last(&self, scope: BindingScope) -> sqlx::Result<Option<Record>> {
+    async fn last(&self, scope: BindingScope) -> Result<Option<Record>, Failure> {
         let query = ordered(scope, Order::Desc, 1).columns(EVIDENCE).take();
-        with_pool!(self, |pool, builder| {
-            let mut conn = pool.acquire().await?;
-            Ok(fetch!(conn, builder, query, fetch_optional))
+        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
+            let row = fetch!(tx, builder, query, fetch_optional);
+            tx.commit().await?;
+            Ok(row)
         })
     }
 
@@ -101,7 +95,7 @@ impl Store {
         scope: BindingScope,
         range: TimeRange,
         limit: u64,
-    ) -> sqlx::Result<(bool, Vec<Record>)> {
+    ) -> Result<(bool, Vec<Record>), Failure> {
         // A range can start during an outage. Look back only within this
         // binding, in the same snapshot, and never return the predecessor.
         let before = BindingScope {
@@ -115,8 +109,7 @@ impl Store {
         };
         let prior = ordered(before, Order::Desc, 1).column("quality").take();
         let query = ordered(within, Order::Asc, limit).columns(EVIDENCE).take();
-        with_pool!(self, |pool, builder| {
-            let mut tx = pool.begin_with(self.read_snapshot()).await?;
+        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
             let state: Option<(String,)> = fetch!(tx, builder, prior, fetch_optional);
             let rows = fetch!(tx, builder, query, fetch_all);
             tx.commit().await?;
@@ -148,9 +141,8 @@ impl Store {
         scope: BindingScope,
         offset: u64,
         limit: u64,
-    ) -> sqlx::Result<Option<(i64, i64, Vec<Record>)>> {
-        with_pool!(self, |pool, builder| {
-            let mut tx = pool.begin_with(self.read_snapshot()).await?;
+    ) -> Result<Option<(i64, i64, Vec<Record>)>, Failure> {
+        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
             let counts: Journal = fetch!(tx, builder, super::totals(scope.series), fetch_one);
             if !counts.complete_through(counts.tail) {
                 return Ok(None);
@@ -179,14 +171,13 @@ impl Store {
     pub(crate) async fn replay(
         &self,
         scope: BindingScope,
-        history: History,
         after: Option<Cursor>,
         limit: NonZeroU32,
     ) -> Result<ReplayPage, ReplayError> {
         let mut window = ReplayWindow {
             scope,
-            history: Uuid::from(history.installation).into(),
-            timeline: Uuid::from(history.timeline).into(),
+            history: Uuid::from(self.history.installation).into(),
+            timeline: Uuid::from(self.history.timeline).into(),
             floor: 0,
             tail: u64::MAX,
         };
@@ -197,7 +188,10 @@ impl Store {
         let (tail, floor, rows) = self
             .page(scope, start, limit.get().into())
             .await
-            .map_err(unavailable)?
+            .map_err(|error| match error {
+                Failure::Diverged => ReplayError::DifferentHistory,
+                Failure::Database(_) => unavailable(error).into(),
+            })?
             .ok_or(ReplayError::Gap)?;
         window.tail = tail.unsigned_abs();
         window.floor = floor.unsigned_abs();

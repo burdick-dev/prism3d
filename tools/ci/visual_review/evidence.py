@@ -12,9 +12,10 @@ from typing import Any
 
 from tools.ci.changes import visual_change
 from tools.ci.coverage.from_rwx import DEFINITION, REPOSITORY
-from tools.ci.visual_review import github
+from tools.ci.visual_review import github, judge
 from tools.ci.visual_review.figma import TokenDiff
 from tools.ci.visual_review.github import Target
+from tools.ci.visual_review.prompt import patch_for
 from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Design, Note, Review, classify
 from tools.design.figma_tokens import SIZE_GROUPS, TokenFormatError, Tokens, from_text, to_text
@@ -37,7 +38,7 @@ INVALID = (
 
 
 def rwx(*args: str) -> str:
-    env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_TOKEN", judge.KEY)}
     result = run(["rwx", *args], env=env, capture=True, check=False)
     if result.returncode or len(result.stdout) > github.MAX_RESPONSE:
         raise ValueError
@@ -90,21 +91,21 @@ def selection(pr: Target, root: Path) -> bool:
     return {"visual=true": True, "visual=false": False}[flag]
 
 
-def merge_files(pr: Target, merge: str, base: str) -> set[str]:
+def merge_files(pr: Target, merge: str, base: str) -> dict[str, str]:
     """GitHub compares a merge commit to its first parent, as RWX does."""
-    files: set[str] = set()
+    files: dict[str, str] = {}
     for page in range(1, 31):
         commit = github.request(f"commits/{merge}?per_page=100&page={page}")
         if [p["sha"] for p in commit["parents"]] != [base, pr.head]:
             raise ValueError
-        files.update(entry["filename"] for entry in commit["files"])
-        files.update(entry["previous_filename"] for entry in commit["files"] if "previous_filename" in entry)
+        files.update({entry["filename"]: patch_for(entry) for entry in commit["files"]})
+        files.update({entry["previous_filename"]: "" for entry in commit["files"] if "previous_filename" in entry})
         if len(commit["files"]) < 100:
             return files
     raise ValueError  # GitHub truncates at 3,000. Never rely on a partial file list.
 
 
-def tested(pr: Target, root: Path) -> tuple[str, str, set[str]]:
+def tested(pr: Target, root: Path) -> tuple[str, str, dict[str, str]]:
     merge, base, head = download(pr, root, "selection", "merge").read_text().split()
     if head != pr.head or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (merge, base)):
         raise ValueError
@@ -144,16 +145,18 @@ def review(pr: Target, intended: dict[str, str]) -> Review:
             root = Path(directory)
             selected = selection(pr, root)
             problem = Note.MERGE
-            merge, base, files = tested(pr, root)
+            merge, base, patches = tested(pr, root)
+            files = set(patches)
             if not selected:
-                return Review(note=Note.MERGE if any(map(visual_change, files)) else Note.SKIPPED)
+                return Review(note=Note.SELECTION if any(map(visual_change, files)) else Note.SKIPPED)
             problem = Note.REPORT
             require_task(result, "visual-report")
-            changes = read_report(download(pr, root, "visual-report", "visual-report"), base)
-            if not changes:
+            report = read_report(download(pr, root, "visual-report", "visual-report"), base)
+            if not report.changes:
                 return Review()
             problem = Note.EXPORT
             match = design(merge, base, files)
-            return Review(tuple(classify(change, match, files, intended) for change in changes))
+            rules = Review(tuple(classify(change, match, files, intended) for change in report.changes))
     except INVALID:
         return Review(note=problem)
+    return rules.judged(lambda code: judge.advise(pr, code, patches, report.images))

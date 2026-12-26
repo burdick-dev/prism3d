@@ -1,0 +1,185 @@
+import { expect, test } from "@playwright/test";
+import type { Library } from "../../../apps/printers/web/src/elements/timelapses/library";
+import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
+import { checkComponent, verifyBudget } from "../figma/check";
+import { checkControls } from "../figma/controls";
+import { cards, openFleet } from "./figma-fleet";
+import { card, workshopApi } from "./workshop-fixture";
+
+const widths = { phone: 390, tablet: 840, desktop: 1280, wide: 1920 };
+
+for (const [size, width] of Object.entries(widths)) {
+  for (const layout of ["fleet", "compact"]) {
+    if (layout === "compact" && (size === "tablet" || size === "wide")) continue;
+    test(`${size} ${layout} cards show each printer in its Figma state`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openFleet(page, layout === "fleet" ? "cards" : "compact");
+      const expanded = layout === "fleet";
+      for (const { printer, state } of cards) {
+        const root = card(page, printer.name);
+        const disclosure = `${expanded ? "Hide" : "Show"} details, ${printer.name}`;
+        await expect(root.getByRole("button", { name: disclosure, expanded })).toBeVisible();
+        await expect(root.getByRole("region", { name: "Job" })).toHaveAttribute("data-state", state);
+        const variant = `layout=${layout}, size=${size}, printer=${printer.id}`;
+        await checkComponent(page, "printers-card", "Printer card", variant, {
+          root,
+          name: root.getByRole("heading", { name: printer.name, exact: true }),
+          model: root.getByTitle(printer.model.name, { exact: true }),
+        });
+      }
+    });
+  }
+}
+
+for (const [size, width] of [
+  ["large", widths.desktop],
+  ["small", widths.phone],
+] as const) {
+  test(`${size} reading tiles distinguish the active nozzle from the bed`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openFleet(page);
+    // Only expanded cards render readings. Compact has no summary tiles to measure.
+    for (const { printer, name, active } of [
+      { printer: "Core", name: "Bed", active: false },
+      { printer: "Atlas", name: "Right", active: true },
+    ]) {
+      const temperatures = card(page, printer).getByRole("region", { name: "Temperatures" });
+      const root = temperatures.getByRole("button", { name });
+      const variant = `kind=detail, size=${size}, active=${active}`;
+      await checkComponent(page, "printers-readings", "Reading tile", variant, {
+        root,
+        label: root.getByTitle(name, { exact: true }),
+        value: root.getByRole("strong"),
+        caption: root.getByTitle(/°$/),
+        ...(active ? { dot: root.locator('[aria-hidden="true"]') } : {}),
+      });
+    }
+  });
+}
+
+test("the Wi-Fi reading uses the default status chip", async ({ page }) => {
+  await openFleet(page);
+  const root = card(page, "Atlas").getByRole("listitem", { name: "Wi-Fi signal" });
+  await checkComponent(page, "printers-card", "Status chip", "state=default", {
+    root,
+    label: root.getByText("−58 dBm", { exact: true }),
+  });
+});
+
+// All printers starts selected. Visit it last so each filter starts unselected.
+const filters = [
+  ["needs-attention", "Needs attention", 1],
+  ["printing", "Printing", 2],
+  ["idle", "Idle", 1],
+  ["offline", "Offline", 1],
+  ["all-printers", "All printers", 5],
+] as const;
+
+for (const [layout, width] of [
+  ["tile", widths.desktop],
+  ["pill", widths.phone],
+] as const) {
+  test(`each fleet status ${layout} shows its count before and after selection`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openFleet(page);
+    const region = page.getByRole("region", { name: "Fleet", exact: true });
+    for (const [status, name, count] of filters) {
+      const root = region.getByRole("button", { name: `${name}: ${count}`, exact: true });
+      const label = layout === "pill" && status === "needs-attention" ? "Attention" : name;
+      for (const selected of [false, true]) {
+        if (selected) await root.click();
+        await expect(root).toHaveAttribute("aria-pressed", String(selected));
+        const variant = `layout=${layout}, status=${status}, selected=${selected}`;
+        await checkComponent(page, "printers-fleet", "Fleet status", variant, {
+          root,
+          label: root.getByText(label, { exact: true }).filter({ visible: true }),
+          value: root.getByRole("strong"),
+          ...(status === "all-printers" ? {} : { dot: root.locator('[aria-hidden="true"]') }),
+        });
+      }
+    }
+  });
+}
+
+test("fleet search and visibility controls use the workshop styles", async ({ page }) => {
+  await openFleet(page);
+  // Hide offline keeps the native checkbox; search supplies the fleet's own field spacing and border.
+  await checkControls(page, "printers-fleet", {
+    checkbox: page.getByRole("checkbox", { name: "Hide offline" }),
+    field: page.getByRole("textbox", { name: "Find a printer" }),
+  });
+});
+
+test("camera preferences use the Printers toggle styles", async ({ page }) => {
+  await workshopApi(page, () => []);
+  await page.goto("/?element=printers-settings");
+  // This switch restyles the shared track and thumb. The fleet's light and plug switches are icon actions.
+  await checkControls(page, "printers-settings", {
+    toggle: page.getByRole("switch", { name: "Show printers without a camera" }),
+  });
+});
+
+test("local printer edits use the editor's action and field styles", async ({ page }) => {
+  await openFleet(page);
+  const core = card(page, "Core");
+  await core.getByRole("button", { name: "Actions for Core" }).click();
+  await core.getByRole("button", { name: "Edit printer" }).click();
+  // Staging (not saving) a removal exposes the editor's plain text action beside its custom form controls.
+  await page.getByRole("button", { name: "Forget the saved key" }).click();
+  await checkControls(page, "printers-editor", {
+    primary: page.getByRole("button", { name: "Save changes" }),
+    secondary: page.getByRole("button", { name: "Cancel" }),
+    text: page.getByRole("button", { name: "Keep it" }),
+    field: page.getByRole("textbox", { name: "Printer name" }),
+  });
+});
+
+test("Prusa Connect edits pair shared form controls with a larger snapshot checkbox", async ({ page }) => {
+  const personal: PrusaPrinter = {
+    id: "5d21484d-2daf-45fb-a88b-b72f343bcd00",
+    account_id: "08f850bd-74c3-468e-a955-d3b142100099",
+    revision: "939e6577-9692-4189-a2bf-faad004badb8",
+    name: "Office",
+    connection: "Studio account",
+    location: null,
+    model: "XL",
+    online: true,
+    state: "IDLE",
+    checked_at: "2026-12-20T12:00:00Z",
+    cloud_snapshots: false,
+    can_add_local: true,
+  };
+  await workshopApi(page, () => []);
+  await page.route("**/api/printers/prusa-connect", (route) => route.fulfill({ json: { printers: [personal] } }));
+  await page.route("**/api/printers/prusa-connect/poll", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/");
+  const office = card(page, personal.name);
+  await office.getByRole("button", { name: "Actions for Office" }).click();
+  await office.getByRole("button", { name: "Edit printer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit printer" });
+  // Unlike the local editor, this dialog keeps the shared buttons and input but sizes and tints the checkbox.
+  await checkControls(page, "printers-prusa", {
+    primary: dialog.getByRole("button", { name: "Save changes" }),
+    secondary: dialog.getByRole("button", { name: "Cancel" }),
+    text: dialog.getByRole("button", { name: "Add local connection" }),
+    field: dialog.getByRole("textbox", { name: "Name" }),
+    checkbox: dialog.getByRole("checkbox", { name: "Prusa Connect snapshots" }),
+  });
+});
+
+test("timelapse printer filters distinguish selected and unselected chips", async ({ page }) => {
+  const library: Library = { printers: [{ id: "atlas", name: "Atlas", bambu: true, mode: "off" }], clips: [] };
+  await workshopApi(page, () => []);
+  await page.route("**/api/printers/timelapses", (route) => route.fulfill({ json: library }));
+  await page.goto("/timelapses");
+  // Gallery chips style the pressed state locally rather than using the shared current class.
+  const filters = page.getByRole("group", { name: "Filter by printer" });
+  await checkControls(page, "printers-timelapses", {
+    chip: [
+      filters.getByRole("button", { name: "Atlas", pressed: false }),
+      filters.getByRole("button", { name: "All printers", pressed: true }),
+    ],
+  });
+});
+
+test("Printers agrees with the Figma difference budget", verifyBudget);

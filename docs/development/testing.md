@@ -191,9 +191,49 @@ A standard browser API, such as `navigator.credentials` for passkeys, is a contr
 | --- | --- |
 | The token stylesheet and `tokens.md` match the committed [Figma export](../design/figma-export.md) | `python3 -m tools.design.tokens check`, and the generator's tests under `tools/design/` |
 | Element styles use tokens, not raw values | `python3 -m tools.ci.ratchet source` checks the [per-file budget](ci.md#ratchet); `tools/ci/tests/ratchet_styles_test.py` exercises the rules and budget updates |
-| A shared element matches its Figma component | A Playwright suite that mounts the element and compares computed styles with the committed spec |
+| A shared element matches its Figma component | `sh e2e/run-components.sh` runs the [mapped states](#component-mappings) in the isolated owner suites against the committed [component spec](../design/figma-export.md#component-spec) |
 | A pull request's visual changes | The [RWX render report](ci.md#visual-changes) compares main with the tested merge for web changes. Reproduce it locally with `sh e2e/run-visual.sh`. The [reviewer's verdict](ci.md#visual-review) is advice, not a gate. [Tooling tests](../../tools/ci/visual_review/tests/) exercise the rules and publication with report fixtures, not a live PR. |
 
 - Do not add a screenshot baseline, committed or hosted, or compare a screen with a Figma frame by pixels.
 - A check reads the committed export. It never contacts Figma.
 - A happy-dom test cannot prove layout or a computed style. Those belong in Playwright.
+
+### Component mappings
+
+Map a real usage in `e2e/apps/<owner>/figma.browser.ts`. Use the built publication and deterministic
+HTTP fixtures. Pass the owning tag, Figma variant and part locators to
+[`checkComponent`](../../e2e/apps/figma/check.ts). A missing mapped variant, part or locator is a
+broken test, not an unmapped design. New designs and app publications without a mapping are listed
+in the output, not gated. The inventory distinguishes published tags from internal Lit elements.
+
+Native controls inside Lit templates have no standalone tag. Map examples of shared and overridden
+styles separately with [`checkControls`](../../e2e/apps/figma/controls.ts). It measures the same
+control with and without keyboard focus, with `disabled`, and with both `checked` or `aria-checked`
+values as applicable. These states check appearance, not permission or interaction behavior.
+
+| Owner mapping | Design coverage |
+| --- | --- |
+| [Filament](../../e2e/apps/filament/figma.browser.ts) | Places and the place form: Action, Field, Checkbox, Chip |
+| [Help](../../e2e/apps/help/figma.browser.ts) | Article and library retries: primary and secondary Action; search Field |
+| [Printers](../../e2e/apps/printers/figma.browser.ts) | Fleet, local and Prusa editors, camera settings and timelapses: Action, Field, Checkbox, Toggle, Chip. Fleet status filters, card surface and identity, Wi-Fi Status chip and detail Reading tiles |
+| [Projects](../../e2e/apps/projects/figma.browser.ts) | Import and detail: Action, Field, Checkbox, Chip and file type Badge |
+| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, member grants, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
+
+This samples each control, not every place an app uses it. Production has no controls. Compact
+printer cards have no summary readings, so neither summary tile is mapped. The browser owns a
+native checkbox's tick. An input with no wrapping label has no group to measure; an ARIA name
+alone has no text layer. These parts are reported, not replaced by test markup.
+
+Only in the isolated test document, the suite requests reduced motion, disables animations and
+transitions, waits for bundled Figtree and sets `text-rendering: geometricPrecision` on elements
+and their pseudo-elements. Text-sized controls are measured with unhinted glyph advances so
+the same CSS does not acquire different widths on Linux and macOS. A fixed Figma width is
+still compared even when the control sizes itself to its text. Compare at full precision;
+only after a fixed dimension fails, report its measured value to 0.1px in the budget.
+This keeps a 1/64px glyph rounding difference from changing an existing entry.
+
+The [measurement](../../e2e/apps/figma/measure.ts) takes geometry before substituting distinct colors
+and font shorthands for all tokens, then removes the probe. The [comparison](../../e2e/apps/figma/compare.ts)
+requires the same token, checks all padding sides, gap and corner radius in CSS pixels without
+rounding, allows up to two pixels on fixed dimensions and ignores hug and fill dimensions.
+See the [CI ratchet](ci.md#ratchet) before changing a mapping.

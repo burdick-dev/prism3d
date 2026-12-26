@@ -9,7 +9,15 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.ci.browser_apps import APP_PATHS, app_owner, module_owners, publication_owners, published_uses
-from tools.ci.check_inputs import CAPTURE_ONLY, CHECKS, HELP_PAGES, VISUAL_INPUTS, WEB_TESTS, checks_for
+from tools.ci.check_inputs import (
+    CAPTURE_ONLY,
+    CHECKS,
+    COMPONENT_SPEC,
+    HELP_PAGES,
+    VISUAL_INPUTS,
+    WEB_TESTS,
+    checks_for,
+)
 from tools.ci.check_steps import JOBS, PACKAGE
 from tools.ci.pr_merge import tested_merge
 from tools.ci.rust_owners import COMPOSITION, OWNER_PACKAGES, PEER_TESTS
@@ -172,7 +180,8 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
     """Select the narrowest checks that can verify a changed boundary."""
     published = frozenset(publication_owners(path, consumers))
     if published:
-        return Selection(web=published, browser=published, composed=COMPOSED_BACKENDS)
+        inventory = {"printers"} if path == "apps/production/web/manifest.json" else set()
+        return Selection(web=published, browser=published | inventory, composed=COMPOSED_BACKENDS)
     modules = module_owners(path)
     if modules is not None:
         if not modules:
@@ -187,6 +196,8 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
 
 def workspace_change(path: str) -> Selection | None:
     """Check non-app inputs; None requests the visible full-plan fallback."""
+    if matches(path, (COMPONENT_SPEC, "e2e/apps/figma/*", "e2e/run-components.sh", "tools/e2e/components.py")):
+        return Selection(browser=APPS - {"production"})
     if path.startswith("storage/service/"):
         return service_change(path, "storage")
     if path == ".rwx/benchmark.yml":
@@ -366,7 +377,7 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
 
 def visual_change(path: str) -> bool:
     """A full-plan fallback or a contract consumer isn't evidence of a web edit."""
-    if matches(path, (*WEB_TESTS, *DOCUMENTATION)):
+    if matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
         return False
     # fnmatch's * spans slashes; don't mistake a service's nested web/ directory for an app.
     match path.split("/", 3):

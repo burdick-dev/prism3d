@@ -41,6 +41,9 @@ pipx run mypy==2.5.0""",
     ),
     "source": (Step("Keep file sizes and ratcheted rules within their budget", "python3 -m tools.ci.ratchet source"),),
     "tokens": (Step("Keep the design tokens generated from the Figma export", "python3 -m tools.design.tokens check"),),
+    "components": (
+        Step("Validate the Figma spec and shrinking budget", "python3 -m tools.design.components check --base HEAD^1"),
+    ),
 }
 
 PACKAGE = {

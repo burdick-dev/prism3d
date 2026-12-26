@@ -134,8 +134,8 @@ function validEndpoint(endpoint: string) {
   );
 }
 
-export function bucket(view: View, item?: Destination) {
-  const fields = html`
+function bucketFields(item?: Destination) {
+  return html`
     ${
       item
         ? html`<p>${item.name} · The saved connection stays in use until verification succeeds.</p>`
@@ -149,9 +149,12 @@ export function bucket(view: View, item?: Destination) {
     ${field(item ? "New access key ID" : "Access key ID", "access_key_id", "", "password")}
     ${field(item ? "New secret key" : "Secret key", "secret_access_key", "", "password")}
     <p>Storage tests access before saving. Saved keys are never shown.</p>`;
+}
+
+export function bucket(view: View, item?: Destination) {
   return card(
     item ? "Replace credentials" : "Add a bucket",
-    editor(view, fields, "Test and save", (form) => {
+    editor(view, bucketFields(item), "Test and save", (form) => {
       const keys = {
         access_key_id: String(form.get("access_key_id")),
         secret_access_key: String(form.get("secret_access_key")),

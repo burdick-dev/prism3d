@@ -8,7 +8,7 @@ Start with the [Prism3D design index](https://www.figma.com/design/E9YEKj0NUFqlP
 
 Do not implement from **Prism3D — Design Archive**, reference or superseded pages, or hidden earlier layouts. Proposals and explorations need explicit approval. If an issue links to an old design or the intended frame is unclear, ask which current design to follow.
 
-Rebuilding a screen from [Lit elements](../adr/0008-frontend-composition.md#the-element-contract) without changing what people see or do needs no Figma work. Take changes to navigation, appearance or behavior to the dedicated Figma thread first.
+Rebuilding a screen from [Lit elements](../adr/0008-frontend-composition.md#the-element-contract) without changing what people see or do needs no Figma work. Take changes to navigation, appearance or behavior to the dedicated Figma thread first. See [Working in Figma](figma.md) for how to review, edit and hand off a design.
 
 Foundations and Components are the source of truth for tokens and shared controls ([ADR 0031](../adr/0031-figma-source-of-truth.md)). A change there reaches the code through the export: a thread with Figma access exports the tokens and the component spec, and the same pull request commits the export and makes the code agree. Checks read the committed export, so a design that is ahead of the code fails nothing. [Exporting from Figma](figma-export.md) gives the steps for tokens and the component spec. The stylesheet and [tokens.md](tokens.md) are generated; [Playwright checks the mapped controls](../development/testing.md#component-mappings).
 

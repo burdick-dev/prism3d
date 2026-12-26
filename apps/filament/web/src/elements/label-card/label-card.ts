@@ -96,9 +96,9 @@ class FilamentLabelCard extends LitElement {
         )}
       </div>
       <div class="label-actions filament-label-card-actions">
-        <a class=${`pill ${spool ? "primary" : "secondary"}`} href=${labelHref(of, this.format, this.rgb, this.picks)}
+        <a class=${`filament-inventory-pill pill ${spool ? "primary" : "secondary"}`} href=${labelHref(of, this.format, this.rgb, this.picks)}
           target="_blank" rel="noreferrer">View</a>
-        <a class=${`pill ${spool ? "secondary" : "primary"}`} href=${labelHref(of, this.format, this.rgb, this.picks, true)}
+        <a class=${`filament-inventory-pill pill ${spool ? "secondary" : "primary"}`} href=${labelHref(of, this.format, this.rgb, this.picks, true)}
           download>Download</a>
       </div>
       <p class="label-note filament-label-card-note">View opens the label in a new tab to print. Download saves it as PNG, SVG or PDF;

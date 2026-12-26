@@ -68,7 +68,7 @@ function toCheck(asked: readonly ImportFilament[], draft: Draft, change: Change,
         ${
           !view.all && shown.length > first
             ? html`
-          <button type="button" class="filament-import-link" @click=${view.showAll}>Show all ${shown.length} →</button>`
+          <button type="button" class="link-chip" @click=${view.showAll}>Show all ${shown.length} →</button>`
             : nothing
         }
       </div>

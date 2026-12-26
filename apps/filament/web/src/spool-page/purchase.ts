@@ -62,7 +62,7 @@ export function purchaseCard(spool: Spool, onEdit: () => void) {
   ];
   return html`<section class="spool-panel filament-spool-detail-panel" aria-label="Purchase details">
     <header class="filament-spool-detail-panel-header"><h2 class="filament-spool-detail-panel-title">Purchase details</h2>
-      <button type="button" class="text-link filament-spool-detail-text-link" @click=${onEdit}>Edit</button></header>
+      <button type="button" class="link-chip" @click=${onEdit}>Edit</button></header>
     ${rows(purchase)}
     ${use.some(([, value]) => value !== null) ? rows(use, true) : nothing}
     ${

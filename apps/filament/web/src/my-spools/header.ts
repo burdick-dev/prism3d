@@ -28,7 +28,7 @@ function inventoryActions(guestView: boolean, narrow: boolean) {
   if (guestView)
     return isIngress()
       ? nothing
-      : html`<a class="pill secondary filament-my-spools-sign-in" href=${signInHere()}>Sign in</a>`;
+      : html`<a class="link-chip filament-my-spools-sign-in" href=${signInHere()}>Sign in</a>`;
   return stockChange(html`<div class="spools-actions filament-my-spools-actions">
     ${narrow ? nothing : link(IMPORT_SPOOLS, "Import spools", { className: "pill secondary" })}
     ${link(ADD_SPOOL, narrow ? "+ Add" : "Add a spool", { className: "pill primary" })}
@@ -40,8 +40,10 @@ export function firstRun(id: string) {
     <h2 class="filament-my-spools-start-title" id=${id}>Start your filament inventory</h2>
     <p>Add your first spool from the catalog, import a list you already keep, or add one by hand. You can set up
       shelves and dryers later in Places.</p>
-    ${link(catalogAddress(), "Browse catalog", { className: "filament-my-spools-start-link" })}
-    ${link(IMPORT_SPOOLS, "Import spools", { className: "filament-my-spools-start-link" })}
-    ${link(CUSTOM_SPOOL, "Add a custom spool", { className: "filament-my-spools-start-link" })}
+    <div class="filament-my-spools-actions">
+      ${link(catalogAddress(), "Browse catalog")}
+      ${link(IMPORT_SPOOLS, "Import spools")}
+      ${link(CUSTOM_SPOOL, "Add a custom spool")}
+    </div>
   </section>`;
 }

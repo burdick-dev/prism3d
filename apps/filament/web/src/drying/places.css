@@ -55,12 +55,6 @@ filament-places .filament-places-drying-chip-detail {
   font: var(--type-secondary);
 }
 
-filament-places .filament-places-drying-remove {
-  color: var(--muted);
-  font: var(--type-secondary);
-  text-decoration: none;
-}
-
 filament-places .filament-places-drying-pick {
   padding: var(--space-10) 14px;
   border: 1px dashed var(--line);

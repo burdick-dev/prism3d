@@ -102,7 +102,7 @@ function accountUnavailable(
 function accountMessage(kind: "guest" | "loading" | "failed" | "disabled", route: string, message?: string) {
   if (kind === "guest") {
     const login = `/login?${new URLSearchParams({ next: route })}`;
-    return html`<p class="printers-editor-hint"><a href=${login}>Sign in to Prism3D</a> first. A Prusa connection belongs to one
+    return html`<p class="printers-editor-hint"><a class="link-chip" href=${login}>Sign in to Prism3D</a> first. A Prusa connection belongs to one
       profile, even in an open workshop.</p>`;
   }
   if (kind === "loading")

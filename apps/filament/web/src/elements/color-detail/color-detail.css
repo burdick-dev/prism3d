@@ -5,12 +5,6 @@ filament-color-detail {
   flex-direction: column;
   gap: var(--space-20);
 }
-filament-color-detail .filament-color-detail-back {
-  align-self: flex-start;
-  color: var(--muted);
-  font: var(--type-body);
-  text-decoration: none;
-}
 filament-color-detail .filament-color-detail-heading {
   display: flex;
   align-items: center;
@@ -174,9 +168,6 @@ filament-color-detail .filament-color-detail-tile-source {
   color: var(--muted);
   font: var(--type-secondary);
 }
-filament-color-detail .filament-color-detail-source-link {
-  color: var(--accent);
-}
 filament-color-detail .filament-color-detail-tile.from-type {
   outline: 1px dashed var(--line);
   outline-offset: -1px;
@@ -190,11 +181,6 @@ filament-color-detail .filament-color-detail-tile-warning {
   color: var(--status-paused);
   font: var(--type-secondary);
   font-weight: 600;
-}
-filament-color-detail .filament-color-detail-store-link {
-  color: var(--accent);
-  font: var(--type-body-strong);
-  text-decoration: none;
 }
 
 @media (max-width: 1199px) {

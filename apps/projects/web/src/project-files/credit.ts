@@ -25,7 +25,7 @@ function creditRecord({ method, acquired_at, user, embedded }: Attribution, pref
     </table>
     ${
       source.href
-        ? html`<p><a class="library-text-link" href=${source.href} target="_blank" rel="noreferrer">
+        ? html`<p><a class="external-link" href=${source.href} target="_blank" rel="noreferrer">
       Open listing on ${source.name} <span aria-hidden="true">↗</span></a> to check for updates, credit the creator or post a make.</p>`
         : nothing
     }`;

@@ -33,7 +33,7 @@ export function chooseStart() {
             { className: "filament-add-spool-option" },
           )}</li>
         </ul>
-        <div>${link(mySpoolsAddress(), "Back to My spools", { className: "link" })}</div>
+        <div>${link(mySpoolsAddress(), "Back to My spools")}</div>
       </section>
       <aside class="filament-add-spool-card" aria-label="Add now or when it arrives">
         <h2 class="filament-add-spool-title">Add now or when it arrives</h2>

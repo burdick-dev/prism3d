@@ -70,5 +70,6 @@ filament-label-card .filament-label-card-select {
 
 filament-label-card .filament-label-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-8);
 }

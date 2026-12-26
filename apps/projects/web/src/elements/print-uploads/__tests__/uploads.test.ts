@@ -56,6 +56,8 @@ test("each upload shows when it expires, and a return identifies the original ro
   };
   const { view } = open(list(bracket, pinned, { ...discarded, id: "three" }), listPath);
   await heading("Your print uploads");
+  const trail = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+  expect(trail.getByRole("link").getAttribute("href")).toBe("/workspace");
   expect(screen.getByText(`Not used yet · Removed automatically on ${shown(28)}`)).toBeInstanceOf(HTMLElement);
   expect(screen.getByText("A print may have started · Kept")).toBeInstanceOf(HTMLElement);
   expect(screen.getByText(`Discarded · Recoverable until ${shown(5)}`)).toBeInstanceOf(HTMLElement);
@@ -64,6 +66,7 @@ test("each upload shows when it expires, and a return identifies the original ro
   view.arrived = true;
   view.path = `${listPath}/two`;
   expect(await heading("Print upload")).toBe(document.activeElement as HTMLElement);
+  expect(trail.getByRole("link", { name: "Print uploads" }).getAttribute("href")).toBe(listPath);
   view.point = { trigger: `${listPath}/two`, top: 0, filter: "" };
   view.path = listPath;
   await heading("Your print uploads");
@@ -157,6 +160,7 @@ test("missing or another profile's upload does not reveal the filename", async (
 test("a retry can distinguish signed-out access from an unavailable list", async () => {
   const api = open({ status: 503 });
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
+  expect(screen.getByRole("link", { name: "Print uploads" }).getAttribute("href")).toBe(listPath);
   api.route(read, { status: 401 });
   await click("Try again");
   await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("sign_in_required"));

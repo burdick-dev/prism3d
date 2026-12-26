@@ -249,7 +249,7 @@ projects-discover .projects-discover-view-card-preview::after {
 }
 
 projects-discover .projects-discover-view-card-preview:hover {
-  text-decoration: underline;
+  color: var(--accent);
 }
 
 projects-discover .projects-discover-view-thumbnail:not([hidden]) {

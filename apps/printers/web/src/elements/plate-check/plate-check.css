@@ -30,15 +30,6 @@ printers-plate-check .printers-plate-check-breadcrumb {
   white-space: pre-wrap;
 }
 
-printers-plate-check .printers-plate-check-back {
-  color: inherit;
-  text-decoration: none;
-}
-
-printers-plate-check .printers-plate-check-back:hover {
-  text-decoration: underline;
-}
-
 printers-plate-check .printers-plate-check-title,
 printers-plate-check .printers-plate-check-camera-header {
   display: flex;

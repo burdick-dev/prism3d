@@ -80,13 +80,6 @@ projects-connected-account .projects-connected-account-button[data-variant="seco
   background: var(--sunken);
 }
 
-projects-connected-account .projects-connected-account-button[data-variant="link"] {
-  background: none;
-  color: var(--accent);
-  padding-inline: 0;
-  text-decoration: underline;
-}
-
 projects-connected-account .projects-connected-account-button[data-variant="danger"] {
   background: var(--danger);
 }

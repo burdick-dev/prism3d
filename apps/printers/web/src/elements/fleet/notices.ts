@@ -54,7 +54,7 @@ export function fleetHeading(admin: boolean, timelapses: string, add: () => void
     ${
       admin
         ? html`<div class="printer-actions printers-fleet-actions">
-      <a class="printers-fleet-timelapses" href=${timelapses}>Timelapses</a>
+      <a class="link-chip" href=${timelapses}>Timelapses</a>
       <button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${add}>
         <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
       </button>

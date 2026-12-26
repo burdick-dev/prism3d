@@ -76,8 +76,8 @@ function connectionStatus({ checked }: Details, kept: ReturnType<typeof keeping>
   ${
     kept.links
       ? html`<p class="ai-links settings-page-ai-links">
-    <a href=${manageUsage} target="_blank" rel="noreferrer">Manage usage ↗</a>
-    <a href=${openAiHelp} target="_blank" rel="noreferrer">OpenAI Help ↗</a>
+    <a class="external-link" href=${manageUsage} target="_blank" rel="noreferrer">Manage usage ↗</a>
+    <a class="external-link" href=${openAiHelp} target="_blank" rel="noreferrer">OpenAI Help ↗</a>
   </p>`
       : nothing
   }`;

@@ -67,7 +67,7 @@ class FilamentColorDetail extends LitElement {
     const { filament, color } = value;
     const back = filamentHref(filament.id);
     return html`
-      ${link(back, `← ${filament.name}`, { className: "back filament-color-detail-back" })}
+      ${link(back, `← ${filament.name}`)}
       ${error ? banner(`${error} The details shown may be out of date.`, "catalog_unread") : nothing}
       ${this.heading(value)}
       <div class="color-columns filament-color-detail-columns">
@@ -84,9 +84,7 @@ class FilamentColorDetail extends LitElement {
             scope: SCOPE,
             tiles: printTiles(filament).slice(0, 2),
             sources: filament.sources,
-            extra: link(back, `All settings on ${filament.name} →`, {
-              className: "more filament-color-detail-store-link",
-            }),
+            extra: link(back, `All settings on ${filament.name} →`),
           })}
           ${labelCard({ color: color.id })}
         </div>

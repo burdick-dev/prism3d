@@ -27,6 +27,12 @@ test("Help article retry matches the Figma primary action", async ({ page }) => 
   });
 });
 
+test("Help article jumps match the unselected Figma Chip", async ({ page }) => {
+  await page.goto("/help/help/upgrades");
+  const jump = page.getByRole("article").getByRole("link", { name: "verify your data and access" });
+  await checkControls(page, "help-article-view", { chip: [jump] });
+});
+
 test("equal-valued colors and type shorthands do not stand in for one another", async ({ page }) => {
   await page.route("**/help/index.json", (route) => route.fulfill({ status: 503 }));
   await page.goto("/help");

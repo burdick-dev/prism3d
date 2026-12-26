@@ -17,7 +17,6 @@ export function revisionOrigin(revision: FileRevision, label: string) {
       ? projectLink(
           `${projectAddress(source.project_id)}${fragmentHref("revision", source.revision_id)}`,
           "View source revision",
-          { className: "library-text-link" },
         )
       : nothing
   }${revisionCredit(revision.attribution, label)}`;

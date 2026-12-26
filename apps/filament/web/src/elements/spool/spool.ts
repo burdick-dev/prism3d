@@ -67,7 +67,7 @@ class FilamentSpool extends LitElement {
   private failed(data: SpoolReading | null) {
     const label = data ? "Spool may be out of date" : "Spool unavailable";
     return html`<p role="alert" aria-label=${label}>${label}.</p>
-      <button type="button" class="filament-spool-action" @click=${this.retry}>Try again</button>
+      <button type="button" class="filament-spool-action link-chip" @click=${this.retry}>Try again</button>
       ${data ? this.show(data) : nothing}`;
   }
 
@@ -81,7 +81,7 @@ class FilamentSpool extends LitElement {
         <span class="filament-spool-color">${color ?? this.materialLabel ?? "Spool"}</span>
         <span class="filament-spool-code"> · ${code}</span> · ${remaining(grams)} left
       </p>
-      <a class="filament-spool-action" href=${appHref(`/filament/spools/${encodeURIComponent(code)}`, this.ownerDocument)}>Open spool →</a>
+      <a class="filament-spool-action link-chip" href=${appHref(`/filament/spools/${encodeURIComponent(code)}`, this.ownerDocument)}>Open spool →</a>
     `;
   }
 }

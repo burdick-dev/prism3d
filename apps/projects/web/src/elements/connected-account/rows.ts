@@ -108,7 +108,8 @@ export function actionButton(
   disabled: boolean,
   action: (event: Event) => void,
 ) {
-  return html`<button type="button" class="projects-connected-account-button" data-variant=${variant} ?disabled=${disabled} @click=${action}>${label}</button>`;
+  const className = variant === "link" ? "link-chip" : "projects-connected-account-button";
+  return html`<button type="button" class=${className} data-variant=${variant} ?disabled=${disabled} @click=${action}>${label}</button>`;
 }
 
 function result(notice: Feedback | undefined) {

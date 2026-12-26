@@ -77,6 +77,6 @@ export function button(
 ) {
   const variant = style === "link" ? "text" : style;
   return html`<button type="button" data-action=${variant === "danger-link" ? nothing : variant}
-    class=${variant === "danger-link" ? "printers-editor-button pe-danger-link" : nothing}
+    class=${variant === "danger-link" ? "link danger" : nothing}
     ?disabled=${disabled} @click=${action}>${label}</button>`;
 }

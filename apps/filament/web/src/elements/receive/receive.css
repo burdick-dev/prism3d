@@ -55,15 +55,6 @@ filament-receive .filament-receive-action {
   min-height: 44px;
 }
 
-filament-receive .filament-receive-text-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: var(--type-secondary);
-  text-decoration: underline;
-}
-
 filament-receive .filament-receive-labels,
 filament-receive .filament-receive-fields,
 filament-receive .filament-receive-reusable-spools,

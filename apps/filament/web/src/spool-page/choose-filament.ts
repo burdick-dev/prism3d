@@ -90,7 +90,7 @@ class ChooseFilament extends LitElement {
     ${
       this.searching || !candidates.length
         ? this.search(false)
-        : html`<button type="button" class="link filament-spool-detail-text-link"
+        : html`<button type="button" class="link"
       @click=${this.openSearch}>Find another in the catalog</button>`
     }
     ${attribution(choices.attribution)}`;

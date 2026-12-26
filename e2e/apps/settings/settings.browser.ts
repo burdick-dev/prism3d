@@ -2,6 +2,23 @@ import { expect, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
 import { openSettings } from "./fixture";
 
+test("Learn more is a keyboard-focusable chip in both the card and its phone popover", async ({ page }) => {
+  await openSettings(page);
+  const appearance = page.getByRole("region", { name: "Appearance" });
+  const more = appearance.getByRole("button", { name: "Learn more" });
+  await expect(more).toHaveCSS("text-decoration-line", "none");
+  await expect(more).toHaveCSS("border-radius", "999px");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await appearance.getByRole("button", { name: "Help for Theme" }).press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(more.last()).toBeFocused();
+  await expect(more.last()).toHaveCSS("outline-width", "2px");
+  await expect(more.last()).toHaveCSS("outline-offset", "2px");
+  await expect(more.last()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+});
+
 test("description popovers are mutually exclusive and dismiss without operating a setting", async ({ page }) => {
   const unexpected = await openSettings(page, "admin");
   const theme = page.getByRole("button", { name: "Help for Theme" });

@@ -170,7 +170,7 @@ export class AssignmentDialog implements ReactiveController {
   private spools(draft: Draft, shown: readonly Candidate[], ready: boolean, unavailable: boolean) {
     if (unavailable) {
       return html`<p class="printers-filament-assign-note" role="alert">Your spools can't be read right now.
-        <button type="button" class="printers-filament-link" @click=${() => this.candidates.retry()}>Try again</button>
+        <button type="button" class="link-chip" @click=${() => this.candidates.retry()}>Try again</button>
       </p>`;
     }
     if (!ready) return html`<p class="printers-filament-assign-note" role="status">Looking for your spools…</p>`;

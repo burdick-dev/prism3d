@@ -64,7 +64,15 @@ fn measured(row: &Observation) -> Option<Finite> {
     }
 }
 
-fn runs(rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)> {
+enum Run<'a> {
+    Exact(&'a [Observation]),
+    Measured {
+        rows: &'a [Observation],
+        times: usize,
+    },
+}
+
+fn runs(rows: &[Observation]) -> impl Iterator<Item = Run<'_>> {
     // Match Machines' graph break, not a capture or outage policy.
     const MAX_STEP: TimeDelta = TimeDelta::seconds(150);
     rows.chunk_by(|a, b| b.observed_at - a.observed_at <= MAX_STEP)
@@ -73,21 +81,26 @@ fn runs(rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)> {
 
 // A timestamp containing an estimate or outage stays entirely raw: a
 // half-open mean cannot express the acceptance order within that instant.
-fn quality_runs(mut rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)> {
+fn quality_runs(mut rows: &[Observation]) -> impl Iterator<Item = Run<'_>> {
     let mut times = rows
         .chunk_by(|a, b| a.observed_at == b.observed_at)
         .peekable();
     let eligible = |group: &&[Observation]| group.iter().all(|row| measured(row).is_some());
     std::iter::from_fn(move || {
         let first = times.next()?;
-        let reduce = eligible(&first);
-        let mut len = first.len();
-        if reduce {
-            while let Some(group) = times.next_if(eligible) {
-                len += group.len();
-            }
+        if !eligible(&first) {
+            return Some(Run::Exact(rows.split_off(..first.len())?));
         }
-        Some((rows.split_off(..len)?, reduce))
+        let mut len = first.len();
+        let mut distinct = 1;
+        while let Some(group) = times.next_if(eligible) {
+            len += group.len();
+            distinct += 1;
+        }
+        Some(Run::Measured {
+            rows: rows.split_off(..len)?,
+            times: distinct,
+        })
     })
 }
 
@@ -99,45 +112,52 @@ fn display(
     if rows.len() <= slots {
         return Ok(rows.iter().copied().map(HistoryPoint::Sample).collect());
     }
-    let minimum: usize = runs(rows)
-        .map(|(run, reduce)| if reduce { 1 } else { run.len() })
-        .sum();
-    let mut extra = slots.checked_sub(minimum).ok_or(ReadError::PointBudget)?;
-    let mut possible = rows.len() - minimum;
+    // Only distinct timestamps can use separate slots in a measured run.
+    // Count the capacity up front so ties cannot starve an earlier run.
+    let (minimum, mut possible) = runs(rows).fold((0, 0), |(min, spare), run| match run {
+        Run::Exact(group) => (min + group.len(), spare),
+        Run::Measured { times, .. } => (min + 1, spare + (times - 1)),
+    });
+    let mut extra = slots
+        .checked_sub(minimum)
+        .ok_or(ReadError::PointBudget)?
+        .min(possible);
     let mut points = Vec::with_capacity(slots);
     let mut offset = 0;
-    for (run, reduce) in runs(rows) {
-        if !reduce || run.len() == 1 {
-            points.extend(run.iter().copied().map(HistoryPoint::Sample));
-            offset += run.len();
-            continue;
-        }
-        // Reserve one point per measured run, then distribute spare slots
-        // in proportion to the remaining samples. Both factors are bounded
-        // by the graph input limit.
-        let share = extra * (run.len() - 1) / possible;
-        possible -= run.len() - 1;
-        extra -= share;
-        for bucket in buckets(run, share + 1) {
-            offset += bucket.len();
-            let next = rows.get(offset).map_or(range.end(), |row| row.observed_at);
-            points.push(point(bucket, next));
+    for run in runs(rows) {
+        match run {
+            Run::Exact(group) => {
+                points.extend(group.iter().copied().map(HistoryPoint::Sample));
+                offset += group.len();
+            }
+            Run::Measured { rows: group, times } => {
+                // Both factors are bounded by the graph input limit.
+                let share = (extra * (times - 1)).checked_div(possible).unwrap_or(0);
+                possible -= times - 1;
+                extra -= share;
+                for bucket in buckets(group, times, share + 1) {
+                    offset += bucket.len();
+                    let next = rows.get(offset).map_or(range.end(), |row| row.observed_at);
+                    points.push(point(bucket, next));
+                }
+            }
         }
     }
     Ok(points)
 }
 
-// Grow a bucket past its ideal size rather than split a timestamp. The
-// last slot always takes the entire remainder, even after earlier ties.
-fn buckets(mut run: &[Observation], mut slots: usize) -> impl Iterator<Item = &[Observation]> {
-    std::iter::from_fn(move || {
-        run.first()?;
-        let mut len = run.len().div_ceil(slots);
-        while len < run.len() && run[len - 1].observed_at == run[len].observed_at {
-            len += 1;
-        }
-        slots -= 1;
+fn buckets(
+    mut run: &[Observation],
+    mut times: usize,
+    slots: usize,
+) -> impl Iterator<Item = &[Observation]> {
+    let mut groups = run.chunk_by(|a, b| a.observed_at == b.observed_at);
+    (1..=slots).rev().map(move |remaining| {
+        let count = times.div_ceil(remaining);
+        let len = groups.by_ref().take(count).map(|group| group.len()).sum();
+        times -= count;
         run.split_off(..len)
+            .expect("groups partition the measured run")
     })
 }
 
@@ -219,6 +239,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    mod reduction;
 
     fn at(second: i64) -> DateTime<Utc> {
         DateTime::from_timestamp_secs(second).unwrap()
@@ -335,38 +357,6 @@ mod tests {
                 gaps: vec![],
                 summary: None,
             })
-        );
-    }
-
-    #[test]
-    fn a_mean_keeps_tied_measurements_together_but_not_a_tied_recovery() {
-        let rows = vec![
-            row(1, 0, measured(0.0)),
-            row(2, 1, measured(3.0)),
-            row(3, 1, measured(6.0)),
-            row(4, 2, measured(12.0)),
-            row(5, 3, Reading::Unavailable),
-            row(6, 3, measured(15.0)),
-            row(7, 4, measured(18.0)),
-        ];
-        let budget = NonZeroU32::new(5).unwrap();
-        let graph = project(rows.clone(), range(0, 5), budget, false).unwrap();
-        assert!(graph.gaps.is_empty());
-        assert_eq!(
-            graph.points[0],
-            HistoryPoint::Mean {
-                over: TimeRange::new(at(0), at(1) + TimeDelta::nanoseconds(1)).unwrap(),
-                value: Finite::new(3.0).unwrap(),
-                last_target: None,
-            }
-        );
-        assert_eq!(
-            graph.points[1..],
-            [rows[3], rows[4], rows[5], rows[6]].map(HistoryPoint::Sample)
-        );
-        assert_eq!(
-            project(rows, range(0, 5), NonZeroU32::new(3).unwrap(), false),
-            Err(ReadError::PointBudget)
         );
     }
 

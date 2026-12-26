@@ -87,8 +87,9 @@ Machines graph threshold; it does not prescribe a capture cadence or
 turn silence into an outage or other recorded gap.
 
 Allow at least one point per remaining uninterrupted run of measurements,
-or return `PointBudget`. Distribute extra points by sample count and group
-consecutive readings without splitting equal timestamps. A singleton stays
+or return `PointBudget`. Distribute extra points by the number of distinct
+timestamps each run can still show, so ties cannot take slots from other
+runs. Group consecutive readings without splitting a timestamp. A singleton stays
 exact. A `Mean` covers the first through the last contributing timestamp
 (exclusive end one nanosecond later, bounded by the next input and range).
 It carries the last reported target in that group, not an average or a

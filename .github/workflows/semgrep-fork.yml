@@ -43,18 +43,20 @@ jobs:
       contents: read
     container:
       image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    outputs:
+      merge: ${{ steps.scan.outputs.merge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/pull/${{ needs.discover.outputs.number }}/merge
-          path: fork-source
-          fetch-depth: 2
-          persist-credentials: false
+      - name: Fetch the public merge tree without credentials
+        env:
+          PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
+        run: python3 -B -m tools.ci.fork_semgrep fetch
       - name: Scan the verified merge as data
+        id: scan
         env:
           PR_NUMBER: ${{ needs.discover.outputs.number }}
           PR_HEAD: ${{ needs.discover.outputs.head }}
@@ -63,7 +65,7 @@ jobs:
 
   publish:
     needs: [discover, scan]
-    if: ${{ !cancelled() && needs.discover.outputs.number != '' }}
+    if: ${{ !cancelled() && needs.scan.outputs.merge != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -80,5 +82,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.discover.outputs.number }}
           PR_HEAD: ${{ needs.discover.outputs.head }}
+          PR_MERGE: ${{ needs.scan.outputs.merge }}
           SCAN_RESULT: ${{ needs.scan.result }}
         run: python3 -B -m tools.ci.fork_semgrep publish

@@ -4,27 +4,53 @@ import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
 from pathlib import Path
 
 from tools.ci.coverage.from_rwx import REPOSITORY
 from tools.ci.visual_review import github
-from tools.ci.visual_review.github import PullHead
+from tools.ci.visual_review.github import MergeHead, PullHead
 from tools.process import ToolError, exit_status, output, run
 
 CHECK = "semgrep/ci"
+
+
+class Rejection(StrEnum):
+    TOKEN = "the AppSec Platform token is missing"
+    CHECKOUT = "the merge checkout does not match the requested pull request head"
+    SYMLINK = "the scan tree must not contain symbolic links"
+    CONTEXT = "expected a trusted main workflow"
+    TARGET = "expected an exact pull request number and head SHA"
+    MERGE = "expected an exact tested merge SHA"
+
+
+class ScanRejectionError(ToolError):
+    def __init__(self, reason: Rejection) -> None:
+        self.reason = reason
+        super().__init__(f"Fork Semgrep: {reason}")
+
+
+def fetch(pr: PullHead, source: Path) -> None:
+    source.mkdir()
+    run(["git", "init", "--quiet"], cwd=source)
+    origin, ref = f"https://github.com/{REPOSITORY}.git", f"refs/pull/{pr.number}/merge"
+    run(["git", "fetch", "--depth=2", "--no-tags", origin, ref], cwd=source)
+    run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=source)
 
 
 def scan(pr: PullHead, source: Path, env: Mapping[str, str]) -> None:
     scan_env = dict(env)
     token = scan_env.pop("SEMGREP_APP_TOKEN", "")
     if not token:
-        raise ToolError("Fork Semgrep: the AppSec Platform token is missing")
+        raise ScanRejectionError(Rejection.TOKEN)
     commit = output(["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=source, env=scan_env).split()
     if len(commit) != 3 or commit[2] != pr.head:
-        raise ToolError("Fork Semgrep: the merge checkout does not match the requested pull request head")
+        raise ScanRejectionError(Rejection.CHECKOUT)
     modes = output(["git", "ls-tree", "-r", "-z", "--format=%(objectmode)", "HEAD"], cwd=source, env=scan_env)
     if "120000" in modes.split("\0"):
-        raise ToolError("Fork Semgrep: the scan tree must not contain symbolic links")
+        raise ScanRejectionError(Rejection.SYMLINK)
+    with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
+        print(f"merge={commit[0]}", file=outputs)
     # No dependency installation, local builds, checkout hooks or PR tooling. The pinned scanner
     # reads source and lockfiles. Give it the tested first parent, not a moving main ref.
     run(
@@ -40,8 +66,8 @@ def scan(pr: PullHead, source: Path, env: Mapping[str, str]) -> None:
     )
 
 
-def publish(pr: PullHead, result: str) -> None:
-    if github.current_head(pr.number) != pr.head:
+def publish(pr: MergeHead, result: str) -> None:
+    if github.current_merge(pr) != pr:
         return
     conclusion = "success" if result == "success" else "failure"
     summary = (
@@ -58,19 +84,24 @@ def dispatch(command: str, env: Mapping[str, str]) -> None:
         "refs/heads/main",
         "workflow_run",
     ):
-        raise ToolError("Fork Semgrep: expected a trusted main workflow")
+        raise ScanRejectionError(Rejection.CONTEXT)
     number, head = env.get("PR_NUMBER", ""), env.get("PR_HEAD", "")
     if not re.fullmatch("[1-9][0-9]*", number) or not re.fullmatch("[0-9a-f]{40}", head):
-        raise ToolError("Fork Semgrep: expected an exact pull request number and head SHA")
+        raise ScanRejectionError(Rejection.TARGET)
     pr = PullHead(int(number), head)
-    if command == "scan":
+    if command == "fetch":
+        fetch(pr, Path("fork-source"))
+    elif command == "scan":
         scan(pr, Path("fork-source"), env)
     else:
-        publish(pr, env.get("SCAN_RESULT", ""))
+        merge = env.get("PR_MERGE", "")
+        if not re.fullmatch("[0-9a-f]{40}", merge):
+            raise ScanRejectionError(Rejection.MERGE)
+        publish(MergeHead(pr.number, pr.head, merge), env.get("SCAN_RESULT", ""))
 
 
 def main(argv: Sequence[str]) -> int:
-    if len(argv) != 1 or argv[0] not in {"scan", "publish"}:
+    if len(argv) != 1 or argv[0] not in {"fetch", "scan", "publish"}:
         return 2
     return exit_status(lambda: dispatch(argv[0], os.environ))
 

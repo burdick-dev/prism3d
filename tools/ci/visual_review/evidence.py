@@ -14,7 +14,7 @@ from tools.ci.changes import visual_change
 from tools.ci.coverage.from_rwx import DEFINITION, REPOSITORY
 from tools.ci.visual_review import github, identity, judge
 from tools.ci.visual_review.figma import TokenDiff
-from tools.ci.visual_review.github import Target
+from tools.ci.visual_review.github import MergeHead, Target
 from tools.ci.visual_review.prompt import patch_for
 from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Design, Note, Review, classify
@@ -46,7 +46,7 @@ def rwx(*args: str) -> str:
     return result.stdout
 
 
-def verify_run(pr: Target, result: dict[str, Any]) -> None:
+def verify_identity(pr: Target, result: dict[str, Any]) -> None:
     expected = {
         "RepositorySlug": REPOSITORY,
         "DefinitionPath": DEFINITION,
@@ -56,6 +56,10 @@ def verify_run(pr: Target, result: dict[str, Any]) -> None:
     }
     if result.get("TargetedTaskKeys") or any(result[key] != value for key, value in expected.items()):
         raise ValueError
+
+
+def verify_run(pr: Target, result: dict[str, Any]) -> None:
+    verify_identity(pr, result)
     init = result["Init"]
     if (init["pr-number"], init["head-sha"], init["merge-sha"]) != (
         str(pr.number),
@@ -63,6 +67,21 @@ def verify_run(pr: Target, result: dict[str, Any]) -> None:
         f"refs/pull/{pr.number}/merge",
     ):
         raise ValueError
+
+
+def target(pr: MergeHead) -> Target | None:
+    """Choose the newest run for this PR, not the newest run for a shared SHA."""
+    for candidate, terminal in github.candidates(pr):
+        try:
+            result = json.loads(rwx("results", candidate.run_id, "--json"))
+            verify_identity(candidate, result)
+            if result["Init"]["pr-number"] != str(pr.number):
+                continue
+            verify_run(candidate, result)
+        except INVALID:
+            return None  # Unverifiable does not mean unrelated.
+        return candidate if terminal else None
+    return None
 
 
 def require_task(result: dict[str, Any], key: str) -> None:
@@ -110,6 +129,8 @@ def tested(pr: Target, root: Path) -> tuple[str, str, dict[str, str]]:
     merge, base, head = download(pr, root, "selection", "merge").read_text().split()
     if head != pr.head or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (merge, base)):
         raise ValueError
+    if merge != pr.merge:
+        raise StaleMergeError
     # Page one also returns the diff against today's main. We need only ancestry.
     comparison = github.request(f"compare/{base}...main?per_page=1&page=2")
     if comparison["status"] not in ("identical", "ahead"):
@@ -137,6 +158,11 @@ def design(merge: str, base: str, files: set[str]) -> Design:
     return lambda _: None
 
 
+class StaleMergeError(ToolError):
+    def __init__(self) -> None:
+        super().__init__("Visual review: RWX tested a different merge; rerun RWX on the current pull request merge")
+
+
 def review(pr: Target, intended: dict[str, str]) -> Review:
     """An evidence failure is neither a visual regression nor an empty report."""
     problem = Note.RUN
@@ -158,6 +184,8 @@ def review(pr: Target, intended: dict[str, str]) -> Review:
             problem = Note.EXPORT
             match = design(merge, base, files)
             rules = Review(tuple(classify(change, match, files, intended) for change in report.changes))
+    except StaleMergeError:
+        raise
     except INVALID:
         return Review(note=problem)
     return rules.judged(lambda code: judge.advise(pr, code, patches, report.images))

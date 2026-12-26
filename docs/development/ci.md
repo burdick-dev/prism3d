@@ -639,23 +639,26 @@ Prism3D and verify that fork runs cannot access privileged vaults, caches or dep
 credentials. Leave **public runs** off for rollout: it exposes new runs' tasks, logs and artifacts
 to anyone with the URL and is not required for GitHub checks. An RWX
 organization member must review the exact candidate, including workflow, build and dependency
-changes, before starting its queued run. Repeat that review on a new head; approving the GitHub
-Actions runs for a first-time contributor does not start RWX.
+changes, before starting its queued run. Repeat that review on a new head. In GitHub's
+**Settings → Actions → General**, require workflow approval for **all outside collaborators**
+and leave the default token read-only. Review the changes before approving Actions; that approval
+does not start RWX.
 
 The [fork Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch.
-It matches the request to an open PR using the source repository, branch and exact head. The scan
-job gives only the pinned Semgrep scanner the AppSec Platform token. Semgrep reads the verified
-merge tree and lockfiles as data against the merge's first parent. The scan rejects symlinks and
-does not install dependencies or run scripts from the fork. A separate job publishes `semgrep/ci`
-on that head only if it is still current. A failed or skipped scan cannot pass the gate.
+It matches the request to an open PR using the source repository, branch and exact head. It fetches
+the upstream's public merge ref without credentials. The pinned scanner then gets the AppSec
+Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
+The scan rejects symlinks and does not install dependencies or run scripts from the fork. A
+separate job publishes `semgrep/ci` on the tested merge only if GitHub still reports that merge
+for the same open PR and head. A failed or skipped scan cannot pass the gate.
 The existing `semgrep.yml` job is named `Semgrep fork handoff` on forks so its skip cannot
 satisfy `semgrep/ci`.
 
 After the workflows land, verify a docs-only fork PR and a small UI fork PR from a non-member
-account. Check that attribution, RWX, `semgrep/ci`, and `Visual review published` all report against
-the correct head. A fresh push needs fresh results. If the visual workflow times out waiting for
-approval or RWX, run it again for that PR after RWX completes. Do not remove the existing ruleset
-requirements to make the pilot pass.
+account. Verify that GitHub recognizes attribution and RWX and both merge-scoped checks,
+`semgrep/ci` and `Visual review published`, for the current PR. If the test merge changes, rerun
+the request and RWX for that merge. If visual review times out waiting for approval or RWX, run it
+again after RWX completes. Do not remove ruleset requirements to make the pilot pass.
 
 ### Captain results
 
@@ -995,18 +998,20 @@ and new commits to the PR. It has no token permissions, checkout or secrets. The
 dispatch. It does not subscribe to comments or repository-wide commit statuses. Both reviewer
 jobs check out `refs/heads/main` without persisted credentials. Neither checks out or runs the PR.
 
-The read-only job identifies an open PR to `main` by its source repository, branch and exact head. Writers serialize
-per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from `rwx-integration[bot]`
-on that head to go terminal. They stop if the PR closes or its head changes. A pending retry
-never falls back to an older run. If the wait times out, rerun the reviewer after RWX finishes.
+The read-only job identifies an open PR to `main` by its source repository, branch and exact head.
+Writers serialize per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from
+`rwx-integration[bot]` for that PR to go terminal. They use RWX metadata to distinguish PRs that
+share a head; an unverified or pending run does not allow fallback past it. They stop if the PR
+closes or its head changes. If the wait times out, rerun the reviewer after RWX finishes.
 The writer reuses the `main`-only `main-coverage` environment because it already holds
 `RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
 GitHub's workflow token reads contents, issues and statuses and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
-**Visual review** check per head. A fail verdict shows a red **failure** on the PR, but
-doesn't fail the publishing job or block merging. After both writes succeed, the publisher
-records **Visual review published** on that head, regardless of verdict. This is the merge gate,
-not **Visual review**. A timed-out or failed publication doesn't produce a successful receipt.
+**Visual review** check on GitHub's current test merge. A fail verdict is advisory. After both
+writes succeed, **Visual review published** records publication on the same merge, not the shared
+head. A failed publication or a different tested merge does not get a successful receipt.
+GitHub checks still attach to commits, not PR conversations; if two PRs share the same test
+merge SHA, verify the marked comment is present on the PR being merged.
 
 For rollout, first land both workflows on `main`. Verify the advisory verdict, PR comment and
 successful publication check on a same-repository PR. Refresh any open PRs whose current heads

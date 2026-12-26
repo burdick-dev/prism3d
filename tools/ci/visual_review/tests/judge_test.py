@@ -343,8 +343,7 @@ class Provider(unittest.TestCase):
             review = Review((Finding(COLOR, Reason.CODE, CARD, result),))
             body = comment.body(PR, review)
             with (
-                patch.object(github, "current_head", return_value=PR.head),
-                patch.object(github, "target", return_value=PR),
+                patch.object(github, "current_merge", return_value=github.MergeHead(PR.number, PR.head, PR.merge)),
                 patch.object(github, "request", return_value={"check_runs": []}),
                 patch.object(github, "send") as send,
             ):

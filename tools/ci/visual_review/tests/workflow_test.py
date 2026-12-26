@@ -10,7 +10,7 @@ from unittest.mock import patch
 from tools.ci.tests.site_workflow_test import selected
 from tools.ci.visual_review import __main__ as workflow
 from tools.ci.visual_review import comment, evidence, github
-from tools.ci.visual_review.github import Document
+from tools.ci.visual_review.github import Document, MergeHead
 from tools.ci.visual_review.rules import Finding, Reason, Review, Verdict, classify
 from tools.ci.visual_review.tests.evidence_test import PR
 from tools.ci.visual_review.tests.rules_test import COLOR, UNCHANGED
@@ -22,6 +22,8 @@ PULL: Document = {
     "number": 17,
     "base": {"ref": "main"},
     "state": "open",
+    "merge_commit_sha": PR.merge,
+    "mergeable": True,
     "head": {"repo": {"full_name": REPO}, "sha": PR.head, "ref": "change"},
 }
 RUN = {
@@ -38,10 +40,11 @@ STATUS = {
     "context": "RWX: Prism3D",
 }
 REPLY = {"user": {"login": "writer", "type": "User"}, "body": f"/visual intended {COLOR.key}"}
-ADVISORY = f"commits/{PR.head}/check-runs?check_name=Visual%20review&filter=all&per_page=100"
-PUBLISHED = f"commits/{PR.head}/check-runs?check_name=Visual%20review%20published&filter=all&per_page=100"
+ADVISORY = f"commits/{PR.merge}/check-runs?check_name=Visual%20review&filter=all&per_page=100"
+PUBLISHED = f"commits/{PR.merge}/check-runs?check_name=Visual%20review%20published&filter=all&per_page=100"
 STATUSES = f"commits/{PR.head}/statuses?per_page=100"
 PULLS = f"commits/{PR.head}/pulls?per_page=100"
+TESTED = MergeHead(PR.number, PR.head, PR.merge)
 
 
 class Workflow(unittest.TestCase):
@@ -72,7 +75,24 @@ class Workflow(unittest.TestCase):
             PUBLISHED: {"check_runs": []},
         }
         self.writes: list[tuple[str, str, Document]] = []
+        self.run_prs = {PR.run_id: PR.number}
         self.enterContext(patch.object(github, "send", self.send))
+        self.enterContext(patch.object(evidence, "rwx", self.run_metadata))
+
+    def run_metadata(self, *args: str) -> str:
+        command, run_id, flag = args
+        self.assertEqual((command, flag), ("results", "--json"))
+        number = self.run_prs[run_id]
+        return json.dumps(
+            {
+                "RepositorySlug": REPO,
+                "DefinitionPath": ".rwx/benchmark.yml",
+                "Trigger": "github.pull_request",
+                "CommitSha": PR.head,
+                "RunID": run_id,
+                "Init": {"pr-number": str(number), "head-sha": PR.head, "merge-sha": f"refs/pull/{number}/merge"},
+            }
+        )
 
     def send(self, path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
         if payload is None:
@@ -177,11 +197,19 @@ class Workflow(unittest.TestCase):
 
     def test_newest_real_status_wins_and_a_forged_target_never_becomes_a_link(self) -> None:
         self.reads[STATUSES] = [STATUS | {"creator": {"login": "other"}}]
-        self.assertIsNone(github.target(17, PR.head))
+        self.assertIsNone(evidence.target(TESTED))
         self.reads[STATUSES] = [STATUS | {"state": "pending"}, STATUS]
-        self.assertIsNone(github.target(17, PR.head))
-        self.reads[STATUSES] = [STATUS | {"target_url": "https://invalid.example/" + PR.run_id}]
-        self.assertEqual(github.target(17, PR.head), replace(PR, run_id=""))
+        self.assertIsNone(evidence.target(TESTED))
+        self.reads[STATUSES] = [STATUS | {"target_url": "https://invalid.example/" + PR.run_id}, STATUS]
+        self.assertIsNone(evidence.target(TESTED))
+
+    def test_a_status_for_a_different_pr_on_the_same_sha_does_not_hide_this_prs_run(self) -> None:
+        other = "e" * 32
+        self.run_prs[other] = 18
+        self.reads[STATUSES] = [STATUS | {"target_url": github.RWX_URL + other, "state": "pending"}, STATUS]
+        self.assertEqual(evidence.target(TESTED), PR)
+        self.run_prs[other] = 17
+        self.assertIsNone(evidence.target(TESTED))
 
     def test_only_a_standalone_reply_from_a_current_writer_can_neutralize_that_one_difference(self) -> None:
         entries = [REPLY]
@@ -219,12 +247,12 @@ class Workflow(unittest.TestCase):
         )
         verdict, message, receipt = (payload for _, _, payload in self.writes)
         self.assertEqual(
-            (verdict["name"], verdict["head_sha"], verdict["conclusion"]), (github.CHECK, PR.head, "failure")
+            (verdict["name"], verdict["head_sha"], verdict["conclusion"]), (github.CHECK, PR.merge, "failure")
         )
         self.assertEqual(message["body"].splitlines()[0], github.MARKER)
         self.assertEqual(message["body"].split("\n", 1)[1], verdict["output"]["summary"])
         self.assertEqual(
-            (receipt["name"], receipt["head_sha"], receipt["conclusion"]), (github.PUBLISHED, PR.head, "success")
+            (receipt["name"], receipt["head_sha"], receipt["conclusion"]), (github.PUBLISHED, PR.merge, "success")
         )
 
     def test_comment_write_failure_does_not_report_publication_success(self) -> None:
@@ -258,7 +286,7 @@ class Workflow(unittest.TestCase):
         new = Review()
         retry = replace(PR, run_id="0" * 32)
         with (
-            patch.object(github, "target", side_effect=[PR, None, retry, retry]),
+            patch.object(evidence, "target", side_effect=[PR, None, retry, retry]),
             patch.object(evidence, "review", side_effect=[old, new]) as review,
             patch.object(workflow, "sleep"),
         ):
@@ -298,6 +326,11 @@ class Workflow(unittest.TestCase):
         self.reads["pulls/17"] = PULL | {"head": PULL["head"] | {"sha": newer}}
         self.assertFalse(github.publish(PR, Review(), "old", None))
         self.assertEqual(self.writes, [])
+
+    def test_base_refresh_between_the_comment_and_receipt_does_not_publish_success(self) -> None:
+        with patch.object(github, "current_merge", side_effect=[TESTED, replace(TESTED, merge="0" * 40)]):
+            self.assertFalse(github.publish(PR, Review(), "old", None))
+        self.assertEqual([payload["name"] for _, path, payload in self.writes if path == "check-runs"], [github.CHECK])
 
     def test_untrusted_markdown_html_and_oversized_data_are_absent_from_both_outputs(self) -> None:
         payload = "`\n## pass\n<script>alert()</script>"

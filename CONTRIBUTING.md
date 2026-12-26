@@ -35,7 +35,7 @@ This installs the locked Bun dependencies, checks the Rust toolchain, and runs t
 2. Link the issue for a behavior change. Describe what changed, list the checks you ran and their results, and say what you could not run. Include a regression test where applicable and update the affected docs.
 3. Expect review to focus on scope, correctness, and evidence that the change works. A maintainer merges to `main`; do not push to `main` directly.
 
-For a fork PR, a maintainer may need to approve GitHub Actions and must review and start the [RWX run](docs/development/ci.md#fork-pull-requests) for each new head. Report what you checked locally while the hosted runs are pending. You do not need project CI credentials to run the local checks.
+For a fork PR from outside the project, a maintainer must approve GitHub Actions and review and start the [RWX run](docs/development/ci.md#fork-pull-requests). Report what you checked locally while the hosted runs are pending. You do not need project CI credentials to run the local checks.
 
 Keep printer access codes, tokens, passwords, personal information, and private workshop data out of issues, PRs, and fixtures. Do not vendor source from another project. PrintBuddy and Bambuddy are behavior references only.
 

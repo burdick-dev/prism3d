@@ -18,7 +18,7 @@ from tools.e2e.visual_report import write_report
 
 BASE = "a" * 40
 MERGE = "b" * 40
-PR = Target(17, "c" * 40, "d" * 32)
+PR = Target(17, "c" * 40, MERGE, "d" * 32)
 CONFIG = {
     "VISUAL_REVIEW_PROVIDER": "anthropic",
     "VISUAL_REVIEW_FEDERATION_RULE": "fdrl_fixture",
@@ -189,6 +189,11 @@ class Evidence(unittest.TestCase):
             self.assertEqual(evidence.review(PR, {}), Review(note=Note.MERGE))
         self.parents.reverse()
         self.assertEqual(evidence.review(PR, {}), Review(note=Note.MERGE))
+
+    def test_a_run_for_an_old_test_merge_cannot_publish_a_verdict_on_the_current_merge(self) -> None:
+        old = f"{'0' * 40} {BASE} {PR.head}"
+        with patch.dict(self.artifacts, merge=old), self.assertRaises(evidence.StaleMergeError):
+            evidence.review(PR, {})
 
     def test_report_base_missing_capture_links_and_bad_json_are_neutral_until_repaired(self) -> None:
         report = self.report / "report.json"

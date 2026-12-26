@@ -11,6 +11,7 @@ from time import monotonic, sleep
 
 from tools.ci.coverage.from_rwx import REPOSITORY
 from tools.ci.visual_review import comment, evidence, github
+from tools.ci.visual_review.github import PullHead
 from tools.ci.visual_review.report import MAX_ARCHIVE
 from tools.process import ToolError
 
@@ -40,12 +41,16 @@ def discover(name: str, event: github.Document) -> tuple[int, str] | None:
 
 def publish(number: int, head: str) -> None:
     deadline = monotonic() + WAIT_SECONDS
+    requested = PullHead(number, head)
     # RWX starts independently. An older workflow must never adopt a newer PR head.
     while github.current_head(number) == head:
-        if pr := github.target(number, head):
+        merge = github.current_merge(requested)
+        if merge and (pr := evidence.target(merge)):
             entries = github.comments(number)
             review = evidence.review(pr, comment.intended(entries))
-            if github.publish(pr, review, comment.body(pr, review), github.existing(entries)):
+            if evidence.target(merge) == pr and github.publish(
+                pr, review, comment.body(pr, review), github.existing(entries)
+            ):
                 return
         remaining = deadline - monotonic()
         if remaining <= 0:

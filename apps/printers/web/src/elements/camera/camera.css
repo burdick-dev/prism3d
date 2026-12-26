@@ -5,11 +5,11 @@ printers-camera {
 
 printers-camera .printers-camera-card {
   display: grid;
-  gap: 0.4rem;
+  gap: var(--space-6);
 }
 
 printers-camera[presentation="card"] .printers-camera-feed {
-  border-radius: 0.6rem;
+  border-radius: var(--radius-lg);
 }
 
 printers-camera .printers-camera-feed {
@@ -87,9 +87,9 @@ printers-camera .printers-camera-feed-controls {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 0.15rem;
+  gap: var(--space-2);
   padding: var(--space-4);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--scrim) 78%, transparent);
   color: var(--on-scrim);
 }
@@ -153,7 +153,7 @@ printers-camera .printers-camera-zoom-level {
 printers-camera .printers-camera-control-divider {
   width: 1px;
   height: 1rem;
-  margin: 0 0.2rem;
+  margin: 0 var(--space-4);
   background: color-mix(in srgb, var(--on-scrim) 30%, transparent);
 }
 
@@ -161,7 +161,7 @@ printers-camera .printers-camera-status {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 0.8rem;
+  gap: var(--space-12);
   padding: var(--space-24);
   text-align: center;
   font-size: 0.9rem;
@@ -174,16 +174,16 @@ printers-camera .printers-camera-status-message {
 printers-camera .printers-camera-retry {
   background: var(--on-scrim);
   color: var(--scrim);
-  border-radius: 0.45rem;
-  padding: 0.4rem 0.85rem;
+  border-radius: var(--radius-md);
+  padding: var(--space-6) var(--space-12);
 }
 
 printers-camera .printers-camera-live {
   position: absolute;
   top: 0.75rem;
   left: 0.75rem;
-  padding: 0.15rem 0.55rem;
-  border-radius: 1rem;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   font-size: 0.7rem;
@@ -208,7 +208,7 @@ printers-camera .printers-camera-snapshot-age {
   position: absolute;
   top: var(--camera-age-top);
   left: 0.75rem;
-  padding: 0.2rem 0.55rem;
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-pill);
   color: var(--on-scrim);
   background: color-mix(in srgb, var(--scrim) 72%, transparent);
@@ -268,7 +268,7 @@ printers-camera .printers-camera-light-hint {
   position: absolute;
   inset: auto 0 100% auto;
   padding: var(--space-4) var(--space-8);
-  border-radius: 0.4rem;
+  border-radius: var(--radius-sm);
   background: var(--scrim);
   color: var(--on-scrim);
   font-size: 0.75rem;

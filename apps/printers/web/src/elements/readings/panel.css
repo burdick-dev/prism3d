@@ -192,7 +192,7 @@ printers-readings .printers-readings-panel-summary {
   align-items: center;
   justify-content: space-between;
   min-height: 2.5rem;
-  padding: 0 0.875rem;
+  padding: 0 var(--space-12);
   border-radius: var(--radius-lg);
   background: var(--sunken);
   font: var(--type-body-strong);

@@ -55,7 +55,7 @@ printers-fleet .printers-fleet-search-field,
 printers-fleet .printers-fleet-scope {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: var(--space-10);
 }
 
 printers-fleet .printers-fleet-search-field {
@@ -67,8 +67,8 @@ printers-fleet .printers-fleet-select {
   min-height: 2.75rem;
   min-width: 0;
   border: 1px solid var(--field);
-  border-radius: 0.65rem;
-  padding: 0.55rem var(--space-12);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
   background: var(--bg);
   color: var(--ink);
   font: var(--type-body);
@@ -87,7 +87,7 @@ printers-fleet .printers-fleet-controls {
 
 printers-fleet .printers-fleet-select-label {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   width: 9rem;
   max-width: 100%;
   color: var(--muted);
@@ -114,8 +114,8 @@ printers-fleet .printers-fleet-layout-switch {
   min-inline-size: 0;
   margin: 0 0 0 auto;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  padding: 0.1875rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
   background: var(--sunken);
 }
 
@@ -153,7 +153,7 @@ printers-fleet .printers-fleet-result-count {
 }
 
 printers-fleet .printers-fleet-group-heading {
-  margin-bottom: 0.65rem;
+  margin-bottom: var(--space-10);
 }
 printers-fleet .printers-fleet-group-count {
   color: var(--muted);
@@ -170,7 +170,7 @@ printers-fleet .printers-fleet-groups {
   }
   printers-fleet .printers-fleet-search-label {
     display: block;
-    margin-bottom: 0.3rem;
+    margin-bottom: var(--space-4);
     color: var(--muted);
     font: var(--type-secondary);
   }

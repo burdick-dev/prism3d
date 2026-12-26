@@ -24,6 +24,42 @@ async function builder(page: Page) {
   await expect(page.getByRole("heading", { name: "Streaming overlays" })).toBeVisible();
 }
 
+async function artworkPositions(page: Page) {
+  const artwork = page.locator(".overlay-graphics");
+  await expect(artwork.getByText("64%", { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const frame = await artwork.boundingBox();
+  if (!frame) throw new Error("Missing overlay frame");
+  const positions = [];
+  for (const text of ["Atlas", "Prism3D", "64%", "Nozzle 218°C"]) {
+    const part = await artwork.getByText(text, { exact: true }).boundingBox();
+    if (!part) throw new Error(`Missing ${text} in overlay`);
+    positions.push({ x: (part.x - frame.x) / frame.width, y: (part.y - frame.y) / frame.height });
+  }
+  return positions;
+}
+
+test("the small builder preview and full OBS frame place artwork at the same proportions", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await builder(page);
+  const preview = await artworkPositions(page);
+  const data = {
+    name: "Atlas",
+    status: "Printing",
+    progress: 64,
+    layer: 192,
+    total_layers: 300,
+    left: 4680,
+    nozzle: 218,
+    bed: 60,
+  };
+  await page.route("**/api/overlay", (route) => route.fulfill({ json: { data } }));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/overlay?video=0#example");
+  const source = await artworkPositions(page);
+  expect(source).toEqual(preview.map(({ x, y }) => ({ x: expect.closeTo(x, 2), y: expect.closeTo(y, 2) })));
+});
+
 for (const width of [390, 1356]) {
   test(`OBS builder previews only selected facts at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

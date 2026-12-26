@@ -3,7 +3,7 @@ printers-readings .printers-readings-duct-options {
 }
 
 printers-readings .printers-readings-duct-label {
-  margin: 0 0 0.35rem;
+  margin: 0 0 var(--space-6);
   font: var(--type-label);
   text-transform: uppercase;
   color: var(--muted);
@@ -12,16 +12,16 @@ printers-readings .printers-readings-duct-label {
 printers-readings .printers-readings-duct-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6);
+  gap: var(--space-4);
 }
 
 printers-readings .printers-readings-duct-option {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-8) 0.65rem;
+  padding: var(--space-8) var(--space-10);
   border: 1px solid var(--line);
-  border-radius: 0.55rem;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
   font: var(--type-secondary);
@@ -30,9 +30,9 @@ printers-readings .printers-readings-duct-option {
 }
 
 printers-readings .printers-readings-duct-option[aria-pressed="true"] {
-  padding: calc(var(--space-8) - 1px) calc(0.65rem - 1px);
   background: var(--bg);
-  border: 2px solid var(--ink);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
   color: var(--mode-ink, var(--ink));
 }
 
@@ -54,7 +54,7 @@ printers-readings .printers-readings-line-icon.duct {
 
 printers-readings .printers-readings-duct-note,
 printers-readings .printers-readings-duct-alert {
-  margin: 0.35rem 0 0;
+  margin: var(--space-6) 0 0;
   font: var(--type-secondary);
   color: var(--muted);
 }

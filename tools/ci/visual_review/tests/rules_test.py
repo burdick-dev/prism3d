@@ -2,7 +2,7 @@ import unittest
 from dataclasses import replace
 
 from tools.ci.visual_review.figma import TokenDiff
-from tools.ci.visual_review.rules import Advice, Change, Finding, Note, Reason, Review, Verdict, classify
+from tools.ci.visual_review.rules import Advice, Assessment, Change, Finding, Note, Reason, Review, Verdict, classify
 from tools.design.figma_tokens import Color, Size, TextStyle, Tokens
 
 CARD = "apps/printers/web/src/elements/card/card.css"
@@ -74,26 +74,41 @@ class Explanations(unittest.TestCase):
 
     def test_only_an_exact_source_match_is_code_and_default_advice_is_unavailable(self) -> None:
         code = classify(COLOR, UNCHANGED, {CARD}, {})
-        self.assertEqual(code, Finding(COLOR, Reason.CODE, CARD, Advice.UNAVAILABLE))
+        self.assertEqual(code, Finding(COLOR, Reason.CODE, CARD, Assessment(Advice.UNAVAILABLE)))
         self.assertEqual(Review((code,)).verdict, Verdict.NEUTRAL)
         other = classify(COLOR, UNCHANGED, {"card.css", CARD + ".bak"}, {})
         self.assertEqual(other, Finding(COLOR, Reason.UNEXPLAINED))
         self.assertEqual(Review((other,)).verdict, Verdict.FAIL)
 
     def test_only_code_reaches_judge_and_consistent_advice_cannot_improve_a_failure(self) -> None:
-        seen = []
+        seen: list[Change] = []
 
-        def judge(change: Change) -> Advice:
-            seen.append(change)
-            return Advice.CONSISTENT
+        def judge(changes: tuple[Change, ...]) -> dict[str, Assessment]:
+            seen.extend(changes)
+            return {COLOR.key: Assessment(Advice.CONSISTENT)}
 
-        code = classify(COLOR, UNCHANGED, {CARD}, {}, judge)
-        unexplained = classify(COLOR, UNCHANGED, set(), {}, judge)
-        figma = classify(COLOR, MATCH, {CARD}, {}, judge)
+        code = classify(COLOR, UNCHANGED, {CARD}, {})
+        unexplained = classify(COLOR, UNCHANGED, set(), {})
+        figma = classify(COLOR, MATCH, {CARD}, {})
+        result = Review((unexplained, code, figma)).judged(judge)
         self.assertEqual(seen, [COLOR])
-        self.assertEqual(Review((code,)).verdict, Verdict.NEUTRAL)
-        self.assertEqual(Review((unexplained, code, figma)).verdict, Verdict.FAIL)
-        self.assertEqual(classify(COLOR, UNCHANGED, {CARD}, {}, lambda _: Advice.SIDE_EFFECT).verdict, Verdict.FAIL)
+        self.assertEqual(result.verdict, Verdict.FAIL)
+        self.assertEqual((result.findings[0], result.findings[2]), (unexplained, figma))
+        self.assertEqual(Review((code,)).judged(judge).verdict, Verdict.NEUTRAL)
+
+    def test_every_judge_result_preserves_or_lowers_the_rules_verdict(self) -> None:
+        code = Finding(COLOR, Reason.CODE)
+        for advice in Advice:
+            with self.subTest(advice=advice):
+
+                def judge(_changes: tuple[Change, ...], result: Advice = advice) -> dict[str, Assessment]:
+                    return {COLOR.key: Assessment(result)}
+
+                expected = Verdict.FAIL if advice is Advice.SIDE_EFFECT else Verdict.NEUTRAL
+                self.assertEqual(Review((code,)).judged(judge).verdict, expected)
+                for reason in (Reason.UNEXPLAINED, Reason.CONTRADICTION):
+                    failed = Review((Finding(COLOR, reason), code))
+                    self.assertEqual(failed.judged(judge).verdict, Verdict.FAIL)
 
     def test_no_changes_no_render_and_all_design_changes_pass_but_missing_evidence_never_does(self) -> None:
         self.assertEqual(Review().verdict, Verdict.PASS)

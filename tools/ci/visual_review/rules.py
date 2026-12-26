@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 
@@ -27,6 +27,22 @@ class Advice(Enum):
     SIDE_EFFECT = "possible side effect"
 
 
+class Skip(Enum):
+    CONFIG = "unsupported provider or model"
+    NO_ISSUE = "no linked issue"
+    MULTIPLE = "multiple linked issues"
+    CONTEXT = "missing or unsuitable review context"
+    LIMIT = "review budget exhausted"
+    PROVIDER = "model unavailable or invalid response"
+
+
+@dataclass(frozen=True)
+class Assessment:
+    advice: Advice = Advice.UNAVAILABLE
+    summary: str = ""
+    skip: Skip | None = None
+
+
 @dataclass(frozen=True)
 class Change:
     screen: str
@@ -48,11 +64,11 @@ class Finding:
     change: Change
     reason: Reason
     evidence: str = ""
-    advice: Advice | None = None
+    assessment: Assessment = Assessment()
 
     @property
     def verdict(self) -> Verdict:
-        if self.reason in (Reason.UNEXPLAINED, Reason.CONTRADICTION) or self.advice is Advice.SIDE_EFFECT:
+        if self.reason in (Reason.UNEXPLAINED, Reason.CONTRADICTION) or self.assessment.advice is Advice.SIDE_EFFECT:
             return Verdict.FAIL
         return Verdict.PASS if self.reason is Reason.FIGMA else Verdict.NEUTRAL
 
@@ -61,6 +77,7 @@ class Note(Enum):
     SKIPPED = "No web sources changed, so RWX did not request a render."
     RUN = "Could not verify this head's RWX run or its selection task."
     MERGE = "Could not verify the tested merge, both parents and changed files."
+    SELECTION = "RWX did not render files that main counts as visual."
     REPORT = "The visual report is missing, expired, inconsistent or too large."
     EXPORT = "Could not read the tested Figma token diff."
 
@@ -79,9 +96,22 @@ class Review:
             return Verdict.FAIL
         return Verdict.NEUTRAL if Verdict.NEUTRAL in votes else Verdict.PASS
 
+    def judged(self, judge: Callable[[tuple[Change, ...]], Mapping[str, Assessment]]) -> "Review":
+        """A judge can annotate code only. It cannot replace classifications or the review."""
+        code = tuple(item.change for item in self.findings if item.reason is Reason.CODE)
+        if not code:
+            return self
+        results = judge(code)
+        return Review(tuple(annotate(item, results) for item in self.findings))
+
+
+def annotate(item: Finding, results: Mapping[str, Assessment]) -> Finding:
+    if item.reason is not Reason.CODE or item.assessment.advice is Advice.SIDE_EFFECT:
+        return item
+    return replace(item, assessment=results.get(item.change.key, item.assessment))
+
 
 Design = Callable[[Change], Finding | None]
-Judge = Callable[[Change], Advice]
 
 
 def classify(
@@ -89,12 +119,11 @@ def classify(
     design: Design,
     files: set[str],
     intended: Mapping[str, str],
-    judge: Judge = lambda _: Advice.UNAVAILABLE,
 ) -> Finding:
     if finding := design(change):
         return finding
     if sources := change.sources & files:
-        return Finding(change, Reason.CODE, min(sources), judge(change))
+        return Finding(change, Reason.CODE, min(sources))
     if author := intended.get(change.key):
         return Finding(change, Reason.INTENDED, author)
     return Finding(change, Reason.UNEXPLAINED)

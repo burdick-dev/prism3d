@@ -17,7 +17,7 @@ from tools.release.ghcr import Reason, ReleaseError
 
 SHA = "a" * 40
 OTHER_SHA = "c" * 40
-ALPHA = "0.1.0-alpha.9"
+ALPHA = "2026.12.0-alpha.9"
 TAG = f"refs/tags/v{ALPHA}"
 DIGEST = "sha256:" + "b" * 64
 OTHER_DIGEST = "sha256:" + "c" * 64
@@ -58,15 +58,23 @@ class Publishing(unittest.TestCase):
 
     def test_only_an_exact_alpha_tag_names_a_version(self) -> None:
         self.assertEqual(ghcr.version_for(TAG, SHA), ALPHA)
+        self.assertEqual(ghcr.version_for("refs/tags/v2027.1.0-alpha.1", SHA), "2027.1.0-alpha.1")
         for ref in (
             "refs/heads/main",
             f"refs/heads/v{ALPHA}",
-            "v0.1.0-alpha.1",
-            "refs/tags/v1.0.0",
-            "refs/tags/v1.0.0-alpha.0",
-            "refs/tags/v1.0.0-alpha.01",
-            "refs/tags/v1.0.0-alpha.1+extra",
-            "refs/tags/v1.0.0-alpha.1\nother=x",
+            f"v{ALPHA}",
+            f"refs/tags/{ALPHA}",
+            "refs/tags/v0.1.0-alpha.2",
+            "refs/tags/v2026.0.0-alpha.1",
+            "refs/tags/v2026.13.0-alpha.1",
+            "refs/tags/v2026.09.0-alpha.1",
+            "refs/tags/v2026.12.0",
+            "refs/tags/v2026.12.0-beta.1",
+            "refs/tags/v2026.12.0-alpha.0",
+            "refs/tags/v2026.12.0-alpha.01",
+            f"{TAG}+extra",
+            f"{TAG}\nother=x",
+            TAG + "1" * 128,
         ):
             with self.subTest(ref=ref), self.refusal() as refused:
                 ghcr.version_for(ref, SHA)
@@ -132,6 +140,8 @@ class Publishing(unittest.TestCase):
                 )
                 self.assertEqual(build["attest"], ["type=provenance,mode=max", "type=sbom"])
                 self.assertEqual(build["args"]["VITE_PRISM3D_RELEASE_TAG"], f"v{ALPHA}")
+                self.assertEqual(build["args"]["VITE_PRISM3D_VERSION"], ALPHA)
+                self.assertEqual(build["labels"]["org.opencontainers.image.version"], ALPHA)
                 self.assertEqual(build["args"]["VITE_PRISM3D_BUILD"], SHA)
                 self.assertEqual(build["labels"]["org.opencontainers.image.revision"], SHA)
 
@@ -278,9 +288,16 @@ class Publishing(unittest.TestCase):
         self.assertEqual(self.writes, [])
 
     def test_the_newest_alpha_is_chosen_by_number_not_by_spelling(self) -> None:
-        self.assertEqual(ghcr.newest(["alpha", "0.1.0-alpha.9", "0.1.0-alpha.10", "latest"]), "0.1.0-alpha.10")
-        self.assertEqual(ghcr.newest(["0.2.0-alpha.1", "0.10.0-alpha.1"]), "0.10.0-alpha.1")
-        self.assertIsNone(ghcr.newest(["alpha", "1.0.0"]))
+        for older, newer in (
+            ("0.1.0-alpha.1", "2026.12.0-alpha.1"),
+            ("2026.12.0-alpha.9", "2026.12.0-alpha.10"),
+            ("2026.12.9-alpha.3", "2026.12.10-alpha.1"),
+            ("2026.9.1-alpha.3", "2026.10.0-alpha.1"),
+            ("2026.12.1-alpha.3", "2027.1.0-alpha.1"),
+        ):
+            with self.subTest(older=older, newer=newer):
+                self.assertEqual(ghcr.newest(["alpha", newer, older, "latest"]), newer)
+        self.assertIsNone(ghcr.newest(["alpha", "2026.12.0", "2026.13.0-alpha.1", "2027.1.0-beta.1"]))
 
     def promote(self, tags: str) -> None:
         self.manifest(ALPHA)
@@ -293,12 +310,12 @@ class Publishing(unittest.TestCase):
 
     def test_a_delayed_job_cannot_roll_alpha_back(self) -> None:
         with self.refusal() as refused:
-            self.promote(f"{ALPHA}\n0.1.0-alpha.10")
+            self.promote(f"{ALPHA}\n2026.12.0-alpha.10")
         self.assertEqual(refused.exception.reason, Reason.WOULD_MOVE_BACK)
         self.assertEqual(self.writes, [])
 
     def test_the_newest_release_moves_alpha_on_every_image_by_digest(self) -> None:
-        self.promote(f"alpha\n{ALPHA}\n0.1.0-alpha.8")
+        self.promote(f"alpha\n{ALPHA}\n2026.12.0-alpha.8\n0.1.0-alpha.1")
         self.assertEqual(self.writes, [("oras", "tag", f"{repo}@{DIGEST}", "alpha") for repo in IMAGE_REPOS])
 
     def test_write_commands_fail_closed_without_the_opt_in_or_in_another_repository(self) -> None:

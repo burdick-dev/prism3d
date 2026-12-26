@@ -7,10 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.visual_review import evidence, github
+from tools.ci.visual_review import anthropic, evidence, github
 from tools.ci.visual_review.github import Document, Target
 from tools.ci.visual_review.report import read_report
-from tools.ci.visual_review.rules import Note, Reason, Review, Verdict
+from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
 from tools.ci.visual_review.tests.rules_test import CARD, COLOR, NEW, OLD
 from tools.design.figma_tokens import to_text
 from tools.e2e.visual_report import write_report
@@ -28,10 +28,12 @@ class ReaderCredentials(unittest.TestCase):
         tool = root / "rwx"
         tool.write_text(
             '#!/bin/sh\n[ "$RWX_ACCESS_TOKEN" = reader ] || exit 1\n'
-            'if [ -z "$GITHUB_TOKEN" ] && [ "$#" = 3 ]; then echo true; else echo false; fi\n'
+            'if [ -z "$GITHUB_TOKEN$VISUAL_REVIEW_API_KEY" ] && [ "$#" = 3 ]; then echo true; else echo false; fi\n'
         )
         tool.chmod(0o755)
-        with patch.dict(os.environ, PATH=str(root), RWX_ACCESS_TOKEN="reader", GITHUB_TOKEN="writer"):
+        with patch.dict(
+            os.environ, PATH=str(root), RWX_ACCESS_TOKEN="reader", GITHUB_TOKEN="writer", VISUAL_REVIEW_API_KEY="judge"
+        ):
             self.assertIs(json.loads(evidence.rwx("results", PR.run_id, "--json")), True)
         with patch.dict(os.environ, PATH=str(root), RWX_ACCESS_TOKEN=""), self.assertRaises(ValueError):
             evidence.rwx("results", PR.run_id, "--json")
@@ -39,6 +41,7 @@ class ReaderCredentials(unittest.TestCase):
 
 class Evidence(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.dict(os.environ, VISUAL_REVIEW_API_KEY=""))
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.report = self.root / "report"
         self.paper = self.root / "after/fleet/desktop-light"
@@ -75,6 +78,8 @@ class Evidence(unittest.TestCase):
         write_report(self.root, self.report, BASE, ("fleet", "my-spools"))
 
     def read(self, path: str) -> Document:
+        if path == "issues/42":
+            return {"title": "Change the card layout", "body": "Move the controls."}
         if path == f"compare/{BASE}...main?per_page=1&page=2":
             return {"status": "ahead"}
         if path == f"commits/{MERGE}?per_page=100&page=1":
@@ -101,6 +106,29 @@ class Evidence(unittest.TestCase):
         (change,) = evidence.review(PR, {}).findings
         self.assertEqual((change.change, change.reason), (COLOR, Reason.FIGMA))
 
+    def test_verified_code_changes_receive_advice_but_the_provider_cannot_erase_an_unexplained_failure(self) -> None:
+        self.files[0]["patch"] = "@@ -1 +1 @@\n-.card {display:grid}\n+.card {display:flex}"
+        for side in ("before", "after"):
+            (self.root / side / "fleet/desktop-light.png").write_bytes(b"\x89PNG\r\n\x1a\n" + side.encode())
+        self.render()
+        self.enterContext(patch.dict(os.environ, VISUAL_REVIEW_PROVIDER="anthropic", VISUAL_REVIEW_API_KEY="fixture"))
+        node = {"number": 42, "repository": {"nameWithOwner": "burdick-dev/prism3d"}}
+        pull = {"body": "Layout", "closingIssuesReferences": {"totalCount": 1, "nodes": [node]}}
+        self.enterContext(patch.object(github, "linked", return_value=pull))
+        post = self.enterContext(patch.object(anthropic, "post"))
+        row = {"id": COLOR.key, "advice": "side_effect", "summary": "Unexpected color change."}
+        block = {"type": "text", "text": json.dumps({"results": [row]})}
+        post.return_value = json.dumps({"stop_reason": "end_turn", "content": [block]}).encode()
+        reviewed = evidence.review(PR, {})
+        self.assertEqual(reviewed.verdict, Verdict.FAIL)
+        self.assertEqual(reviewed.findings[0].assessment.advice, Advice.SIDE_EFFECT)
+        post.side_effect = TimeoutError
+        failed = evidence.review(PR, {})
+        self.assertEqual(failed.verdict, Verdict.NEUTRAL)
+        self.assertEqual(failed.findings[0].assessment.skip, Skip.PROVIDER)
+        self.files.clear()
+        self.assertEqual(evidence.review(PR, {}).verdict, Verdict.FAIL)
+
     def test_noncanonical_size_groups_are_not_silently_rewritten(self) -> None:
         for group, entry in (("space", "16"), ("radius", "pill")):
             document = json.loads(to_text(NEW))
@@ -125,7 +153,7 @@ class Evidence(unittest.TestCase):
 
     def test_only_an_explicit_skip_without_web_edits_counts_as_no_render(self) -> None:
         self.artifacts["selection"] = "visual=false"
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.MERGE))
+        self.assertEqual(evidence.review(PR, {}), Review(note=Note.SELECTION))
         self.files.clear()
         self.assertEqual(evidence.review(PR, {}), Review(note=Note.SKIPPED))
         self.artifacts["selection"] = ""

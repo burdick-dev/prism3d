@@ -15,7 +15,7 @@ from tools.process import ROOT
 from tools.release import package_alpha
 from tools.release.package_alpha import BUNDLES, PackagingError, Problem, Reason
 
-VERSION = "1.20.3-alpha.12"
+VERSION = "2026.12.3-alpha.12"
 IMAGE = "ghcr.io/burdick-dev/prism3d"
 BUNDLE = Path("/bundle")
 
@@ -47,10 +47,25 @@ def proxy(**changes: object) -> dict[str, Any]:
 class Versions(unittest.TestCase):
     def test_an_alpha_version_is_accepted_as_written(self) -> None:
         self.assertEqual(package_alpha.parse_version(VERSION), VERSION)
-        self.assertEqual(package_alpha.parse_version("0.1.0-alpha.1"), "0.1.0-alpha.1")
+        self.assertEqual(package_alpha.parse_version("2027.1.0-alpha.1"), "2027.1.0-alpha.1")
 
     def test_a_tag_a_release_a_candidate_and_padded_numbers_are_refused(self) -> None:
-        for text in ("v1.2.3-alpha.4", "1.2.3", "1.2.3-rc.1", "01.2.3-alpha.4", "1.2.3-alpha.04", f"{VERSION}/extra"):
+        for text in (
+            f"v{VERSION}",
+            "0.1.0-alpha.2",
+            "026.12.0-alpha.1",
+            "02026.12.0-alpha.1",
+            "2026.0.0-alpha.1",
+            "2026.01.0-alpha.1",
+            "2026.13.0-alpha.1",
+            "2026.12.00-alpha.1",
+            "2026.12.0-alpha.01",
+            "2026.12.0-alpha.0",
+            "2026.12.0-rc.1",
+            "2026.12.0",
+            f"{VERSION}/extra",
+            VERSION + "1" * 128,
+        ):
             with self.subTest(text=text), self.assertRaises(PackagingError) as refused:
                 package_alpha.parse_version(text)
             self.assertEqual(refused.exception.reason, Reason.NOT_AN_ALPHA_VERSION)

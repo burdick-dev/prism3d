@@ -24,7 +24,7 @@ select {
 
 button {
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   padding: 0.55rem 0.9rem;
@@ -42,7 +42,7 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 h1,
@@ -61,7 +61,7 @@ h1 {
 .quiet,
 .card > header p {
   color: var(--muted);
-  margin-top: 0.25rem;
+  margin-top: var(--space-4);
 }
 
 .card,
@@ -82,7 +82,7 @@ h3 {
 
 .tools {
   display: flex;
-  gap: 1rem;
+  gap: var(--space-16);
   align-items: center;
   margin-bottom: 1.2rem;
 }
@@ -93,7 +93,7 @@ form input {
   border: 1px solid var(--line);
   background: var(--bg);
   border-radius: 0.7rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
 }
 
 .toggle {
@@ -107,7 +107,7 @@ form input {
 .card,
 .empty,
 form {
-  padding: 1rem;
+  padding: var(--space-16);
 }
 
 /* Each selector outranks the rule it overrides, so order does not matter. */
@@ -119,8 +119,8 @@ button.link.danger {
 
 .actions {
   display: flex;
-  gap: 0.5rem;
-  margin-top: 1rem;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
 }
 
 .empty {
@@ -187,11 +187,11 @@ form label {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-16);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0.9rem;
-  padding: 0.9rem 1rem;
+  padding: 0.9rem var(--space-16);
 }
 
 .provider-name {
@@ -202,8 +202,8 @@ form label {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  gap: var(--space-8);
+  margin: var(--space-16) 0;
 }
 
 button.chip {
@@ -221,7 +221,7 @@ button.chip.current {
 button.switch {
   width: 2.6rem;
   height: 1.5rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--muted);
   padding: 0;
   position: relative;
@@ -256,7 +256,7 @@ form select {
   border: 1px solid var(--line);
   background: var(--bg);
   border-radius: 0.7rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
 }
 
 button.icon-button {
@@ -265,7 +265,7 @@ button.icon-button {
   width: 2rem;
   height: 2rem;
   padding: 0;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--muted);
   border: 1px solid var(--line);

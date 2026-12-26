@@ -199,7 +199,7 @@ filament-invoice .filament-invoice-stepper-controls {
   display: flex;
   gap: 4px;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
 }
 
@@ -228,11 +228,11 @@ filament-invoice .filament-invoice-stepper-value {
 
 filament-invoice .filament-invoice-drop-zone {
   display: grid;
-  gap: 0.625rem;
+  gap: var(--space-10);
   justify-items: center;
   min-width: 0;
   margin: 0;
-  padding: 1.25rem;
+  padding: var(--space-20);
   border: 2px dashed var(--field);
   border-radius: 0.75rem;
   background: var(--bg);

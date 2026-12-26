@@ -4,11 +4,11 @@ printers-fleet .printers-fleet-camera-grid {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   align-items: start;
-  gap: 1.25rem;
+  gap: var(--space-20);
 }
 
 printers-fleet .printers-fleet-camera-grid {
-  gap: 0.75rem;
+  gap: var(--space-12);
 }
 
 printers-fleet .printers-fleet-cards[data-packed],
@@ -26,7 +26,7 @@ printers-fleet .printers-fleet-camera-grid[data-packed] {
 @media (width >= 900px) {
   printers-fleet .printers-fleet-camera-grid {
     --columns: 2;
-    column-gap: 1.25rem;
+    column-gap: var(--space-20);
   }
 }
 

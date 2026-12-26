@@ -3,7 +3,7 @@
 
 projects-project-detail {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
   min-width: 0;
 }
 
@@ -11,7 +11,7 @@ projects-project-detail .projects-project-detail-input {
   min-width: 0;
   border: 1px solid var(--field);
   border-radius: 0.7rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   color: var(--ink);
   background: var(--bg);
   font: inherit;
@@ -23,7 +23,7 @@ projects-project-detail .projects-project-detail-modal {
 
 projects-project-detail .projects-project-detail-modal-body {
   grid-template-columns: minmax(0, 1fr);
-  padding: clamp(1rem, 4vw, 1.5rem);
+  padding: clamp(var(--space-16), 4vw, var(--space-24));
   overflow-wrap: anywhere;
 }
 
@@ -34,7 +34,7 @@ projects-project-detail .projects-project-detail-files,
 projects-project-detail .projects-project-detail-about,
 projects-project-detail .projects-project-detail-file {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-12);
 }
 
 projects-project-detail .projects-project-detail-revision:focus-visible,
@@ -48,7 +48,7 @@ projects-project-detail .projects-project-detail-hero {
   display: grid;
   grid-template-columns: minmax(0, min(32%, 22rem)) minmax(0, 1fr);
   align-items: start;
-  gap: clamp(1rem, 3vw, 1.875rem);
+  gap: clamp(var(--space-16), 3vw, 1.875rem);
 }
 
 projects-project-detail .projects-project-detail-cover {
@@ -86,7 +86,7 @@ projects-project-detail .projects-project-detail-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.5rem 1rem;
+  gap: var(--space-8) var(--space-16);
 }
 
 projects-project-detail .projects-project-detail-heading {
@@ -108,8 +108,8 @@ projects-project-detail .projects-project-detail-subtitle {
 }
 
 projects-project-detail .projects-project-detail-tag {
-  padding: 0.1875rem 0.625rem;
-  border-radius: 0.375rem;
+  padding: 0.1875rem var(--space-10);
+  border-radius: var(--radius-sm);
   background: var(--sunken);
   font: var(--type-secondary);
 }
@@ -125,7 +125,7 @@ projects-project-detail .projects-project-detail-description {
 
 projects-project-detail .projects-project-detail-license,
 projects-project-detail .projects-project-detail-download-row {
-  padding-top: 0.75rem;
+  padding-top: var(--space-12);
   border-top: 1px solid var(--line);
 }
 
@@ -141,7 +141,7 @@ projects-project-detail .projects-project-detail-meta {
 
 projects-project-detail .projects-project-detail-action,
 projects-project-detail .projects-project-detail-chip {
-  padding: 0.45rem 0.75rem;
+  padding: 0.45rem var(--space-12);
   border: 1px solid var(--field);
   border-radius: 0.65rem;
   color: var(--ink);

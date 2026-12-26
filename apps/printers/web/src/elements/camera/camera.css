@@ -88,7 +88,7 @@ printers-camera .printers-camera-feed-controls {
   display: flex;
   align-items: center;
   gap: 0.15rem;
-  padding: 0.25rem;
+  padding: var(--space-4);
   border-radius: 1rem;
   background: color-mix(in srgb, var(--scrim) 78%, transparent);
   color: var(--on-scrim);
@@ -162,7 +162,7 @@ printers-camera .printers-camera-status {
   place-content: center;
   justify-items: center;
   gap: 0.8rem;
-  padding: 1.5rem;
+  padding: var(--space-24);
   text-align: center;
   font-size: 0.9rem;
 }
@@ -209,7 +209,7 @@ printers-camera .printers-camera-snapshot-age {
   top: var(--camera-age-top);
   left: 0.75rem;
   padding: 0.2rem 0.55rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--on-scrim);
   background: color-mix(in srgb, var(--scrim) 72%, transparent);
   font-size: 0.75rem;
@@ -240,7 +240,7 @@ printers-camera .printers-camera-placeholder {
 printers-camera .printers-camera-play-button {
   display: grid;
   justify-items: center;
-  gap: 0.375rem;
+  gap: var(--space-6);
   padding: 0;
   color: var(--on-scrim);
   background: transparent;
@@ -267,7 +267,7 @@ printers-camera .printers-camera-light-action {
 printers-camera .printers-camera-light-hint {
   position: absolute;
   inset: auto 0 100% auto;
-  padding: 0.25rem 0.5rem;
+  padding: var(--space-4) var(--space-8);
   border-radius: 0.4rem;
   background: var(--scrim);
   color: var(--on-scrim);

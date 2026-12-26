@@ -2,8 +2,8 @@ printers-card .printers-card-u1-connection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
 }
 
 printers-card .printers-card-connection-anchor {
@@ -14,7 +14,7 @@ printers-card .printers-card-connection-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--line);
   padding: 0.3rem 0.55rem;
   color: var(--muted);
@@ -52,19 +52,19 @@ printers-card .printers-card-connection-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.65rem 0.75rem;
+  gap: var(--space-16);
+  padding: 0.65rem var(--space-12);
   border-bottom: 1px solid var(--line);
 }
 
 printers-card .printers-card-connection-body {
-  padding: 0.75rem;
+  padding: var(--space-12);
 }
 
 printers-card .printers-card-connection-details {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.35rem 0.75rem;
+  gap: 0.35rem var(--space-12);
   margin: 0 0 0.65rem;
 }
 

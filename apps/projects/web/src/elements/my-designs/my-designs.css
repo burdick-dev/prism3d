@@ -4,7 +4,7 @@ projects-my-designs .projects-my-designs-page,
 projects-my-designs .projects-my-designs-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 projects-my-designs[data-design-concealed] {
@@ -43,17 +43,17 @@ projects-my-designs .projects-my-designs-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 projects-my-designs .projects-my-designs-button,
 projects-my-designs .projects-my-designs-chip,
 projects-my-designs .projects-my-designs-open {
   min-height: 2.75rem;
-  padding: 0.55rem 1rem;
+  padding: 0.55rem var(--space-16);
   font: var(--type-body-strong);
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
@@ -100,7 +100,7 @@ projects-my-designs .projects-my-designs-fact-button:hover {
 projects-my-designs .projects-my-designs-panels {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
-  gap: 1rem;
+  gap: var(--space-16);
   align-items: start;
 }
 
@@ -109,8 +109,8 @@ projects-my-designs .projects-my-designs-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  padding: 1.25rem;
-  gap: 0.75rem;
+  padding: var(--space-20);
+  gap: var(--space-12);
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -118,7 +118,7 @@ projects-my-designs .projects-my-designs-form {
 }
 
 projects-my-designs .projects-my-designs-notice {
-  padding-inline: 0.75rem;
+  padding-inline: var(--space-12);
   border-radius: 0.6rem;
   background: var(--danger-bg);
   color: var(--danger);
@@ -135,7 +135,7 @@ projects-my-designs .projects-my-designs-choice {
   display: grid;
   min-width: 0;
   width: 100%;
-  gap: 0.25rem;
+  gap: var(--space-4);
   margin: 0;
   padding: 0.85rem;
   border: 0;
@@ -156,7 +156,7 @@ projects-my-designs .projects-my-designs-choice {
   background: var(--sunken);
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 1rem;
+  padding: var(--space-16);
 }
 
 projects-my-designs .projects-my-designs-choice-help,
@@ -196,7 +196,7 @@ projects-my-designs .projects-my-designs-control {
   border-radius: 0.7rem;
   background: var(--bg);
   color: var(--ink);
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   font: var(--type-body);
 }
 
@@ -216,7 +216,7 @@ projects-my-designs .projects-my-designs-field {
 
 projects-my-designs .projects-my-designs-preview {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-12);
   width: 100%;
   min-width: 0;
 }
@@ -259,9 +259,9 @@ projects-my-designs .projects-my-designs-recent {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-12);
   justify-self: stretch;
-  padding: 0.75rem;
+  padding: var(--space-12);
   border-radius: 0.75rem;
   background: var(--sunken);
   color: var(--ink);
@@ -291,7 +291,7 @@ projects-my-designs .projects-my-designs-text-link {
 
   projects-my-designs .projects-my-designs-panel:not(.projects-my-designs-intro),
   projects-my-designs .projects-my-designs-form:not(.projects-my-designs-link-form) {
-    padding: 1rem;
+    padding: var(--space-16);
   }
 
   projects-my-designs .projects-my-designs-control {

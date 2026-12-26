@@ -118,7 +118,7 @@ filament-places .filament-places-chip-detail {
 filament-places .filament-places-climate {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
+  gap: var(--space-4);
   margin: 8px 0;
   padding: 0;
 }
@@ -132,7 +132,7 @@ filament-places .filament-places-climate-item:not(:first-child)::before {
   content: "· ";
 }
 filament-places .filament-places-climate-device {
-  margin-inline-start: 0.5rem;
+  margin-inline-start: var(--space-8);
   color: var(--muted);
   font: var(--type-secondary);
 }

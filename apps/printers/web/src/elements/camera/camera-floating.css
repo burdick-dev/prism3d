@@ -162,8 +162,8 @@ printers-camera .printers-camera-print-overlay {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 2.2rem var(--camera-overlay-inset, 0.75rem) calc(var(--camera-overlay-inset, 0.75rem) + 3px);
+  gap: var(--space-8);
+  padding: 2.2rem var(--camera-overlay-inset, var(--space-12)) calc(var(--camera-overlay-inset, var(--space-12)) + 3px);
   background: linear-gradient(transparent, color-mix(in srgb, var(--scrim) 92%, transparent));
   color: var(--on-scrim);
   pointer-events: none;
@@ -194,7 +194,7 @@ printers-camera .printers-camera-light[data-overlay] {
   width: var(--camera-light-size, 2.75rem);
   aspect-ratio: 1;
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--ink);
 }

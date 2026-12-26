@@ -29,7 +29,7 @@ projects-discover .projects-discover-credit {
 }
 
 projects-discover .projects-discover-dialog-body {
-  padding: clamp(1rem, 4vw, 1.5rem);
+  padding: clamp(var(--space-16), 4vw, var(--space-24));
 }
 
 projects-discover .projects-discover-heading {
@@ -40,7 +40,7 @@ projects-discover .projects-discover-heading {
 projects-discover .projects-discover-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(17rem, 1fr);
-  gap: 1rem;
+  gap: var(--space-16);
   align-items: start;
 }
 
@@ -49,21 +49,21 @@ projects-discover .projects-discover-listing,
 projects-discover .projects-discover-row-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.625rem;
+  gap: var(--space-10);
   align-items: center;
 }
 
 projects-discover .projects-discover-listing {
   flex-wrap: nowrap;
   border-bottom: 1px solid var(--line);
-  padding-bottom: 1rem;
+  padding-bottom: var(--space-16);
 }
 
 projects-discover .projects-discover-preview {
   aspect-ratio: 4 / 3;
   inline-size: clamp(4rem, 16vw, 5.5rem);
   object-fit: cover;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
 }
 
 projects-discover .projects-discover-listing-link {
@@ -101,14 +101,14 @@ projects-discover .projects-discover-row-heading {
 
 projects-discover .projects-discover-form-field {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
   min-width: 0;
 }
 
 projects-discover .projects-discover-form-input {
   width: 100%;
   min-width: 0;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   border: 1px solid var(--field);
   border-radius: 0.7rem;
   background: var(--bg);
@@ -144,11 +144,11 @@ projects-discover .projects-discover-secondary {
 
 projects-discover .projects-discover-drop-zone {
   display: grid;
-  gap: 0.625rem;
+  gap: var(--space-10);
   justify-items: center;
   text-align: center;
   margin: 0;
-  padding: 1.75rem 1rem;
+  padding: 1.75rem var(--space-16);
   border-radius: 0.75rem;
   border: 2px dashed var(--field);
   background: var(--sunken);
@@ -160,10 +160,10 @@ projects-discover .projects-discover-drop-zone[data-over="true"] {
 
 projects-discover .projects-discover-inbox-files {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
   max-block-size: 16rem;
   overflow-y: auto;
-  padding-inline: 1rem;
+  padding-inline: var(--space-16);
 }
 
 @media (max-width: 58rem) {

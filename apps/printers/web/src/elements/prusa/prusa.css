@@ -11,7 +11,7 @@ printers-prusa:empty {
 printers-prusa .printers-prusa-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.4rem 1rem;
+  gap: 0.4rem var(--space-16);
   margin: 0 0 0.6rem;
   font: var(--type-body);
 }
@@ -31,10 +31,10 @@ printers-prusa .printers-prusa-check {
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 1rem;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
   border-top: 1px solid var(--line);
-  padding-top: 0.75rem;
+  padding-top: var(--space-12);
 }
 
 printers-prusa .printers-prusa-last-check {
@@ -51,8 +51,8 @@ printers-prusa .printers-prusa-alert {
 printers-prusa .printers-prusa-photo {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
-  margin-top: 0.5rem;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
   color: var(--muted);
   font: var(--type-secondary);
   font-variant-numeric: tabular-nums;
@@ -62,7 +62,7 @@ printers-prusa .printers-prusa-photo-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.75rem;
+  gap: var(--space-4) var(--space-12);
 }
 
 printers-prusa .printers-prusa-photo-source {
@@ -76,7 +76,7 @@ printers-prusa .printers-prusa-photo-button {
 printers-prusa .printers-prusa-frame {
   display: grid;
   overflow: hidden;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   aspect-ratio: 16 / 9;
 }
@@ -134,18 +134,18 @@ printers-prusa .printers-prusa-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--space-8);
   margin-top: 0.2rem;
 }
 
 printers-prusa .printers-prusa-form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 printers-prusa .printers-prusa-checkbox {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-8);
   align-items: center;
 }
 

@@ -45,7 +45,7 @@ filament-place-detail .filament-place-detail-sheet-handle {
     align-self: center;
     width: 36px;
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--field);
   }
 }

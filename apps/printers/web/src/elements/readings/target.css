@@ -1,6 +1,6 @@
 printers-readings .printers-readings-target-form {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-12);
   max-width: none;
   padding: 0;
   border: 0;
@@ -11,7 +11,7 @@ printers-readings .printers-readings-target-form {
 printers-readings .printers-readings-target-stepper {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 printers-readings .printers-readings-target-step {
@@ -22,7 +22,7 @@ printers-readings .printers-readings-target-step {
   height: 2.625rem;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -33,11 +33,11 @@ printers-readings .printers-readings-target-label {
   flex: 1;
   align-items: baseline;
   justify-content: center;
-  gap: 0.25rem;
+  gap: var(--space-4);
   min-width: 0;
-  padding: 0.5rem 0.875rem;
+  padding: var(--space-8) 0.875rem;
   border: 1px solid var(--field);
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
 }
 
 printers-readings .printers-readings-target-input {
@@ -76,16 +76,16 @@ printers-readings .printers-readings-target-unit {
 printers-readings .printers-readings-target-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.375rem;
+  gap: var(--space-6);
 }
 
 printers-readings .printers-readings-target-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.3125rem 0.625rem;
+  gap: var(--space-6);
+  padding: 0.3125rem var(--space-10);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
   color: var(--ink);
   font: var(--type-secondary);
@@ -126,13 +126,13 @@ printers-readings .printers-readings-target-alert {
 printers-readings .printers-readings-target-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 printers-readings .printers-readings-target-action {
-  padding: 0.5625rem 1rem;
+  padding: 0.5625rem var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--ink);
   font: var(--type-body-strong);

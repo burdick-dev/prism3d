@@ -1,8 +1,11 @@
 ## What changed
 
+<!-- Explain what changed and why. Link the issue if this changes behavior. -->
+
 ## How it was checked
+
+<!-- List the commands or checks you ran and their results. Say what you could not run and why. -->
 
 ## Docs
 
-- [ ] No doc change is required, because:
-- [ ] Development, testing, ADR, or design docs are updated in this pull request
+<!-- Link the affected Help or contributor docs, or explain why no docs changed. -->

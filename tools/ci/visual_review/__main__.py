@@ -11,6 +11,7 @@ from time import monotonic, sleep
 
 from tools.ci.coverage.from_rwx import REPOSITORY
 from tools.ci.visual_review import comment, evidence, github
+from tools.ci.visual_review.github import PullHead
 from tools.ci.visual_review.report import MAX_ARCHIVE
 from tools.process import ToolError
 
@@ -24,7 +25,7 @@ def discover(name: str, event: github.Document) -> tuple[int, str] | None:
         if (run["event"], run["conclusion"]) != ("pull_request", "success"):
             return None
         head = run["head_sha"]
-        if number := github.for_head(head, run["head_branch"]):
+        if number := github.for_head(head, run["head_branch"], run["head_repository"]["full_name"]):
             return number, head
         return None
     if name == "workflow_dispatch":
@@ -34,22 +35,29 @@ def discover(name: str, event: github.Document) -> tuple[int, str] | None:
         number = int(raw)
         if head := github.current_head(number):
             return number, head
-        raise ToolError("Visual review: expected an open, same-repository PR to main")
+        raise ToolError("Visual review: expected an open PR to main")
     raise ToolError("Visual review: unexpected workflow event")
 
 
 def publish(number: int, head: str) -> None:
     deadline = monotonic() + WAIT_SECONDS
+    requested = PullHead(number, head)
     # RWX starts independently. An older workflow must never adopt a newer PR head.
     while github.current_head(number) == head:
-        if pr := github.target(number, head):
+        merge = github.current_merge(requested)
+        if merge and (pr := evidence.target(merge)):
             entries = github.comments(number)
             review = evidence.review(pr, comment.intended(entries))
-            if github.publish(pr, review, comment.body(pr, review), github.existing(entries)):
+            if evidence.target(merge) == pr and github.publish(
+                pr, review, comment.body(pr, review), github.existing(entries)
+            ):
                 return
         remaining = deadline - monotonic()
         if remaining <= 0:
-            raise ToolError("Visual review: timed out waiting for a stable RWX result; rerun after RWX finishes")
+            raise ToolError(
+                "Visual review: timed out waiting for a verifiable RWX result for this PR; "
+                "check that RWX finished and the run metadata is readable before rerunning the reviewer"
+            )
         sleep(min(POLL_SECONDS, remaining))
 
 

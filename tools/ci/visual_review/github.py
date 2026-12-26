@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from http.client import HTTPSConnection
 from typing import Any
@@ -59,19 +60,18 @@ def listing(path: str) -> list[Document]:
 
 
 def eligible(pr: Document) -> bool:
-    return (
-        pr["state"] == "open"
-        and pr["base"]["ref"] == "main"
-        and (pr["head"]["repo"] or {}).get("full_name") == REPOSITORY
-    )
+    return pr["state"] == "open" and pr["base"]["ref"] == "main" and pr["head"]["repo"] is not None
 
 
-def for_head(head: str, branch: str) -> int | None:
+def for_head(head: str, branch: str, repository: str) -> int | None:
     if not re.fullmatch("[0-9a-f]{40}", head):
         return None
     pulls = listing(f"commits/{head}/pulls?per_page=100")
     numbers = [
-        int(pr["number"]) for pr in pulls if eligible(pr) and (pr["head"]["sha"], pr["head"]["ref"]) == (head, branch)
+        int(pr["number"])
+        for pr in pulls
+        if eligible(pr)
+        and (pr["head"]["sha"], pr["head"]["ref"], pr["head"]["repo"]["full_name"]) == (head, branch, repository)
     ]
     return numbers[0] if len(numbers) == 1 else None
 
@@ -82,9 +82,32 @@ def current_head(number: int) -> str | None:
 
 
 @dataclass(frozen=True)
-class Target:
+class PullHead:
     number: int
     head: str
+
+
+@dataclass(frozen=True)
+class MergeHead(PullHead):
+    merge: str
+
+
+def current_merge(pr: PullHead) -> MergeHead | None:
+    data = request(f"pulls/{pr.number}")
+    sha = data["merge_commit_sha"]
+    if (
+        eligible(data)
+        and data["head"]["sha"] == pr.head
+        and data["mergeable"] is True
+        and isinstance(sha, str)
+        and re.fullmatch("[0-9a-f]{40}", sha)
+    ):
+        return MergeHead(pr.number, pr.head, sha)
+    return None
+
+
+@dataclass(frozen=True)
+class Target(MergeHead):
     run_id: str
 
 
@@ -109,19 +132,28 @@ def linked(pr: Target) -> Document:
     return pull
 
 
-def target(number: int, head: str) -> Target | None:
-    statuses = listing(f"commits/{head}/statuses?per_page=100")
-    for status in statuses:  # Newest first: never fall back past an in-progress retry.
-        if status["context"] == "RWX: Prism3D" and status["creator"]["login"] == "rwx-integration[bot]":
-            return completed(number, head, status)
-    return None
+def statuses(head: str) -> Iterator[Document]:
+    for page in range(1, 11):
+        batch = listing(f"commits/{head}/statuses?per_page=100&page={page}")
+        yield from batch
+        if len(batch) < 100:
+            return
+    raise ToolError("Visual review: too many commit statuses to identify the RWX run safely")
 
 
-def completed(number: int, head: str, status: Document) -> Target | None:
-    if status["state"] not in ("success", "failure", "error"):
-        return None
-    match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", status["target_url"] or "")
-    return Target(number, head, match[1] if match else "")
+def candidates(pr: MergeHead) -> Iterator[tuple[Target, bool]]:
+    seen: set[str] = set()
+    for status in statuses(pr.head):
+        if (status["context"], status["creator"]["login"]) != ("RWX: Prism3D", "rwx-integration[bot]"):
+            continue
+        match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", status["target_url"] or "")
+        if match is None:
+            return  # Cannot tell whether this status supersedes an older run for this PR.
+        run_id = match[1]
+        if run_id in seen:
+            continue
+        seen.add(run_id)
+        yield Target(pr.number, pr.head, pr.merge, run_id), status["state"] in ("success", "failure", "error")
 
 
 def comments(number: int) -> list[Document]:
@@ -141,9 +173,9 @@ def existing(entries: list[Document]) -> int | None:
     return None
 
 
-def publish_check(pr: Target, name: str, conclusion: str, title: str, summary: str) -> None:
+def publish_check(pr: MergeHead, name: str, conclusion: str, title: str, summary: str) -> None:
     check_id = f"{name.lower().replace(' ', '-')}-{pr.number}"
-    runs = request(f"commits/{pr.head}/check-runs?check_name={quote(name)}&filter=all&per_page=100")
+    runs = request(f"commits/{pr.merge}/check-runs?check_name={quote(name)}&filter=all&per_page=100")
     payload = {
         "name": name,
         "external_id": check_id,
@@ -155,11 +187,12 @@ def publish_check(pr: Target, name: str, conclusion: str, title: str, summary: s
         if check["app"]["slug"] == "github-actions" and check["external_id"] == check_id:
             send(f"check-runs/{int(check['id'])}", "PATCH", payload)
             return
-    send("check-runs", "POST", payload | {"head_sha": pr.head})
+    send("check-runs", "POST", payload | {"head_sha": pr.merge})
 
 
 def publish(pr: Target, review: Review, body: str, comment: int | None) -> bool:
-    if current_head(pr.number) != pr.head or target(pr.number, pr.head) != pr:
+    merge = MergeHead(pr.number, pr.head, pr.merge)
+    if current_merge(pr) != merge:
         return False
     publish_check(pr, CHECK, review.verdict.value, f"{CHECK}: {review.verdict.name.lower()}", body)
     message = {"body": f"{MARKER}\n{body}"}
@@ -167,5 +200,7 @@ def publish(pr: Target, review: Review, body: str, comment: int | None) -> bool:
         send(f"issues/comments/{comment}", "PATCH", message)
     else:
         send(f"issues/{pr.number}/comments", "POST", message)
+    if current_merge(pr) != merge:
+        return False
     publish_check(pr, PUBLISHED, "success", PUBLISHED, "See the advisory Visual review check and PR comment.")
     return True

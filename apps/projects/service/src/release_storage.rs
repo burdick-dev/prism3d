@@ -1,7 +1,5 @@
 //! Composition shared by the bundled and standalone `project-service` binary.
 
-mod s3;
-
 use std::collections::BTreeMap;
 use std::env::VarError;
 use std::fs::{File, TryLockError};
@@ -12,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prism3d_contracts::storage::objects_v1::LocationId;
-use prism3d_storage::registry::{Installation, LocalRegistry, RegistryError};
+use prism3d_storage::registry::{Installation, LocalRegistry, RegistryError, deployment as s3};
 use project_service::{Config, Database, ManagedStorage};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};

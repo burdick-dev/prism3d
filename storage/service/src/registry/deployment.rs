@@ -1,3 +1,5 @@
+//! Load operator-approved S3 slots and their key from one private mount.
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -6,8 +8,8 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use super::{BucketCustody, ProtectedBucket, S3Deployment, S3Transport};
 use prism3d_contracts::storage::objects_v1::StorageError;
-use prism3d_storage::registry::{BucketCustody, ProtectedBucket, S3Deployment, S3Transport};
 use rustix::fs::{self, Mode};
 use rustix::io::Errno;
 use serde::Deserialize;
@@ -17,9 +19,10 @@ const SLOTS: &str = "slots.json";
 const MAX_KEY_FILE_BYTES: u64 = 128;
 const MAX_SLOT_FILE_BYTES: u64 = 64 * 1024;
 
+/// An invalid deployment mount, key or slot definition.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum Error {
-    #[error("PROJECT_STORAGE_S3_DIR must name a mounted absolute directory")]
+pub enum Error {
+    #[error("S3 deployment configuration must name a mounted absolute directory")]
     Directory,
     #[error("could not read private S3 deployment configuration")]
     Read(#[from] io::Error),
@@ -81,7 +84,11 @@ impl BucketCustody for DeploymentCustody {
     }
 }
 
-pub(super) async fn load(directory: PathBuf) -> Result<S3Deployment, Error> {
+/// Load both files from the same deployment generation, never from the browser.
+///
+/// # Errors
+/// Refuses unsafe paths, invalid slots and unreadable or invalid keys.
+pub async fn load(directory: PathBuf) -> Result<S3Deployment, Error> {
     let (slots, key) = tokio::task::spawn_blocking(move || read_mount(&directory))
         .await
         .map_err(io::Error::other)??;
@@ -104,7 +111,7 @@ fn read_mount(path: &Path) -> Result<(Vec<u8>, Vec<u8>), Error> {
     {
         return Err(Error::Directory);
     }
-    let mount = prism3d_storage::directory(path)?;
+    let mount = crate::directory(path)?;
     let mount = projected_generation(mount)?;
     Ok((
         read(&mount, SLOTS, MAX_SLOT_FILE_BYTES)?,
@@ -135,7 +142,7 @@ fn projected_generation(mount: File) -> io::Result<File> {
     let pinned = fs::openat(
         &mount,
         OsStr::from_bytes(name),
-        prism3d_storage::directory_flags(),
+        crate::directory_flags(),
         Mode::empty(),
     )?;
     Ok(pinned.into())
@@ -174,7 +181,7 @@ fn protected_slots(raw: &[u8]) -> Result<BTreeMap<String, ProtectedBucket>, Erro
 }
 
 fn read(mount: &File, name: &str, max_bytes: u64) -> io::Result<Vec<u8>> {
-    let file = prism3d_storage::regular_file(mount, OsStr::new(name))?;
+    let file = crate::regular_file(mount, OsStr::new(name))?;
     let mut raw = Vec::new();
     file.take(max_bytes + 1).read_to_end(&mut raw)?;
     if u64::try_from(raw.len()).is_ok_and(|len| len <= max_bytes) {
@@ -206,7 +213,7 @@ mod tests {
         symlink(first, path.join("..data")).unwrap();
         assert!(load(path.clone()).await.is_ok());
 
-        let pinned = projected_generation(prism3d_storage::directory(&path).unwrap()).unwrap();
+        let pinned = projected_generation(crate::directory(&path).unwrap()).unwrap();
         symlink(next, path.join("..data_tmp")).unwrap();
         std::fs::rename(path.join("..data_tmp"), path.join("..data")).unwrap();
         assert_eq!(

@@ -76,6 +76,12 @@
   flex-wrap: wrap;
 }
 
+/* Let flex rows wrap before breaking a short action label inside a word. */
+.settings-page-card button {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
 .settings-page-card form :where(input, select) {
   min-width: 0;
   max-width: 100%;

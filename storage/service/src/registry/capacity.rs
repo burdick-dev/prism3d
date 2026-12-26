@@ -168,6 +168,35 @@ fn volume(root: &File) -> Result<u64, StorageError> {
     Ok(root.metadata().map_err(uncertain)?.dev())
 }
 
+impl LocalRegistry {
+    /// One calculation for Admin reporting and non-reserving tier previews.
+    pub(super) async fn capacity_for(&self, binding: &Binding) -> Result<Capacity, StorageError> {
+        let (usage, quota, local) = if binding.bucket_binding.is_some() {
+            let limit = self.bucket_limit(binding).await?;
+            let usage = self
+                .store
+                .usage(binding.id.into(), false)
+                .await?
+                .pop()
+                .ok_or(StorageError::Missing)?;
+            (usage, Some(limit), None)
+        } else {
+            let (usage, space) = self.local_space(binding).await?;
+            (
+                usage,
+                self.local_quotas.get(&binding.root_key).copied(),
+                Some(space),
+            )
+        };
+        Ok(Capacity {
+            quota_bytes: quota.map(u64::try_from).transpose().map_err(uncertain)?,
+            charged_bytes: u64::try_from(usage.charged_bytes).map_err(uncertain)?,
+            pending_bytes: u64::try_from(usage.pending_bytes).map_err(uncertain)?,
+            local,
+        })
+    }
+}
+
 impl Admin<'_> {
     /// Probe an enrolled destination without disclosing paths or object records.
     ///
@@ -176,31 +205,9 @@ impl Admin<'_> {
     /// and unconfirmed accounting. Unknown free space never grants capacity.
     pub async fn capacity(&self, caller: &Caller, id: LocationId) -> Result<Capacity, AdminError> {
         self.authorize(caller).await?;
-        let registry = self.registry;
-        let binding = registry.store.binding(id).await?;
-        let (usage, quota, local) = if binding.bucket_binding.is_some() {
-            let limit = registry.bucket_limit(&binding).await?;
-            let usage = registry
-                .store
-                .usage(id, false)
-                .await?
-                .pop()
-                .ok_or(AdminError::Missing)?;
-            (usage, Some(limit), None)
-        } else {
-            let (usage, space) = registry.local_space(&binding).await?;
-            (
-                usage,
-                registry.local_quotas.get(&binding.root_key).copied(),
-                Some(space),
-            )
-        };
+        let binding = self.registry.store.binding(id).await?;
+        let capacity = self.registry.capacity_for(&binding).await?;
         self.authorize(caller).await?;
-        Ok(Capacity {
-            quota_bytes: quota.map(u64::try_from).transpose().map_err(uncertain)?,
-            charged_bytes: u64::try_from(usage.charged_bytes).map_err(uncertain)?,
-            pending_bytes: u64::try_from(usage.pending_bytes).map_err(uncertain)?,
-            local,
-        })
+        Ok(capacity)
     }
 }

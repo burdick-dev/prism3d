@@ -1,5 +1,6 @@
 //! Installation-local Observations owner. No printer or provider connections.
 
+pub mod capture;
 mod dryer;
 mod history;
 mod store;

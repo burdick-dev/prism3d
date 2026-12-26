@@ -36,6 +36,7 @@ impl Store {
     ) -> Result<(), StorageError> {
         let mut update = transition(write, write.reclaim, Reclaim::Removing);
         update.and_where(super::transfer::protects(write).not());
+        update.and_where(crate::registry::store::snapshots::unpinned(write.object_id));
         with_pool!(self, update, |pool, sql, args| {
             let row = sqlx::query_with(sql, args)
                 .execute(pool)

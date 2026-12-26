@@ -171,6 +171,63 @@ async fn bucket_copy(fixture: &Fixture, bucket: &BucketFixture) -> (OwnerId, Tra
 }
 
 #[tokio::test]
+async fn snapshot_reads_the_exact_bucket_copy_and_rejects_corruption_or_lost_custody() {
+    use super::super::publication::snapshots::{Handoff, contents};
+    use prism3d_contracts::snapshots_v1::SnapshotError;
+
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (owner, copy) = bucket_copy(&fixture, &bucket).await;
+        let connect = async || {
+            Arc::new(
+                fixture
+                    .connect()
+                    .await
+                    .with_s3(bucket.deployment(DEPLOYMENT_KEY, &bucket.name)),
+            )
+        };
+        let registry = connect().await;
+        let (grant, access) = bind_owner(owner);
+        let objects = registry.objects(access);
+        objects.switch_transfer(&grant, copy).await.unwrap();
+        let host = Handoff::start(&registry).await;
+        let saved = host.pin(owner, &[copy.reference]).await.unwrap();
+        let pin = saved.objects[0];
+        objects
+            .release(
+                &grant,
+                ReleaseRequest {
+                    id: Uuid::new_v4().into(),
+                    reference: copy.reference,
+                },
+            )
+            .await
+            .unwrap();
+        drop(registry);
+        let host = host.restart(&connect().await);
+        let mut stream = host.open(pin).await.unwrap();
+        let key = bucket.object_key().await;
+        bucket.mutate(&key, &[0x71; 8192]).await;
+        assert_eq!(
+            host.open(pin).await.err(),
+            Some(SnapshotError::Storage(StorageError::Unverified))
+        );
+        assert_eq!(contents(&mut *stream).await, FULL_BUCKET);
+        bucket.mutate(&key, FULL_BUCKET).await;
+        bucket.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            host.open(pin).await.err(),
+            Some(SnapshotError::Storage(StorageError::Uncertain))
+        );
+        bucket.custody.0.store(false, Ordering::Release);
+        assert_eq!(host.pin(owner, &[copy.reference]).await, Ok(saved));
+        host.release().await.unwrap();
+        assert_eq!(bucket.object_key().await, key);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn transfer_verification_reopens_the_same_bucket_candidate_after_restart() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;

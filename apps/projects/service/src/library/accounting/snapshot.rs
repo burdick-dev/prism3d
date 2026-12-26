@@ -1,12 +1,12 @@
-//! The installation image includes the whole journal, but only committed
-//! Library records select Storage versions. Never consult the live pool here.
+//! Select Storage versions for committed Library records and resumable tier
+//! copies from the installation image. Never consult the live pool here.
 
 use std::collections::BTreeMap;
 
 use prism3d_contracts::snapshots_v1::SnapshotError;
 use prism3d_contracts::storage::objects_v1::{Content, ObjectRef, VERSION};
 use prism3d_snapshots::View;
-use sea_query::{Expr, ExprTrait, Order, Query};
+use sea_query::{Expr, ExprTrait, JoinType, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{Input, Inventory, artifact_inputs, revision_inputs};
@@ -32,16 +32,16 @@ pub(crate) async fn snapshot(
     {
         return Err(SnapshotError::ExportFailed);
     }
-    if lineage.is_none() {
-        return Ok(Vec::new());
-    }
-    committed(&mut view, &mut locations).await?;
     let mut references = Vec::new();
-    for (location, inventory) in locations {
-        inventory
-            .resolve(&mut view, location, &mut references)
-            .await?;
+    if lineage.is_some() {
+        committed(&mut view, &mut locations).await?;
+        for (location, inventory) in locations {
+            inventory
+                .resolve(&mut view, location, &mut references)
+                .await?;
+        }
     }
+    tier_copies(&mut view, lineage, &mut references).await?;
     Ok(references)
 }
 
@@ -142,6 +142,82 @@ async fn committed(
 fn unverified(error: impl std::fmt::Display) -> SnapshotError {
     tracing::warn!(%error, "Cannot verify Projects snapshot inventory");
     SnapshotError::Unverified
+}
+
+#[derive(sqlx::FromRow)]
+struct TierInput {
+    pending: Option<bool>,
+    digest: Vec<u8>,
+    size: Option<i64>,
+    object_id: Option<Uuid>,
+}
+
+fn tier_inputs() -> SelectStatement {
+    // A destination need not have any committed records yet. Start at the
+    // holds and keep broken links visible, even before the first write.
+    Query::select()
+        .distinct()
+        .expr_as(
+            Expr::col(("m", "switched"))
+                .eq(false)
+                .and(Expr::col(("l", "kind")).eq("managed")),
+            "pending",
+        )
+        .columns([("i", "digest"), ("o", "size"), ("o", "object_id")])
+        .from_as("project_tier_inputs", "i")
+        .join_as(
+            JoinType::LeftJoin,
+            "project_tier_moves",
+            "m",
+            Expr::col(("i", "operation_id")).equals(("m", "operation_id")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            "project_storage_locations",
+            "l",
+            Expr::col(("m", "destination_id")).equals(("l", "id")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            "project_managed_objects",
+            "o",
+            Expr::col(("o", "location_id"))
+                .equals(("m", "destination_id"))
+                .and(Expr::col(("o", "digest")).equals(("i", "digest"))),
+        )
+        .take()
+}
+
+async fn tier_copies(
+    view: &mut View<'_>,
+    lineage: Option<Uuid>,
+    references: &mut Vec<ObjectRef>,
+) -> Result<(), SnapshotError> {
+    let committed = references.len();
+    for input in view.all::<TierInput>(tier_inputs()).await? {
+        if lineage.is_none() || input.pending != Some(true) || input.digest.len() != 32 {
+            return Err(SnapshotError::Unverified);
+        }
+        // Admission protects the digest before a copy or even an intent exists.
+        if let Some(object) = input.object_id {
+            let size = input.size.ok_or(SnapshotError::Unverified)?;
+            let reference =
+                managed::publication((input.digest, size, object)).map_err(unverified)?;
+            references.push(reference);
+        }
+    }
+    if references.len() != committed {
+        // The same digest can name distinct publications at different locations,
+        // but a copy must agree in size with the original and all other copies.
+        references.sort_unstable_by_key(|r| (r.content.sha256, Uuid::from(r.object)));
+        if references.array_windows().any(|[a, b]| {
+            a.content.sha256 == b.content.sha256 && a.content.bytes != b.content.bytes
+        }) {
+            return Err(SnapshotError::Unverified);
+        }
+        references.dedup();
+    }
+    Ok(())
 }
 
 impl Inventory {

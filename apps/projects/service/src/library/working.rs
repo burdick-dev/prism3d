@@ -185,45 +185,41 @@ pub(super) async fn prepare(
 /// Never hold a project, membership or settings edit lock during a copy.
 pub(super) async fn commit(
     state: &Library,
-    tx: Transaction<'_>,
-    id: Uuid,
-    lease: Option<Lease>,
-    incoming: Incoming,
-) -> Result<(), ApiError> {
-    commit_guarded(state, tx, id, lease, incoming, ()).await
-}
-
-/// Keep short-lived policy protection only through the binding commit,
-/// never over the subsequent working-directory publication.
-pub(super) async fn commit_guarded(
-    state: &Library,
     mut tx: Transaction<'_>,
     id: Uuid,
     lease: Option<Lease>,
     incoming: Incoming,
-    guard: impl Send,
+) -> Result<(), ApiError> {
+    mark(state, &mut tx, id).await?;
+    tx.commit().await?;
+    refresh_committed(state, id, lease, incoming).await;
+    Ok(())
+}
+
+pub(super) async fn mark(
+    state: &Library,
+    tx: &mut Transaction<'_>,
+    id: Uuid,
 ) -> Result<(), ApiError> {
     let support_folders = serde_json::to_value(state.support_folders.as_ref())
         .map_err(ApiError::internal_cause("encode working support folders"))?;
-    let generation = Expr::col("working_generation");
-    let folders = Expr::case(generation.clone().eq(0_i64), support_folders)
-        .finally(Expr::col("support_folders"));
-    let query = Query::update()
-        .table("projects")
-        .value("working_generation", generation.add(1_i64))
-        .value("support_folders", folders)
-        .and_where(Expr::col("id").eq(id))
-        .take();
-    query_tx!(&mut tx, query, query_with, execute)?;
-    tx.commit().await?;
-    drop(guard);
+    let query = queries::mark(id, support_folders);
+    query_tx!(tx, query, query_with, execute)?;
+    Ok(())
+}
+
+pub(super) async fn refresh_committed(
+    state: &Library,
+    id: Uuid,
+    lease: Option<Lease>,
+    incoming: Incoming,
+) {
     if let Err(error) = refresh(state, id, None, lease, incoming).await {
         tracing::warn!(
             status = error.0.as_u16(),
             "Working directory update pending"
         );
     }
-    Ok(())
 }
 
 async fn refresh(
@@ -237,7 +233,9 @@ async fn refresh(
         Some(lease) => lease,
         None => state.begin_transfer()?,
     };
-    timeout(STORAGE_TIMEOUT, publish(state, id, writer, lease, incoming))
+    // Keep remote publication off every caller's request stack.
+    let work = Box::pin(publish(state, id, writer, lease, incoming));
+    timeout(STORAGE_TIMEOUT, work)
         .await
         .map_err(ApiError::storage_cause(
             "time out preparing working directory",

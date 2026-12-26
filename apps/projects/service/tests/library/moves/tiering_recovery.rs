@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "tiering_locks.rs"]
+mod locks;
+
 // The copy journal commits outside the switching transaction. Change the
 // project at that boundary, never by racing a timer against a transfer.
 macro_rules! during_copy {
@@ -231,6 +234,54 @@ async fn interrupted() -> ManagedMove {
     );
     assert_eq!(m.charges().await, (5 * 4096, 0));
     m
+}
+
+#[tokio::test]
+async fn a_withdrawal_interrupted_after_storage_releases_only_its_own_holds() {
+    use prism3d_contracts::storage::objects_v1::bind_owner;
+    let mut m = interrupted().await;
+    let writer = m.case.writer;
+    let id = m.project();
+    let approved = m.tiers().assignment(writer, id).await.unwrap().unwrap();
+    // Storage completed the first leg; the owner transaction never committed.
+    let (grant, access) = bind_owner(project_service::PROJECTS_OWNER.into());
+    m.registry
+        .objects(access)
+        .unassign_policy(&grant, approved)
+        .await
+        .unwrap();
+    m.restart().await;
+    let tiers = m.tiers();
+    assert_eq!(tiers.assignment(writer, id).await, Ok(None));
+    let other = PolicyAssignment {
+        revision: Uuid::new_v4(),
+        ..approved
+    };
+    assert_eq!(
+        tiers.withdraw(writer, other).await,
+        Err(StorageError::Conflict)
+    );
+    let holds = async || -> i64 {
+        owner_sql!(
+            m.case.api.pool(),
+            sqlx::query_scalar("select count(*) from project_tier_inputs"),
+            fetch_one
+        )
+        .unwrap()
+    };
+    assert_eq!(holds().await, 5);
+    tiers.withdraw(writer, approved).await.unwrap();
+    assert_eq!(holds().await, 0);
+    assert_eq!(tiers.status(writer, id).await, Ok(None));
+    let next = tiers
+        .approve(writer, id, m.revision(), None, approved.policy)
+        .await
+        .unwrap();
+    assert_eq!(
+        tiers.withdraw(writer, approved).await,
+        Err(StorageError::Conflict)
+    );
+    assert_eq!(tiers.assignment(writer, id).await, Ok(Some(next)));
 }
 
 #[tokio::test]

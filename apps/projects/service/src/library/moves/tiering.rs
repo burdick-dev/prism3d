@@ -18,6 +18,16 @@ use super::selection::{Selection, database, select};
 use super::{ApiError, Library, Transaction, managed::ManagedStorage, store};
 use journal::Approval;
 
+// Catalog writes can settle after cancellation. A deadline bounds the
+// owner's lock lifetime, not the outcome of a dispatched SQL statement.
+async fn metadata<T>(
+    work: impl Future<Output = Result<T, StorageError>>,
+) -> Result<T, StorageError> {
+    tokio::time::timeout(super::STORAGE_TIMEOUT, work)
+        .await
+        .map_err(|_elapsed| StorageError::Uncertain)?
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[repr(i16)]
 pub enum ProjectTierStep {
@@ -79,9 +89,11 @@ impl ProjectTiering {
         store::writer_location(&self.state.pool, profile, project, false)
             .await
             .map_err(refusal)?;
-        self.port
-            .policy_assignment(&self.storage.grant, PolicySubject(project))
-            .await
+        metadata(
+            self.port
+                .policy_assignment(&self.storage.grant, PolicySubject(project)),
+        )
+        .await
     }
 
     /// Approve one exact selection. Subsequent membership, hold or content
@@ -105,15 +117,13 @@ impl ProjectTiering {
             return Err(StorageError::Conflict);
         }
         let selection = select(&mut tx, &self.storage, project, source, true).await?;
-        let assignment = self
-            .port
-            .assign_policy(
-                &self.storage.grant,
-                PolicySubject(project),
-                previous,
-                policy,
-            )
-            .await?;
+        let assignment = metadata(self.port.assign_policy(
+            &self.storage.grant,
+            PolicySubject(project),
+            previous,
+            policy,
+        ))
+        .await?;
         journal::save(&mut tx, assignment, profile, source, revision, &selection).await?;
         tx.commit().await.map_err(database)?;
         Ok(assignment)
@@ -133,10 +143,28 @@ impl ProjectTiering {
         store::writer_location(&mut tx, profile, project, true)
             .await
             .map_err(refusal)?;
-        self.port
-            .unassign_policy(&self.storage.grant, assignment)
-            .await?;
-        journal::clear(&mut tx, project).await?;
+        let saved = journal::load(&mut tx, project).await?;
+        let matches = saved
+            .as_ref()
+            .is_some_and(|row| row.assignment() == assignment);
+        let grant = &self.storage.grant;
+        match metadata(self.port.unassign_policy(grant, assignment)).await {
+            Ok(()) => (),
+            Err(StorageError::Conflict) if matches => {
+                // A lost Storage reply is not evidence of withdrawal. Only
+                // confirmed absence can finish the matching local operation.
+                if metadata(self.port.policy_assignment(grant, assignment.subject))
+                    .await?
+                    .is_some()
+                {
+                    return Err(StorageError::Conflict);
+                }
+            }
+            Err(error) => return Err(error),
+        }
+        if matches {
+            journal::withdraw(&mut tx, assignment).await?;
+        }
         tx.commit().await.map_err(database)
     }
 
@@ -233,7 +261,7 @@ impl ProjectTiering {
             .await
     }
 
-    /// One supervised worker per release. Rotate past blocked projects;
+    /// Wait ten seconds between attempts, rotating past blocked projects;
     /// shutdown waits for the current attempt to finish recording its result.
     pub async fn run(self, mut stop: oneshot::Receiver<()>) {
         let mut cursor = None;
@@ -241,7 +269,7 @@ impl ProjectTiering {
             .await
             .is_err()
         {
-            match journal::next(&self.state.pool, cursor).await {
+            match metadata(journal::next(&self.state.pool, cursor)).await {
                 Ok(Some(id)) => {
                     cursor = Some(id);
                     report(self.run_once(id, SystemTime::now()).await);

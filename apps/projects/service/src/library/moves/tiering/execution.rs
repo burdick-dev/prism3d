@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::super::{MAX_MANAGED_MOVE, Move, STORAGE_TIMEOUT, records};
 use super::{
     Approval, ProjectTierOutcome as Outcome, ProjectTierStep as Step, ProjectTiering, database,
-    journal, refusal,
+    journal, metadata, refusal,
 };
 use crate::library::working;
 
@@ -19,11 +19,7 @@ impl ProjectTiering {
     /// # Errors
     /// Unconfirmed journal operations must be reconciled on the next pass.
     pub async fn run_once(&self, project: Uuid, now: SystemTime) -> Result<Outcome, StorageError> {
-        let row = {
-            let mut tx = self.state.pool.read().await.map_err(database)?;
-            journal::load(&mut tx, project).await?
-        };
-        let Some(row) = row else {
+        let Some(row) = self.receipt(project).await? else {
             return Ok(Outcome::Stay);
         };
         if row.switched {
@@ -47,18 +43,38 @@ impl ProjectTiering {
             Outcome::Stay => None,
             Outcome::Blocked { step, .. } => Some(step),
         };
-        if row.report(&self.state.pool, blocked).await? {
+        self.record(&row, blocked, outcome, step).await
+    }
+
+    async fn receipt(&self, project: Uuid) -> Result<Option<Approval>, StorageError> {
+        metadata(async {
+            let mut tx = self.state.pool.read().await.map_err(database)?;
+            journal::load(&mut tx, project).await
+        })
+        .await
+    }
+
+    async fn record(
+        &self,
+        row: &Approval,
+        blocked: Option<Step>,
+        outcome: Outcome,
+        step: Step,
+    ) -> Result<Outcome, StorageError> {
+        let reported = metadata(row.report(&self.state.pool, blocked)).await;
+        if reported == Ok(true) {
             return Ok(outcome);
         }
         // A timeout can occur during working-directory refresh after the
         // authoritative commit. Do not report a durable switch as failed.
-        let mut tx = self.state.pool.read().await.map_err(database)?;
-        if journal::load(&mut tx, project)
+        if self
+            .receipt(row.project_id)
             .await?
             .is_some_and(|saved| saved.operation_id == row.operation_id && saved.switched)
         {
             return Ok(Outcome::Switched);
         }
+        reported?;
         Ok(Outcome::Blocked {
             step,
             reason: StorageError::Conflict,
@@ -136,6 +152,9 @@ impl ProjectTiering {
                 .await
                 .map_err(refusal)?;
             row.finish(&mut tx, destination).await?;
+            working::mark(state, &mut tx, row.project_id)
+                .await
+                .map_err(refusal)?;
             // The owner changes above are still private. Exclude policy
             // edits through commit, but never across copy or backend probes.
             self.port
@@ -144,8 +163,18 @@ impl ProjectTiering {
         })
         .await
         .map_err(|_elapsed| StorageError::Unavailable)??;
-        working::commit_guarded(state, tx, row.project_id, Some(lease), None, guard)
-            .await
-            .map_err(refusal)
+        // A dispatched COMMIT can still succeed after cancellation. Detach
+        // only the commit and its protection, never the copy or refresh.
+        tokio::spawn(async move {
+            let _hold = guard;
+            tx.commit().await.map_err(database)
+        })
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "project tier commit task failed");
+            StorageError::Uncertain
+        })??;
+        working::refresh_committed(state, row.project_id, Some(lease), None).await;
+        Ok(())
     }
 }

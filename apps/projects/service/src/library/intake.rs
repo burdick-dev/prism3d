@@ -299,8 +299,10 @@ async fn publish(
     }
     let (location, backend) = reserve_destination(state, &mut tx, upload.location_id).await?;
     let limits = state.limits;
+    // Do not embed the remote transfer future in both the transaction
+    // adapter and the handler that will subsequently publish the workspace.
     let (staged, leftovers) = tx
-        .during_io(async {
+        .during_io(Box::pin(async {
             let staged = with_codec(lease.clone(), move || original.validate(limits))
                 .await
                 .map_err(Failure::File)?;
@@ -312,7 +314,7 @@ async fn publish(
             .await
             .map_err(|_elapsed| ApiError::storage("time out storing project file"))??;
             Ok::<_, Failure>((staged, leftovers))
-        })
+        }))
         .await?;
     // Serialize receipt creation only after I/O. The location reservation
     // prevents removal throughout; the current default is irrelevant here.

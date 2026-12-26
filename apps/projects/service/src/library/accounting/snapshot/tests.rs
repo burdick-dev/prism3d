@@ -120,11 +120,20 @@ async fn artifact(pool: &Pool, location: Option<Uuid>, reference: ObjectRef) {
 }
 
 async fn package(pool: &Pool, archive: Content, part: Content) {
+    package_at_source(pool, (PROJECT, FILE, REVISION), archive, part).await;
+}
+
+async fn package_at_source(
+    pool: &Pool,
+    (project, file, revision): (Uuid, Uuid, Uuid),
+    archive: Content,
+    part: Content,
+) {
     sql!(
         pool,
         query,
         "insert into projects(id, title, location_id) values ($1, 'Clip', $2)",
-        [PROJECT, LIBRARY],
+        [project, LIBRARY],
         execute
     )
     .unwrap();
@@ -133,7 +142,7 @@ async fn package(pool: &Pool, archive: Content, part: Content) {
         query,
         "insert into project_files(id, project_id, kind, file_name)
          values ($1, $2, 'print', 'clip.3mf')",
-        [FILE, PROJECT],
+        [file, project],
         execute
     )
     .unwrap();
@@ -153,8 +162,8 @@ async fn package(pool: &Pool, archive: Content, part: Content) {
          (id, file_id, saved_by, origin, original, manifest, manifest_sha256)
          values ($1, $2, $3, 'own_design', $4, $5, $6)",
         [
-            REVISION,
-            FILE,
+            revision,
+            file,
             Uuid::new_v4(),
             upload,
             sqlx::types::Json(&manifest),
@@ -165,8 +174,132 @@ async fn package(pool: &Pool, archive: Content, part: Content) {
     .unwrap();
 }
 
+async fn hold(pool: &Pool, project: Uuid, inputs: &[ObjectRef]) {
+    let operation = Uuid::new_v4();
+    sql!(
+        pool,
+        query,
+        "insert into project_tier_moves
+         (project_id, operation_id, profile_id, policy_id, policy_revision, source_id,
+          location_revision, fingerprint, eligible_since, destination_id)
+         select id, $1, $2, $3, $4, location_id, location_revision, $5, created_at, $6
+         from projects where id = $7",
+        [
+            operation,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            vec![1_u8; 32],
+            ARCHIVE,
+            project,
+        ],
+        execute
+    )
+    .unwrap();
+    for input in inputs {
+        sql!(
+            pool,
+            query,
+            "insert into project_tier_inputs(operation_id, digest) values ($1, $2)",
+            [operation, input.content.sha256.to_vec()],
+            execute
+        )
+        .unwrap();
+    }
+}
+
+async fn partial_copy(pool: &Pool) -> [ObjectRef; 3] {
+    bind(pool).await;
+    let archive = object(10, b"archive");
+    let part = object(11, b"part");
+    let copy = object(12, b"part");
+    package(pool, archive.content, part.content).await;
+    publish(pool, LIBRARY, archive).await;
+    publish(pool, LIBRARY, part).await;
+    hold(pool, PROJECT, &[archive, part]).await;
+    publish(pool, ARCHIVE, copy).await;
+    [archive, part, copy]
+}
+
+async fn captured_objects(pool: &Pool) -> Vec<ObjectRef> {
+    let mut report = capture(pool, Some(LINEAGE), vec![]).await.unwrap();
+    report.objects.sort_by_key(|item| Uuid::from(item.object));
+    report.objects
+}
+
 #[tokio::test]
-async fn only_committed_versions_are_selected_once_per_location() {
+async fn pending_tiers_select_only_published_destination_copies_until_withdrawal() {
+    let db = database().await;
+    let pool = &db.pool;
+    let [archive, part, copy] = partial_copy(pool).await;
+    publish(pool, ARCHIVE, object(13, b"unrelated")).await;
+    let other = Uuid::new_v4();
+    sql!(
+        pool,
+        query,
+        "insert into project_storage_locations(id, name, kind) values ($1, 'Other', 'managed')",
+        [other],
+        execute
+    )
+    .unwrap();
+    publish(pool, other, object(14, b"archive")).await;
+    assert_eq!(captured_objects(pool).await, [archive, part, copy]);
+
+    // The second move shares the same publication. The archive itself still
+    // has only an intent, with no Storage object to pin.
+    let second = Uuid::new_v4();
+    let ids = (second, Uuid::new_v4(), Uuid::new_v4());
+    package_at_source(pool, ids, archive.content, part.content).await;
+    hold(pool, second, &[archive, part]).await;
+    sql!(
+        pool,
+        query,
+        "insert into project_managed_objects(location_id, digest, size) values ($1, $2, 7)",
+        [ARCHIVE, archive.content.sha256.to_vec()],
+        execute
+    )
+    .unwrap();
+    assert_eq!(captured_objects(pool).await, [archive, part, copy]);
+
+    sql!(pool, query, "delete from project_tier_moves", [], execute).unwrap();
+    assert_eq!(captured_objects(pool).await, [archive, part]);
+}
+
+#[tokio::test]
+async fn tier_copies_must_agree_with_committed_bytes_and_a_pending_move() {
+    let db = database().await;
+    let pool = &db.pool;
+    let [archive, part, copy] = partial_copy(pool).await;
+    let mut wrong = object(13, b"archive");
+    wrong.content.bytes += 1;
+    publish(pool, ARCHIVE, wrong).await;
+    let refused = Err(SnapshotError::Unverified);
+    assert_eq!(capture(pool, Some(LINEAGE), vec![]).await, refused);
+    sql!(
+        pool,
+        query,
+        "delete from project_managed_objects where object_id = $1",
+        [Uuid::from(wrong.object)],
+        execute
+    )
+    .unwrap();
+    artifact(pool, Some(ARCHIVE), copy).await;
+    assert_eq!(captured_objects(pool).await, [archive, part, copy]);
+
+    // Finishing a switch must have removed all of its input holds.
+    sql!(
+        pool,
+        query,
+        "update project_tier_moves set switched = true",
+        [],
+        execute
+    )
+    .unwrap();
+    assert_eq!(capture(pool, Some(LINEAGE), vec![]).await, refused);
+}
+
+#[tokio::test]
+async fn committed_versions_are_selected_once_per_location() {
     let db = database().await;
     let pool = &db.pool;
     bind(pool).await;

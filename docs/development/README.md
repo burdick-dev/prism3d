@@ -373,18 +373,25 @@ access. Do not expose filenames, member identities, object IDs or other
 projects' usage in a workshop-wide report.
 
 - A writer calls `approve` with the observed project binding revision, prior
-  assignment (or `None`) and exact saved Storage policy version. Read
-  `assignment` after a lost reply. If Storage accepted a change but Projects
-  has no matching `status`, withdraw or approve again using that assignment.
+  assignment (or `None`) and exact saved Storage policy version. After a lost
+  approval reply, compare `assignment` with `status`. If Storage accepted the
+  approval but Projects has no matching receipt, withdraw that assignment or
+  approve again using it as the prior selection **only if the move is wanted**.
   Neither store's record alone authorizes a move.
+- After an interrupted withdrawal, if Storage reports no assignment but
+  `status` still names the withdrawn operation, retry `withdraw` with that
+  exact saved assignment to clear its journal and holds. If both are absent,
+  withdrawal is complete. A replacement is a separate decision: do not
+  withdraw it or grant a new approval to finish the old withdrawal.
 - `preview` estimates a fresh copy of every distinct original and decoded
   package part across retained revisions, even when another project shares
   the source. The age clock starts at the newest retained save. A capacity
   rule uses the source's remaining admission budget. Thresholds include
   equality. A default change or a policy without a transition never moves
   existing files.
-- The supervised worker considers one pending project every ten seconds,
-  rotating past blocked work. `run_once` returns `Stay`, `Switched`, or
+- The supervised worker waits ten seconds before its first attempt and
+  starts the next wait only after `run_once` finishes. It rotates past blocked
+  projects. `run_once` returns `Stay`, `Switched`, or
   `Blocked` with a step and a Storage error. `status` records the assignment
   revision (also the operation ID), admitted destination, blocked step and
   committed switch. A preview neither reserves capacity nor promises a move.

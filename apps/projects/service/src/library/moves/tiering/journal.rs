@@ -3,7 +3,7 @@
 //! sent after it. Never let an older attempt overwrite a newer approval.
 use chrono::{DateTime, Utc};
 use prism3d_storage::registry::{PolicyAssignment, PolicySubject, PolicyVersion};
-use sea_query::{Expr, ExprTrait, Order, Query, UpdateStatement};
+use sea_query::{Expr, ExprTrait, LockType, Order, Query, UpdateStatement};
 use uuid::Uuid;
 
 use super::{ProjectTierStep, Selection, StorageError, Transaction, database};
@@ -11,6 +11,9 @@ use crate::database::{Pool, query_pool, query_tx};
 use crate::library::{managed, settings};
 
 const MOVES: &str = "project_tier_moves";
+
+#[cfg(test)]
+mod tests;
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Approval {
@@ -66,22 +69,32 @@ impl Approval {
         settings::reserve(&mut tx, destination)
             .await
             .map_err(super::refusal)?;
+        // Another attempt may have admitted these inputs since selection.
+        // Serialize on the operation before deciding whether to create holds.
+        let current = Query::select()
+            .column("destination_id")
+            .from(MOVES)
+            .and_where(Expr::col("operation_id").eq(self.operation_id))
+            .and_where(Expr::col("switched").eq(false))
+            .lock(LockType::Update)
+            .take();
+        let admitted: Option<Uuid> = query_tx!(&mut tx, current, query_scalar_with, fetch_optional)
+            .map_err(database)?
+            .ok_or(StorageError::Conflict)?;
+        if admitted.is_some_and(|id| id != destination) {
+            return Err(StorageError::Conflict);
+        }
         let query = self
             .pending()
             .value("destination_id", destination)
             .value("blocked_step", None::<i16>)
-            .and_where(
-                Expr::col("destination_id")
-                    .is_null()
-                    .or(Expr::col("destination_id").eq(destination)),
-            )
             .take();
         exact(
             query_tx!(&mut tx, query, query_with, execute)
                 .map_err(database)?
                 .rows_affected(),
         )?;
-        if self.destination_id.is_none() {
+        if admitted.is_none() {
             self.hold_inputs(&mut tx, selection).await?;
         }
         tx.commit().await.map_err(database)
@@ -183,13 +196,20 @@ pub(super) async fn load(
     query_tx!(tx, query, query_as_with, fetch_optional).map_err(database)
 }
 
-pub(super) async fn clear(tx: &mut Transaction<'_>, project: Uuid) -> Result<(), StorageError> {
+pub(super) async fn withdraw(
+    tx: &mut Transaction<'_>,
+    assignment: PolicyAssignment,
+) -> Result<(), StorageError> {
     let query = Query::delete()
         .from_table(MOVES)
-        .and_where(Expr::col("project_id").eq(project))
+        .and_where(Expr::col("project_id").eq(assignment.subject.0))
+        .and_where(Expr::col("operation_id").eq(assignment.revision))
         .take();
-    query_tx!(tx, query, query_with, execute).map_err(database)?;
-    Ok(())
+    exact(
+        query_tx!(tx, query, query_with, execute)
+            .map_err(database)?
+            .rows_affected(),
+    )
 }
 
 pub(super) async fn save(
@@ -200,7 +220,11 @@ pub(super) async fn save(
     revision: Uuid,
     selection: &Selection,
 ) -> Result<(), StorageError> {
-    clear(tx, assignment.subject.0).await?;
+    let previous = Query::delete()
+        .from_table(MOVES)
+        .and_where(Expr::col("project_id").eq(assignment.subject.0))
+        .take();
+    query_tx!(tx, previous, query_with, execute).map_err(database)?;
     let query = Query::insert()
         .into_table(MOVES)
         .columns([

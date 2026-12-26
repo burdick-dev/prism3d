@@ -44,6 +44,8 @@ jobs:
         with:
           bun-version: 1.4.4
       - name: Build the public pages without deployment credentials
+        env:
+          PRISM3D_SITE_VERSION: ${{ github.ref_name }}
         run: |
           bun install --frozen-lockfile
           bun run check:site

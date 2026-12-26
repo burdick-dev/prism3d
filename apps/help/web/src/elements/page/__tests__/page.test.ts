@@ -53,8 +53,13 @@ test("General appears first and page titles follow the manifest, not alphabetica
   await waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(3));
   expect(view.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual(["General", "Filament"]);
   expect(view.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Start", "Spools", "Places"]);
-  const contents = within(view.getByRole("navigation"));
-  expect(contents.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+  const contents = view.getByRole("navigation");
+  expect(Array.from(contents.querySelectorAll("summary"), (summary) => summary.textContent)).toEqual([
+    "General",
+    "Filament",
+  ]);
+  expect(contents.querySelector("details[open]")).toBeNull();
+  expect(Array.from(contents.querySelectorAll("a"), (link) => link.getAttribute("href"))).toEqual([
     "/help/help/start",
     "/help/filament/spools",
     "/help/filament/places",
@@ -180,6 +185,8 @@ echo example
       .filter((rel) => rel === "prev" || rel === "next"),
   ).toEqual([]);
   const contents = within(view.getByRole("navigation", { name: "Help contents" }));
+  expect(contents.getByText("Filament").closest("details")?.open).toBe(true);
+  expect(contents.getByText("General").closest("details")?.open).toBe(false);
   expect(contents.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/ingress/help/filament/spools");
 });
 

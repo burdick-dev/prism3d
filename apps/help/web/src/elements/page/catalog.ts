@@ -49,14 +49,15 @@ export class Group {
     </section>`;
   }
 
-  contents(current: string | null) {
-    return html`<div class="help-page-section">
-      <p class="help-page-label">${this.source.label}</p>
+  contents(current: string | null, active: boolean) {
+    if (!this.pages.length) return html`<div class="help-page-section help-page-label">${this.source.label}</div>`;
+    return html`<details class="help-page-section" ?open=${active}>
+      <summary class="help-page-label">${this.source.label}</summary>
       ${this.pages.map(
         ({ id, title }) => html`
         <a class="help-page-topic" href=${helpHref(id)} aria-current=${id === current ? "page" : nothing}>${title}</a>`,
       )}
-    </div>`;
+    </details>`;
   }
 }
 

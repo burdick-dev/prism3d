@@ -61,6 +61,7 @@ flags:
       - crates/contracts/
       - crates/observations-bench/
       - crates/test-support/
+      - observations/service/src/
       - shared/home-assistant/src/
       - shared/http/src/
       - shared/snapshots/src/
@@ -105,6 +106,7 @@ flags:
 ignore:
   - "crates/*/tests/**"
   - "host/service/tests/**"
+  - "observations/service/tests/**"
   - "storage/service/tests/**"
   - "apps/*/service/tests/**"
   - "shared/*/tests/**"

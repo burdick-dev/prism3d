@@ -47,6 +47,7 @@ class Lines(unittest.TestCase):
     def test_tracked_service_sources_are_measured_with_the_rust_limit(self) -> None:
         sources = [
             Path("host/service/src/lib.rs"),
+            Path("observations/service/src/lib.rs"),
             Path("apps/printers/service/src/preferences/store.rs"),
             Path("storage/service/src/lib.rs"),
         ]

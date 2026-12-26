@@ -137,6 +137,7 @@ class FileFloors(unittest.TestCase):
         for new in (
             "apps/printers/service/src/camera_preferences/store.rs",
             "apps/projects/service/src/library/artifacts.rs",
+            "observations/service/src/store/mod.rs",
             "storage/service/src/lib.rs",
         ):
             with self.subTest(path=new):
@@ -161,6 +162,7 @@ class FileFloors(unittest.TestCase):
             "crates/prism3d/src/feature/tests/fixtures.rs",
             "host/service/tests/pages.rs",
             "host/service/src/pages/tests.rs",
+            "observations/service/tests/history.rs",
             "storage/service/tests/filesystem.rs",
             "apps/printers/service/tests/preferences.rs",
             "apps/printers/service/src/preferences/tests.rs",

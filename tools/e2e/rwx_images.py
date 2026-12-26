@@ -34,6 +34,7 @@ MANIFESTS = [
     "crates/*/Cargo.toml",
     "shared/*/Cargo.toml",
     "host/service/Cargo.toml",
+    "observations/service/Cargo.toml",
     "apps/*/service/Cargo.toml",
     "storage/service/Cargo.toml",
 ]

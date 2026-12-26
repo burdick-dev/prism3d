@@ -1,6 +1,39 @@
 # Observations measurement scope and recovery
 
-This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-readings.md), part of [#535](https://github.com/burdick-dev/prism3d/issues/535). It defines no SQL, REST routes, capture policy, archive format, notice transport, equipment command, or provider discovery. [#639](https://github.com/burdick-dev/prism3d/pull/639) measured proxy workloads. [#612](https://github.com/burdick-dev/prism3d/issues/612) still needs representative ARM and deployed storage evidence. Neither the read budgets nor the cursor make a throughput, storage layout, retention, sampling, or deployment default decision. This does not start or unblock #613.
+This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-readings.md), part of [#535](https://github.com/burdick-dev/prism3d/issues/535). It defines no SQL, REST routes, capture policy, archive format, notice transport, equipment command, or provider discovery. The [#612 measurements](observations-benchmark.md) support starting with indexed samples. Representative ARM and deployed storage evidence is still outstanding.
+
+## Owner implementation
+
+Run `cargo test --locked -p prism3d-observations` to exercise the
+[owner library](../../observations/service/src/lib.rs) on temporary SQLite
+files and disposable PostgreSQL. No package starts it yet. The existing
+printer and dryer capture paths are unchanged.
+
+- A trusted release opens one owner per installation with independently
+  verified installation and timeline IDs. A mismatch on reopen is a refusal,
+  not permission to adopt another history. Matching IDs **cannot** detect a
+  rollback on their own. Package activation requires the
+  [deployment witness and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup).
+- Keep the owner handle at composition. Give a producer only its writer and
+  matching grant; give a domain its registered reader and issuer. Change the
+  active generation through `activate` before admitting a replacement. The
+  database retains retired generations so they cannot be reused.
+- The indexed journal stores each input once. UTC seconds and fractional
+  nanoseconds are ordered as a pair on both engines so retry checks do not
+  lose precision in a PostgreSQL timestamp. The capability determines the
+  unit. Each accepted input advances a transactional series counter; a retry
+  rolls back the provisional position. Only committed inputs send hints to
+  the release router. A lagged receiver must catch up from its own cursor.
+- Graph reads use exact samples. The owner caps a response at 4,096 points
+  and gaps combined and refuses an oversized range rather than truncating
+  it. An earlier outage can extend into the requested interval only if its
+  marker was within the grant. Replay pages can return a shorter prefix of
+  up to 4,096 inputs. These are allocation guards, not retention defaults.
+- Replay counts the binding-visible prefix and reads the corresponding page
+  from one database snapshot. Expired evidence is retained for retry checks.
+  This baseline scans the series to verify positions and project the binding;
+  measure that cost before cutover. It does not schedule expiry, erase
+  receipts, downsample graphs or write managed session archives.
 
 ## Submission
 

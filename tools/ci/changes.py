@@ -244,7 +244,7 @@ def workspace_change(path: str) -> Selection | None:
         ),
     ):
         return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
-    if path.startswith("crates/observations-bench/"):
+    if path.startswith(("crates/observations-bench/", "observations/service/")):
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)

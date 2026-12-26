@@ -2,15 +2,15 @@ use std::num::NonZeroU32;
 
 use chrono::DateTime;
 use prism3d_contracts::observations::measurements_v1::{
-    BindingScope, Capability, Finite, MeasurementWriter, Observation, Quality, ReadPurpose,
-    Reading, ReplayReader, Resource, ResourceOwner, Series, WriteOutcome, bind_producer,
-    bind_reader,
+    BindingScope, Capability, Finite, HistoryReader, MeasurementWriter, Observation, Quality,
+    ReadPurpose, Reading, ReplayReader, Resource, ResourceOwner, Series, WriteOutcome,
+    bind_producer, bind_reader,
 };
 use prism3d_contracts::snapshots_v1::{
     DatabaseFormat, ExternalRequirement, History, Module, OwnerAction, OwnerImage, OwnerVersion,
     SchemaVersion, SnapshotError, SnapshotKey,
 };
-use prism3d_observations::{Observations, StartError};
+use prism3d_observations::{GraphExpiry, Observations, StartError};
 use prism3d_snapshots::{Config, Participant};
 use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
@@ -65,7 +65,7 @@ async fn capture(owner: &Participant, format: DatabaseFormat) -> OwnerImage {
     assert_eq!(image.owner.module, Module::Observations);
     assert_eq!(image.owner.namespace, Uuid::from_u128(4).into());
     assert_eq!(image.image.owner_version, OwnerVersion(1));
-    assert_eq!(image.image.schema_version, SchemaVersion(2));
+    assert_eq!(image.image.schema_version, SchemaVersion(3));
     assert_eq!(image.image.format, format);
     assert!(report.objects.is_empty());
     assert_eq!(
@@ -141,11 +141,22 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
     );
     let before = dryer::at_capture();
     dryer::submit(owner, before.input).await;
+    owner
+        .expire_graph(
+            machine().into(),
+            GraphExpiry::Before(DateTime::from_timestamp(100, 1).unwrap()),
+        )
+        .await
+        .unwrap();
 
     let directory = private_directory();
     let first = participant(owner, &directory);
     let image = capture(&first, format).await;
     rejects_foreign_keys(&first, image).await;
+    owner
+        .expire_graph(machine().into(), GraphExpiry::Clear)
+        .await
+        .unwrap();
     assert_eq!(
         writer.submit(&producer, sample(10, 101, 25.0)).await,
         Ok(WriteOutcome::Committed)
@@ -209,20 +220,36 @@ fn rotated() -> History {
     }
 }
 
-// Inspect only in an isolated fixture. The restored IDs are not permission
-// to use the old database in a deployment that has already moved on.
-async fn check_cut(copy: &Observations) {
-    let (issuer, access) = bind_reader(ResourceOwner::Machines);
-    let scope = BindingScope {
+fn machine() -> BindingScope {
+    BindingScope {
         resource: Resource::Machine(Uuid::from_u128(14).into()),
         revision: Uuid::from_u128(15).into(),
         series: series(),
         from: DateTime::from_timestamp(100, 0).unwrap(),
         until: None,
-    };
+    }
+}
+
+// Inspect only in an isolated fixture. The restored IDs are not permission
+// to use the old database in a deployment that has already moved on.
+async fn check_cut(copy: &Observations) {
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let scope = machine();
+    let reader = copy.reader(access);
+    let graph = issuer.issue(scope, ReadPurpose::History).unwrap();
+    let range = prism3d_contracts::observations::measurements_v1::TimeRange::new(
+        scope.from,
+        DateTime::from_timestamp(101, 0).unwrap(),
+    )
+    .unwrap();
+    let slice = reader.range(&graph, range, NonZeroU32::MIN).await.unwrap();
+    assert_eq!(
+        slice.gaps[0].over.end(),
+        DateTime::from_timestamp(100, 1).unwrap()
+    );
+    assert!(slice.points.is_empty());
     let grant = issuer.issue(scope, ReadPurpose::Recovery).unwrap();
-    let page = copy
-        .reader(access)
+    let page = reader
         .catch_up(&grant, None, NonZeroU32::MAX)
         .await
         .unwrap();
@@ -305,6 +332,7 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
     restore!("observations");
     restore!("dryer_streams");
     restore!("dryer_inputs");
+    restore!("graph_retention");
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     db

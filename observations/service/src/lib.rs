@@ -7,12 +7,13 @@ mod store;
 
 use std::{future::Future, num::NonZeroU32, path::Path, pin::Pin};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::dryer_inputs_v1::DryerInputBinding;
 use prism3d_contracts::observations::measurements_v1::{
-    Cursor, HistoryAccess, HistoryGrant, HistoryReader, HistorySlice, Latest, MeasurementWriter,
-    Observation, ProducerAccess, ProducerGrant, ReadError, ReadPurpose, ReplayError, ReplayPage,
-    ReplayReader, Series, SourceGeneration, SourceId, TimeRange, WriteError, WriteOutcome,
+    BindingRevision, BindingScope, Cursor, HistoryAccess, HistoryGrant, HistoryReader,
+    HistorySlice, Latest, MeasurementWriter, Observation, ProducerAccess, ProducerGrant, ReadError,
+    ReadPurpose, ReplayError, ReplayPage, ReplayReader, Resource, Series, SourceGeneration,
+    SourceId, TimeRange, WriteError, WriteOutcome,
 };
 use prism3d_contracts::snapshots_v1::History;
 use prism3d_snapshots::{Config, Participant};
@@ -26,11 +27,39 @@ const MAX_ROWS: NonZeroU32 = NonZeroU32::new(4096).expect("positive row bound");
 // Bound queued hints independently of the size of a measurement or journal.
 const NOTICE_CAPACITY: usize = 64;
 
+/// One graph, independent of any narrower interval granted to a reader.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GraphBinding {
+    pub resource: Resource,
+    pub revision: BindingRevision,
+    pub series: Series,
+}
+
+impl From<BindingScope> for GraphBinding {
+    fn from(scope: BindingScope) -> Self {
+        Self {
+            resource: scope.resource,
+            revision: scope.revision,
+            series: scope.series,
+        }
+    }
+}
+
+/// Monotonic graph expiry never removes evidence needed by other purposes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GraphExpiry {
+    /// Keep samples at the boundary and later, including late arrivals.
+    Before(DateTime<Utc>),
+    /// The binding has ended. A replacement must use a new revision.
+    Clear,
+}
+
 /// Trusted release handle. Give each consumer only its registered ports.
 pub struct Observations {
     store: Store,
     notices: broadcast::Sender<Series>,
     dryer_notices: broadcast::Sender<DryerInputBinding>,
+    graph_notices: broadcast::Sender<GraphBinding>,
 }
 
 impl Observations {
@@ -55,10 +84,12 @@ impl Observations {
         // up through its scoped cursor rather than buffering payloads.
         let (notices, _) = broadcast::channel(NOTICE_CAPACITY);
         let (dryer_notices, _) = broadcast::channel(NOTICE_CAPACITY);
+        let (graph_notices, _) = broadcast::channel(NOTICE_CAPACITY);
         Self {
             store,
             notices,
             dryer_notices,
+            graph_notices,
         }
     }
 
@@ -110,6 +141,30 @@ impl Observations {
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<Series> {
         self.notices.subscribe()
+    }
+
+    /// Advance the graph boundary from verified owner policy or retirement.
+    /// Only the trusted release can do this, not a reader or producer.
+    /// Older boundaries and retries leave the graph unchanged.
+    ///
+    /// # Errors
+    /// Returns `WriteError::Unavailable` if the owner cannot verify or commit.
+    pub async fn expire_graph(
+        &self,
+        binding: GraphBinding,
+        expiry: GraphExpiry,
+    ) -> Result<(), WriteError> {
+        if self.store.expire_graph(binding, expiry).await? {
+            let _ = self.graph_notices.send(binding);
+        }
+        Ok(())
+    }
+
+    /// Subscribe the trusted router to committed expiry changes. On lag,
+    /// refetch authorized graphs; never forward binding keys as read grants.
+    #[must_use]
+    pub fn subscribe_expiry(&self) -> broadcast::Receiver<GraphBinding> {
+        self.graph_notices.subscribe()
     }
 
     /// Bind this owner's database image port for the snapshot coordinator.

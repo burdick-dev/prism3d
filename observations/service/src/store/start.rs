@@ -9,7 +9,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{ConnectOptions, Connection, migrate::Migrator};
 use uuid::Uuid;
 
-use super::{INPUTS, Pool, SAMPLES, SERIES, SOURCES, STREAMS, Store};
+use super::{INPUTS, Pool, RETENTION, SAMPLES, SERIES, SOURCES, STREAMS, Store};
 
 const OWNER: &str = "observation_owner";
 const TABLES: &[&str] = &[
@@ -20,6 +20,7 @@ const TABLES: &[&str] = &[
     SAMPLES,
     STREAMS,
     INPUTS,
+    RETENTION,
 ];
 static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
@@ -44,7 +45,7 @@ pub enum StartError {
 #[derive(PartialEq, Eq)]
 enum Layout {
     Empty,
-    Measurements,
+    Upgrade(i64),
     Current,
 }
 
@@ -58,14 +59,17 @@ fn layout(names: Vec<(String,)>) -> Result<Layout, StartError> {
     if names.len() == TABLES.len() {
         return Ok(Layout::Current);
     }
-    if names.len() == TABLES.len() - 2
-        && !names
-            .iter()
-            .any(|(name,)| [STREAMS, INPUTS].contains(&name.as_str()))
-    {
-        return Ok(Layout::Measurements);
+    // Prior layouts must lack exactly the tables added by subsequent migrations.
+    let missing: Vec<_> = TABLES
+        .iter()
+        .copied()
+        .filter(|table| !names.iter().any(|(name,)| name == table))
+        .collect();
+    match missing.as_slice() {
+        [STREAMS, INPUTS, RETENTION] => Ok(Layout::Upgrade(1)),
+        [RETENTION] => Ok(Layout::Upgrade(2)),
+        _ => Err(StartError::DifferentHistory),
     }
-    Err(StartError::DifferentHistory)
 }
 
 pub(super) fn lineage() -> SelectStatement {
@@ -171,15 +175,14 @@ impl Store {
             // SQLx's per-migration transactions are savepoints here. A first
             // start must commit both the schema and the verified owner or neither.
             let mut tx = conn.begin().await?;
-            // Losing both dryer tables must not make an upgraded store look
-            // like an intact version-one database awaiting its first upgrade.
-            if existing == Layout::Measurements {
+            // Losing a table must not look like a pending schema upgrade.
+            if let Layout::Upgrade(expected) = existing {
                 let version = Query::select()
                     .expr(Expr::col("version").max())
                     .from("_sqlx_migrations")
                     .take();
                 let (last,): (Option<i64>,) = fetch!(tx, builder, version, fetch_one);
-                if last != Some(1) {
+                if last != Some(expected) {
                     return Err(StartError::DifferentHistory);
                 }
             }

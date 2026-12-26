@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     Failure, Journal, Mode, SAMPLES, SOURCES, Store,
     record::{EVIDENCE, Record},
-    series_row,
+    retention, series_row,
 };
 
 // Fit a week at one reading per minute (10,080) with room for changes
@@ -96,8 +96,12 @@ impl Store {
     }
 
     async fn last(&self, scope: BindingScope) -> Result<Option<Record>, Failure> {
+        let mut tx = self.begin(Mode::Read).await?;
+        let Some(scope) = retention::retained(&mut tx, scope).await? else {
+            return Ok(None);
+        };
         let query = ordered(scope, Order::Desc, 1).columns(EVIDENCE).take();
-        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
+        with_backend!(tx, |mut tx, builder| {
             let row = fetch!(tx, builder, query, fetch_optional);
             tx.commit().await?;
             Ok(row)
@@ -119,7 +123,15 @@ impl Store {
         &self,
         scope: BindingScope,
         range: TimeRange,
-    ) -> Result<(bool, Vec<Record>), Failure> {
+    ) -> Result<(Option<TimeRange>, bool, Vec<Record>), Failure> {
+        let mut tx = self.begin(Mode::Read).await?;
+        let Some(scope) = retention::retained(&mut tx, scope).await? else {
+            return Ok((Some(range), false, Vec::new()));
+        };
+        if scope.from >= range.end() {
+            return Ok((Some(range), false, Vec::new()));
+        }
+        let expired = TimeRange::new(range.start(), scope.from);
         // A range can start during an outage. Look back only within this
         // binding, in the same snapshot, and never return the predecessor.
         let before = BindingScope {
@@ -127,7 +139,7 @@ impl Store {
             ..scope
         };
         let within = BindingScope {
-            from: range.start(),
+            from: std::cmp::max(range.start(), scope.from),
             until: Some(range.end()),
             ..scope
         };
@@ -135,11 +147,11 @@ impl Store {
         let query = ordered(within, Order::Asc, u64::from(MAX_GRAPH_INPUTS) + 1)
             .columns(EVIDENCE)
             .take();
-        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
+        with_backend!(tx, |mut tx, builder| {
             let state: Option<(String,)> = fetch!(tx, builder, prior, fetch_optional);
             let rows = fetch!(tx, builder, query, fetch_all);
             tx.commit().await?;
-            Ok((state.is_some_and(|(q,)| q == "unavailable"), rows))
+            Ok((expired, state.is_some_and(|(q,)| q == "unavailable"), rows))
         })
     }
 
@@ -149,7 +161,7 @@ impl Store {
         range: TimeRange,
         budget: NonZeroU32,
     ) -> Result<HistorySlice, ReadError> {
-        let (down, records) = self.graph(scope, range).await.map_err(unavailable)?;
+        let (expired, down, records) = self.graph(scope, range).await.map_err(unavailable)?;
         // The extra row is a refusal sentinel, never a truncated summary.
         if records.len() > usize::try_from(MAX_GRAPH_INPUTS).unwrap_or(usize::MAX) {
             return Err(ReadError::PointBudget);
@@ -158,7 +170,7 @@ impl Store {
             .into_iter()
             .map(|r| r.decode(scope.series).ok_or(ReadError::Unavailable))
             .collect::<Result<_, _>>()?;
-        crate::history::project(rows, range, budget, down)
+        crate::history::project(rows, range, budget, down, expired)
     }
 
     // The immutable journal retains receipts even after replay expiry. Verify

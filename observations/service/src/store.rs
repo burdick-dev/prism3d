@@ -115,6 +115,7 @@ impl Store {
 mod dryer;
 mod read;
 mod record;
+mod retention;
 mod start;
 mod write;
 
@@ -125,6 +126,7 @@ const SOURCES: &str = "observation_sources";
 const SAMPLES: &str = "observations";
 const STREAMS: &str = "dryer_streams";
 const INPUTS: &str = "dryer_inputs";
+const RETENTION: &str = "graph_retention";
 
 fn capability(kind: Capability) -> &'static str {
     match kind {

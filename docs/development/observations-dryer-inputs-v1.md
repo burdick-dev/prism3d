@@ -1,6 +1,37 @@
 # Observations dryer inputs v1
 
-[`observations::dryer_inputs_v1`](../../crates/contracts/src/observations/dryer_inputs_v1.rs) is the in-process [#535](https://github.com/prism3d-app/prism3d/issues/535) submit and replay contract for Filament's automatic power detector. It does not change [measurements v1](observations-measurements-v1.md), which has one series per grant and cannot associate two readings atomically. No adapter or caller moves here. [#613](https://github.com/prism3d-app/prism3d/issues/613) retains the database, capture policy, retention defaults, adapter implementation and cutover decisions.
+[`observations::dryer_inputs_v1`](../../crates/contracts/src/observations/dryer_inputs_v1.rs) is the in-process [#535](https://github.com/prism3d-app/prism3d/issues/535) submit and replay contract for Filament's automatic power detector. It does not change [measurements v1](observations-measurements-v1.md), which has one series per grant and cannot associate two readings atomically. [Observations](../../observations/service/src/dryer.rs) implements both ports in the installation owner. No package switches the live publisher or detector to these ports yet.
+
+## Owner implementation
+
+- Give the registered publisher `dryer_writer` with the verifier from
+  `bind_dryer_writer`. Give the detector `dryer_reader` with the verifier from
+  `bind_dryer_reader`. Keep `subscribe_dryer` at the trusted router. It carries
+  only a binding, not readings or authority. With no listener or after lag,
+  recover from the last durably handled cursor.
+- The owner verifies the grant and held scope before database access. The
+  dispatched write retains the same Filament guard through transaction
+  completion even if the caller drops the reply. It takes the same source
+  lock as measurement writes and generation replacement. Retry uncertain
+  commits with the **same** ID and evidence.
+- Schema 2 adds streams keyed by place, source generation and both exact
+  meter assignments. An absent energy assignment has its own unique key.
+  Each stream stores one immutable versioned row per input. SQL null watts
+  means unavailable; null kWh means no counter in this projection. Neither
+  depends on graph capture. The input and its position commit together.
+- The same snapshot supplies receipt counts, visible bounds and a page of
+  at most 4,096 pairs. The observation interval filters the stream **before**
+  assigning visible positions. A missing receipt blocks new IDs and replay;
+  retaining expired receipts still permits exact retries. This owner does
+  not choose an expiry schedule, prune evidence or repair a divergent store.
+  Schema 1 upgrades in place. Missing tables in an already upgraded database
+  are not an invitation to create an empty log.
+
+Run `cargo test --locked -p prism3d-observations --test dryer` for both engines,
+including the PostgreSQL cancellation test, and `cargo test --locked -p prism3d-observations --test snapshots`
+for replay from restored copies. These use fixture assignments, not provider
+connections. Filament still owns the binding fence, detector and durable
+acknowledgment. The release must supply independent restore evidence.
 
 ## What runs today
 

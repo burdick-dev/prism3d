@@ -1,11 +1,13 @@
 //! Installation-local Observations owner. No printer or provider connections.
 
+mod dryer;
 mod history;
 mod store;
 
 use std::{future::Future, num::NonZeroU32, path::Path, pin::Pin};
 
 use chrono::Utc;
+use prism3d_contracts::observations::dryer_inputs_v1::DryerInputBinding;
 use prism3d_contracts::observations::measurements_v1::{
     Cursor, HistoryAccess, HistoryGrant, HistoryReader, HistorySlice, Latest, MeasurementWriter,
     Observation, ProducerAccess, ProducerGrant, ReadError, ReadPurpose, ReplayError, ReplayPage,
@@ -27,6 +29,7 @@ const NOTICE_CAPACITY: usize = 64;
 pub struct Observations {
     store: Store,
     notices: broadcast::Sender<Series>,
+    dryer_notices: broadcast::Sender<DryerInputBinding>,
 }
 
 impl Observations {
@@ -50,7 +53,12 @@ impl Observations {
         // Only a hint for the trusted router. A lagging subscriber catches
         // up through its scoped cursor rather than buffering payloads.
         let (notices, _) = broadcast::channel(NOTICE_CAPACITY);
-        Self { store, notices }
+        let (dryer_notices, _) = broadcast::channel(NOTICE_CAPACITY);
+        Self {
+            store,
+            notices,
+            dryer_notices,
+        }
     }
 
     /// Register a source or atomically replace its current generation.

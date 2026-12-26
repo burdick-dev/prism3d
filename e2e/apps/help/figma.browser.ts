@@ -11,11 +11,16 @@ test.beforeEach(async ({ page }) => {
 test("Help search and index retry match the Figma field and secondary action", async ({ page }) => {
   await page.route("**/help/index.json", (route) => route.fulfill({ status: 503 }));
   await page.goto("/help");
-  // The library restyles its search input and gives the group retry a bordered surface.
+  // Search has an accessible name but no visible label in the sidebar.
+  const search = page.getByRole("searchbox", { name: "Search help" });
   await checkControls(page, "help-library", {
-    field: page.getByRole("searchbox", { name: "Search help" }),
+    field: search,
     secondary: page.getByRole("region", { name: "General" }).getByRole("button", { name: "Try again" }),
   });
+  await search.fill("printer");
+  expect(await measure(search, "value", "help-library")).toMatchObject({ color: "--ink" });
+  await search.clear();
+  expect(await measure(search, "value", "help-library")).toMatchObject({ color: "--muted" });
 });
 
 test("Help article retry matches the Figma primary action", async ({ page }) => {

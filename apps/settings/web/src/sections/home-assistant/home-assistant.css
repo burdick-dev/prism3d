@@ -15,39 +15,6 @@ settings-page .settings-page-ha-panel {
   min-width: 0;
 }
 
-settings-page .settings-page-ha-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
-  min-width: 0;
-  color: var(--ink);
-}
-
-settings-page .settings-page-ha-field:has(.settings-page-ha-input:disabled) {
-  color: var(--muted);
-}
-
-settings-page .settings-page-ha-input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  border: 1px solid var(--field);
-  border-radius: var(--radius-lg);
-  padding: var(--space-10) var(--space-12);
-  background: var(--bg);
-  color: var(--muted);
-  font: var(--type-body);
-}
-
-settings-page .settings-page-ha-input:focus-visible {
-  outline: var(--space-2) solid var(--accent);
-  outline-offset: var(--space-2);
-}
-
-settings-page .settings-page-ha-input:disabled {
-  background: var(--sunken);
-}
-
 settings-page .settings-page-ha-token-row {
   display: flex;
   align-items: center;
@@ -134,14 +101,13 @@ settings-page .settings-page-ha-details {
   margin: 0;
 }
 
-settings-page .settings-page-ha-label:not(label) {
+settings-page .settings-page-ha-label {
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-settings-page label.settings-page-ha-label,
 settings-page .settings-page-ha-secret-label {
   color: inherit;
   font: var(--type-body-strong);

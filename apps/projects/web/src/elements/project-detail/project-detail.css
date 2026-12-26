@@ -17,6 +17,12 @@ projects-project-detail .projects-project-detail-input {
   font: inherit;
 }
 
+/* The required name has no placeholder. Like notes, it uses ink once filled. */
+projects-project-detail .projects-project-detail-snapshot-name:enabled:valid,
+projects-project-detail .projects-project-detail-snapshot-notes:enabled:not(:placeholder-shown) {
+  color: var(--ink);
+}
+
 projects-project-detail .projects-project-detail-modal {
   width: min(41rem, calc(100% - 2rem));
 }

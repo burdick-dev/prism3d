@@ -58,27 +58,15 @@ printers-fleet .printers-fleet-scope {
   gap: var(--space-10);
 }
 
-printers-fleet .printers-fleet-search-field {
-  margin-bottom: var(--space-4);
-}
-
 printers-fleet .printers-fleet-search-input,
 printers-fleet .printers-fleet-select {
   min-height: 2.75rem;
-  min-width: 0;
-  border: 1px solid var(--field);
-  border-radius: var(--radius-lg);
-  padding: var(--space-10) var(--space-12);
-  background: var(--bg);
-  color: var(--ink);
-  font: var(--type-body);
 }
 
 printers-fleet .printers-fleet-search-input {
   flex: 1;
 }
 printers-fleet .printers-fleet-select {
-  width: 100%;
   text-overflow: ellipsis;
 }
 printers-fleet .printers-fleet-controls {
@@ -86,12 +74,8 @@ printers-fleet .printers-fleet-controls {
 }
 
 printers-fleet .printers-fleet-select-label {
-  display: grid;
-  gap: var(--space-4);
   width: 9rem;
   max-width: 100%;
-  color: var(--muted);
-  font: var(--type-secondary);
 }
 
 printers-fleet .printers-fleet-sort-label {
@@ -170,9 +154,6 @@ printers-fleet .printers-fleet-groups {
   }
   printers-fleet .printers-fleet-search-label {
     display: block;
-    margin-bottom: var(--space-4);
-    color: var(--muted);
-    font: var(--type-secondary);
   }
   printers-fleet .printers-fleet-controls {
     grid-area: 1 / 2;

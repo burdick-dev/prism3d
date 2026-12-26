@@ -1,0 +1,52 @@
+/* Opt in on a wrapping label, a group with an explicit label, or a standalone search input. */
+:is(label, div).text-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+label.text-field,
+.text-field > label {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+label.text-field:has(> :disabled),
+.text-field:has(:is(input, textarea, select):disabled) > label {
+  color: var(--muted);
+}
+
+.text-field > :is(input, textarea, select),
+input.text-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--field);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
+  background: var(--bg);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.text-field > :is(input, textarea)::placeholder,
+input.text-field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+input.text-field:enabled:not(:placeholder-shown) {
+  color: var(--ink);
+}
+
+.text-field > :is(input, textarea, select):focus-visible,
+input.text-field:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+.text-field > :is(input, textarea, select):disabled,
+input.text-field:disabled {
+  background: var(--sunken);
+}

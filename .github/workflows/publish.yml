@@ -212,3 +212,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/site.yml
+    # Name the secret here even though its value lives only in site-production.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

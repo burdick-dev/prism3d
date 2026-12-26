@@ -7,7 +7,7 @@ settings-page .settings-page-network-title {
 
 settings-page .settings-page-network-divider {
   border-top: 1px solid var(--line);
-  margin-top: 1rem;
+  margin-top: var(--space-16);
 }
 
 settings-page .settings-page-network-address {
@@ -30,7 +30,7 @@ settings-page .settings-page-network-fields {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0.9rem;
-  padding: 0.9rem 1rem;
+  padding: 0.9rem var(--space-16);
 }
 
 settings-page .settings-page-network-shown {
@@ -38,7 +38,7 @@ settings-page .settings-page-network-shown {
   background: var(--sunken);
   border: 1px solid var(--line);
   border-radius: 0.9rem;
-  padding: 0.9rem 1rem;
+  padding: 0.9rem var(--space-16);
   display: grid;
   gap: 0.6rem;
 }
@@ -47,7 +47,7 @@ settings-page .settings-page-network-value {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 settings-page .settings-page-network-value-label {

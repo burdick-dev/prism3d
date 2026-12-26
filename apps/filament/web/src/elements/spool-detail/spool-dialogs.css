@@ -97,7 +97,7 @@ filament-spool-detail .filament-spool-detail-pill {
   align-items: center;
   padding: 9px 16px;
   border: 1px solid var(--field);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body-strong);
@@ -128,7 +128,7 @@ filament-spool-detail .filament-spool-detail-chip {
   align-items: center;
   padding: 6px 12px;
   border: 1px solid var(--field);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
   font: var(--type-body);

@@ -118,7 +118,7 @@ filament-my-spools .filament-my-spools-start-link {
     gap: 18px;
   }
   filament-my-spools .filament-my-spools-heading-note {
-    margin-top: 1rem;
+    margin-top: var(--space-16);
     font: var(--type-secondary);
   }
   filament-my-spools .filament-my-spools-counts {
@@ -130,7 +130,7 @@ filament-my-spools .filament-my-spools-start-link {
     align-items: center;
     gap: 6px;
     padding: 6px 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
   filament-my-spools .filament-my-spools-count {
     font: var(--type-body-strong);

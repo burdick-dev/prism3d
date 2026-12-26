@@ -8,9 +8,9 @@ settings-page .settings-page-people-code {
   background: var(--sunken);
   border: 1px solid var(--line);
   border-radius: 0.9rem;
-  padding: 0.9rem 1rem;
+  padding: 0.9rem var(--space-16);
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 settings-page .settings-page-people-code-value {
@@ -37,7 +37,7 @@ settings-page .settings-page-people-rows {
 
 settings-page .settings-page-people-row {
   flex-wrap: wrap;
-  padding: 0.75rem 0;
+  padding: var(--space-12) 0;
   border: 0;
   border-radius: 0;
 }
@@ -48,7 +48,7 @@ settings-page .settings-page-people-divider {
 
 settings-page .settings-page-people-role {
   display: inline-block;
-  margin-inline-start: 0.5rem;
+  margin-inline-start: var(--space-8);
   border-radius: 1rem;
   background: var(--sunken);
   padding: 0.15rem 0.55rem;
@@ -57,10 +57,10 @@ settings-page .settings-page-people-role {
 
 settings-page .settings-page-people-editor {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-12);
   flex-basis: 100%;
   min-width: 0;
-  padding: 1rem;
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
 }
@@ -68,7 +68,7 @@ settings-page .settings-page-people-editor {
 settings-page .settings-page-people-row-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 settings-page .settings-page-people-passkeys {
@@ -85,7 +85,7 @@ settings-page .settings-page-people-passkey {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 settings-page .settings-page-people-passkey-detail {

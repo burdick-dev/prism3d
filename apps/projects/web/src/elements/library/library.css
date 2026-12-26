@@ -1,7 +1,7 @@
 projects-library,
 projects-library .projects-library-results {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
   min-width: 0;
 }
 
@@ -10,7 +10,7 @@ projects-library .projects-library-heading {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem 1rem;
+  gap: var(--space-12) var(--space-16);
 }
 
 projects-library .projects-library-title {
@@ -20,16 +20,16 @@ projects-library .projects-library-title {
 }
 
 projects-library .projects-library-heading-note {
-  margin: 0.25rem 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--muted);
   font: var(--type-body);
 }
 
 projects-library .projects-library-panel {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
   justify-items: start;
-  padding: 1rem;
+  padding: var(--space-16);
 }
 
 projects-library .projects-library-panel.card,
@@ -55,7 +55,7 @@ projects-library .projects-library-banner {
 projects-library .projects-library-open,
 projects-library .projects-library-chip {
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font: var(--type-body);
   text-decoration: none;
 }
@@ -74,7 +74,7 @@ projects-library .projects-library-button {
 }
 
 projects-library .projects-library-button {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
   padding: 0.55rem 0.9rem;
   font: var(--type-body);
@@ -105,7 +105,7 @@ projects-library .projects-library-search-input {
   min-width: 0;
   border: 1px solid var(--field);
   border-radius: 0.7rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   color: var(--ink);
   background: var(--bg);
   font: inherit;
@@ -120,8 +120,8 @@ projects-library .projects-library-summary-card {
 projects-library .projects-library-list-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--library-facts-width);
-  gap: 1rem;
-  padding: 0.75rem 1rem;
+  gap: var(--space-16);
+  padding: var(--space-12) var(--space-16);
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: 0.04em;
@@ -138,8 +138,8 @@ projects-library .projects-library-record {
   display: grid;
   grid-template-columns: clamp(4rem, 13vw, 7rem) minmax(0, 1fr) var(--library-facts-width);
   align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem;
+  gap: var(--space-8) var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
@@ -160,7 +160,7 @@ projects-library .projects-library-link {
 projects-library .projects-library-summary,
 projects-library .projects-library-file-facts {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
   font: var(--type-body);
 }
 
@@ -193,7 +193,7 @@ projects-library .projects-library-cover {
   aspect-ratio: 4 / 3;
   place-items: center;
   overflow: hidden;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   color: var(--muted);
   background: var(--sunken);
   font: var(--type-card-title);
@@ -210,7 +210,7 @@ projects-library .projects-library-cover-image {
   projects-library .projects-library-record {
     grid-template-columns: clamp(4rem, 20vw, 7rem) minmax(0, 1fr);
     align-items: start;
-    column-gap: 0.75rem;
+    column-gap: var(--space-12);
   }
 
   projects-library .projects-library-file-facts {
@@ -218,7 +218,7 @@ projects-library .projects-library-cover-image {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.25rem 0.5rem;
+    gap: var(--space-4) var(--space-8);
   }
 
   projects-library .projects-library-saved-label {

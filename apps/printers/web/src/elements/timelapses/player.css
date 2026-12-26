@@ -2,7 +2,7 @@ printers-timelapses .printers-timelapses-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(23rem, 1fr);
   align-items: start;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 printers-timelapses .printers-timelapses-player,
@@ -10,7 +10,7 @@ printers-timelapses .printers-timelapses-details,
 printers-timelapses .printers-timelapses-output {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: var(--space-16);
   min-width: 0;
 }
 
@@ -18,7 +18,7 @@ printers-timelapses .printers-timelapses-field {
   display: grid;
   align-items: center;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: 0.5rem;
+  gap: var(--space-8);
   color: var(--muted);
 }
 
@@ -51,9 +51,9 @@ printers-timelapses .printers-timelapses-music-input::file-selector-button {
   cursor: pointer;
   color: var(--ink);
   background: var(--surface);
-  padding: 0.5rem;
+  padding: var(--space-8);
   border: 1px solid var(--line);
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
 }
 
 printers-timelapses .printers-timelapses-speed {
@@ -64,7 +64,7 @@ printers-timelapses .printers-timelapses-speed {
 printers-timelapses .printers-timelapses-print-data {
   display: grid;
   grid-template-columns: 0.8fr 1fr;
-  gap: 1.75rem 0.5rem;
+  gap: 1.75rem var(--space-8);
   margin: 1em 0;
 }
 
@@ -111,12 +111,12 @@ printers-timelapses .printers-timelapses-review {
 }
 
 printers-timelapses .printers-timelapses-review-body {
-  padding: 1.25rem;
+  padding: var(--space-20);
 }
 
 printers-timelapses .printers-timelapses-choice {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-8);
   align-items: center;
   min-height: 2.5rem;
 }

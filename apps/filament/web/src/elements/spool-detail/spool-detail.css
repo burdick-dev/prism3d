@@ -63,7 +63,7 @@ filament-spool-detail .filament-spool-detail-status {
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
   color: var(--ink);
   font: var(--type-secondary);

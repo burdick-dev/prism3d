@@ -6,9 +6,9 @@ projects-project-detail .projects-project-detail-lineage {
   display: grid;
   min-width: 0;
   width: 100%;
-  gap: 0.5rem;
+  gap: var(--space-8);
   margin: 0;
-  padding: 0.75rem 0 0;
+  padding: var(--space-12) 0 0;
   border: 0;
   border-top: 1px solid var(--line);
 }
@@ -38,8 +38,8 @@ projects-project-detail .projects-project-detail-move-summary {
 
 projects-project-detail .projects-project-detail-snapshot-release,
 projects-project-detail .projects-project-detail-publication-state {
-  border-radius: 0.375rem;
-  padding: 0.1875rem 0.625rem;
+  border-radius: var(--radius-sm);
+  padding: 0.1875rem var(--space-10);
   background: var(--sunken);
   font: var(--type-secondary);
 }
@@ -53,7 +53,7 @@ projects-project-detail .projects-project-detail-trace-selection {
 
 projects-project-detail .projects-project-detail-credit-table {
   width: 100%;
-  margin-block: 0.5rem;
+  margin-block: var(--space-8);
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -69,7 +69,7 @@ projects-project-detail .projects-project-detail-preview-image {
 
 projects-project-detail .projects-project-detail-preview-canvas {
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--sunken);
   color: var(--ink);
   touch-action: none;
@@ -85,13 +85,13 @@ projects-project-detail .projects-project-detail-preview-text {
 projects-project-detail .projects-project-detail-trace-steps {
   list-style: none;
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
   padding: 0;
 }
 
 projects-project-detail .projects-project-detail-trace-step {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-8);
   width: 100%;
   text-align: start;
 }

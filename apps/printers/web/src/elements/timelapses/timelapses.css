@@ -21,8 +21,8 @@ printers-timelapses .printers-timelapses-heading {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  gap: var(--space-16);
+  margin-bottom: var(--space-24);
 }
 
 printers-timelapses .printers-timelapses-title {
@@ -55,7 +55,7 @@ printers-timelapses .printers-timelapses-banner {
 printers-timelapses .printers-timelapses-card,
 printers-timelapses .printers-timelapses-empty {
   box-sizing: border-box;
-  padding: 1rem;
+  padding: var(--space-16);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 1rem;
@@ -72,7 +72,7 @@ printers-timelapses .printers-timelapses-actions,
 printers-timelapses .printers-timelapses-row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-12);
   flex-wrap: wrap;
   margin: 0;
 }
@@ -88,7 +88,7 @@ printers-timelapses .printers-timelapses-select {
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   padding: 0.55rem 1.375rem;
   font: var(--type-body-strong);
   font-weight: 600;
@@ -110,7 +110,7 @@ printers-timelapses .printers-timelapses-chip[aria-pressed="false"] {
 }
 
 printers-timelapses .printers-timelapses-select {
-  padding-inline: 0.75rem;
+  padding-inline: var(--space-12);
   width: 100%;
   min-width: 0;
 }
@@ -168,7 +168,7 @@ printers-timelapses .printers-timelapses-back-link {
 
 printers-timelapses .printers-timelapses-back {
   display: flex;
-  gap: 0.625rem;
+  gap: var(--space-10);
   margin: 0 0 0.875rem;
 }
 
@@ -182,26 +182,26 @@ printers-timelapses button.printers-timelapses-link:hover {
 
 printers-timelapses .printers-timelapses-chips {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-8);
   flex-wrap: wrap;
   min-width: 0;
   border: 0;
   padding: 0;
-  margin: 1rem 0 1.25rem;
+  margin: var(--space-16) 0 var(--space-20);
 }
 
 printers-timelapses .printers-timelapses-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   align-items: start;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 printers-timelapses .printers-timelapses-recording {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
   min-width: 0;
-  padding: 0.625rem;
+  padding: var(--space-10);
 }
 
 printers-timelapses .printers-timelapses-thumbnail {
@@ -209,10 +209,10 @@ printers-timelapses .printers-timelapses-thumbnail {
   grid-template-columns: minmax(0, 1fr);
   aspect-ratio: 16 / 9;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   width: 100%;
   padding: 0;
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--space-8);
   background: var(--scrim);
   position: relative;
   overflow: hidden;
@@ -224,7 +224,7 @@ printers-timelapses .printers-timelapses-video {
   width: 100%;
   aspect-ratio: 16 / 9;
   background: var(--scrim);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
 }
 
 printers-timelapses .printers-timelapses-thumbnail-video {
@@ -263,19 +263,19 @@ printers-timelapses .printers-timelapses-render {
 printers-timelapses .printers-timelapses-settings,
 printers-timelapses .printers-timelapses-progress {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 printers-timelapses .printers-timelapses-mode {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-12);
   font-weight: 600;
 }
 
 printers-timelapses .printers-timelapses-progress {
-  padding-block: 1.25rem 0.5rem;
+  padding-block: var(--space-20) var(--space-8);
 }
 
 printers-timelapses .printers-timelapses-progress-meter {
@@ -287,11 +287,11 @@ printers-timelapses .printers-timelapses-progress-meter {
   printers-timelapses .printers-timelapses-heading {
     align-items: start;
     flex-direction: column;
-    margin-bottom: 1rem;
+    margin-bottom: var(--space-16);
   }
 
   printers-timelapses .printers-timelapses-button {
-    padding-inline: 1rem;
+    padding-inline: var(--space-16);
   }
 
   printers-timelapses .printers-timelapses-mode {

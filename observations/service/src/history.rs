@@ -101,7 +101,7 @@ fn display(
     let mut possible = rows.len() - minimum;
     let mut points = Vec::with_capacity(slots);
     let mut offset = 0;
-    for (mut run, reduce) in runs(rows) {
+    for (run, reduce) in runs(rows) {
         if !reduce || run.len() == 1 {
             points.extend(run.iter().copied().map(HistoryPoint::Sample));
             offset += run.len();
@@ -113,21 +113,27 @@ fn display(
         let share = extra * (run.len() - 1) / possible;
         possible -= run.len() - 1;
         extra -= share;
-        let mut buckets = share + 1;
-        while !run.is_empty() {
-            let mut len = run.len().div_ceil(buckets);
-            while len < run.len() && run[len - 1].observed_at == run[len].observed_at {
-                len += 1;
-            }
-            let (bucket, rest) = run.split_at(len);
-            offset += len;
+        for bucket in buckets(run, share + 1) {
+            offset += bucket.len();
             let next = rows.get(offset).map_or(range.end(), |row| row.observed_at);
             points.push(point(bucket, next));
-            run = rest;
-            buckets -= 1;
         }
     }
     Ok(points)
+}
+
+// Grow a bucket past its ideal size rather than split a timestamp. The
+// last slot always takes the entire remainder, even after earlier ties.
+fn buckets(mut run: &[Observation], mut slots: usize) -> impl Iterator<Item = &[Observation]> {
+    std::iter::from_fn(move || {
+        run.first()?;
+        let mut len = run.len().div_ceil(slots);
+        while len < run.len() && run[len - 1].observed_at == run[len].observed_at {
+            len += 1;
+        }
+        slots -= 1;
+        run.split_off(..len)
+    })
 }
 
 fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
@@ -338,13 +344,8 @@ mod tests {
             row(6, 3, measured(15.0)),
             row(7, 4, measured(18.0)),
         ];
-        let graph = project(
-            rows.clone(),
-            range(0, 5),
-            NonZeroU32::new(5).unwrap(),
-            false,
-        )
-        .unwrap();
+        let budget = NonZeroU32::new(5).unwrap();
+        let graph = project(rows.clone(), range(0, 5), budget, false).unwrap();
         assert!(graph.gaps.is_empty());
         assert_eq!(
             graph.points[0],

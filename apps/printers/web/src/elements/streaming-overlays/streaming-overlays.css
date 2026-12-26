@@ -31,7 +31,7 @@ printers-streaming-overlays .printers-streaming-overlays-token {
 
 printers-streaming-overlays .printers-streaming-overlays-tabs {
   justify-content: space-between;
-  margin: var(--space-16) 0 1.375rem;
+  margin: var(--space-16) 0 var(--space-20);
 }
 
 printers-streaming-overlays .printers-streaming-overlays-failure {
@@ -86,7 +86,7 @@ printers-streaming-overlays .printers-streaming-overlays-builder,
 printers-streaming-overlays .printers-streaming-overlays-dialog-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.875rem;
+  gap: var(--space-12);
   align-items: start;
 }
 
@@ -181,7 +181,7 @@ printers-streaming-overlays .printers-streaming-overlays-dialog {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
 }
 

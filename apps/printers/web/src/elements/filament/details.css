@@ -35,7 +35,7 @@ printers-filament .printers-filament-details {
   overflow-x: hidden;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: 0 0.5rem 1.5rem color-mix(in srgb, var(--ink) 16%, transparent);
 }
@@ -44,9 +44,9 @@ printers-filament .printers-filament-band {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.15rem var(--space-8);
+  gap: var(--space-2) var(--space-8);
   margin: 0;
-  padding: var(--space-12) 0.9rem;
+  padding: var(--space-12) var(--space-16);
   background: var(--sunken);
   color: var(--ink);
 }
@@ -76,8 +76,8 @@ printers-filament .printers-filament-band-place {
 
 printers-filament .printers-filament-brand {
   display: inline-block;
-  padding: 0.1rem 0.4rem;
-  border-radius: 0.25rem;
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 18%);
   color: inherit;
   font-size: 0.72rem;
@@ -90,9 +90,9 @@ printers-filament .printers-filament-brand.dark {
 
 printers-filament .printers-filament-rows {
   display: grid;
-  gap: 0.55rem;
+  gap: var(--space-8);
   margin: 0;
-  padding: var(--space-12) 0.9rem 0;
+  padding: var(--space-12) var(--space-16) 0;
 }
 
 printers-filament .printers-filament-row {
@@ -128,14 +128,14 @@ printers-filament .printers-filament-detail-meter-fill {
 
 printers-filament .printers-filament-source,
 printers-filament .printers-filament-spool {
-  margin: var(--space-12) 0.9rem 0;
+  margin: var(--space-12) var(--space-16) 0;
   color: var(--muted);
   font-size: 0.72rem;
 }
 
 printers-filament .printers-filament-spool {
-  margin-bottom: 0.9rem;
-  padding: var(--space-8) 0.6rem;
+  margin-bottom: var(--space-16);
+  padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-md);
   background: var(--sunken);
   font-size: 0.78rem;
@@ -153,7 +153,7 @@ printers-filament .printers-filament-monitoring {
   display: grid;
   justify-items: start;
   gap: var(--space-6);
-  margin: var(--space-12) 0.9rem 0.9rem;
+  margin: var(--space-12) var(--space-16) var(--space-16);
   padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-md);
   background: var(--sunken);

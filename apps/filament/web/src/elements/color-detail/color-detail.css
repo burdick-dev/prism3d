@@ -61,7 +61,7 @@ filament-color-detail .filament-color-detail-panel {
   gap: var(--space-12);
   padding: var(--space-20);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 filament-color-detail .filament-color-detail-compact {
@@ -111,7 +111,7 @@ filament-color-detail .filament-color-detail-block {
   width: 100%;
   height: 120px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   object-fit: cover;
 }
@@ -194,7 +194,7 @@ filament-color-detail .filament-color-detail-tile-warning {
 }
 @media (max-width: 719px) {
   filament-color-detail {
-    gap: 18px;
+    gap: var(--space-16);
   }
   filament-color-detail .filament-color-detail-heading {
     flex-wrap: wrap;

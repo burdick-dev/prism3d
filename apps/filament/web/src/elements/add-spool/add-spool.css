@@ -53,7 +53,7 @@ filament-add-spool .filament-add-spool-card {
   gap: var(--space-12);
   padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 
@@ -123,8 +123,7 @@ filament-add-spool .filament-add-spool-field-name {
 
 filament-add-spool .filament-add-spool-input {
   width: 100%;
-  height: 40px;
-  padding: 9px var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -145,13 +144,13 @@ filament-add-spool .filament-add-spool-label-preview {
 
 filament-add-spool .filament-add-spool-save {
   width: 100%;
-  padding: 9px var(--space-16);
+  padding: var(--space-10) var(--space-16);
   font: var(--type-body-strong);
 }
 
 filament-add-spool .filament-add-spool-start {
   max-width: 980px;
-  gap: 14px;
+  gap: var(--space-16);
 }
 
 filament-add-spool .filament-add-spool-start-columns {
@@ -162,7 +161,7 @@ filament-add-spool .filament-add-spool-start-columns {
 }
 
 filament-add-spool .filament-add-spool-options {
-  gap: 11px;
+  gap: var(--space-12);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -192,14 +191,14 @@ filament-add-spool .filament-add-spool-kind {
   gap: var(--space-6);
   padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   cursor: pointer;
 }
 
 filament-add-spool .filament-add-spool-kind:has(input:checked) {
-  padding: 15px;
-  border: 2px solid var(--ink);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
   background: var(--sunken);
 }
 
@@ -252,7 +251,7 @@ filament-add-spool .filament-add-spool-start-result:hover {
 @media (max-width: 719px) {
   filament-add-spool .filament-add-spool-start-columns {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    gap: var(--space-16);
   }
 
   filament-add-spool .filament-add-spool-kinds {

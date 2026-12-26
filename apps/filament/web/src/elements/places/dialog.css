@@ -1,9 +1,10 @@
 filament-places .filament-places-dialog {
-  width: min(640px, calc(100% - 32px));
+  /* Preserve the 582px form width as the insets scale inside the 1px border. */
+  width: min(582px + 2 * var(--space-24) + 2px, 100% - 32px);
   max-height: calc(100% - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
@@ -14,8 +15,8 @@ filament-places .filament-places-dialog::backdrop {
 filament-places .filament-places-dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 28px;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 filament-places .filament-places-dialog-title {
   display: flex;
@@ -40,10 +41,11 @@ filament-places .filament-places-reusable-new {
     width: 100%;
     max-width: none;
     max-height: 90dvh;
-    border-radius: 18px 18px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
   filament-places .filament-places-dialog-body {
-    padding: 18px var(--space-16) max(var(--space-16), env(safe-area-inset-bottom));
+    gap: var(--space-12);
+    padding: var(--space-16) var(--space-16) max(var(--space-16), env(safe-area-inset-bottom));
   }
   filament-places .filament-places-sheet-handle {
     display: block;

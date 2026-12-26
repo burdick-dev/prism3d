@@ -10,7 +10,7 @@ filament-receive .filament-receive-page {
   display: flex;
   max-width: 980px;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-16);
 }
 
 filament-receive .filament-receive-columns {
@@ -84,7 +84,7 @@ filament-receive .filament-receive-reusable-option {
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-12) 14px;
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }
@@ -110,6 +110,6 @@ filament-receive .filament-receive-radio {
 @media (max-width: 719px) {
   filament-receive .filament-receive-columns {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    gap: var(--space-16);
   }
 }

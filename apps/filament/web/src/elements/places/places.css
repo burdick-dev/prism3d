@@ -36,7 +36,7 @@ filament-places .filament-places-card {
   gap: var(--space-10);
   padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 filament-places .filament-places-head,
@@ -184,7 +184,7 @@ filament-places .filament-places-material-link {
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  margin: 0 -8px;
+  margin: 0 calc(-1 * var(--space-8));
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-md);
   color: inherit;
@@ -213,7 +213,7 @@ filament-places .filament-places-swatches {
 }
 filament-places .filament-places-overlap {
   display: flex;
-  margin-right: -6px;
+  margin-right: calc(-1 * var(--space-6));
 }
 
 filament-places .filament-places-swatch-more {
@@ -265,7 +265,7 @@ filament-places .filament-places-order-item {
   filament-places .filament-places-columns,
   filament-places .filament-places-columns.single {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: var(--space-16);
   }
   filament-places .filament-places-chips.dryer-layout {
     flex-flow: column;

@@ -10,7 +10,7 @@ filament-your-spools .filament-your-spools-spool-group {
   gap: var(--space-4);
   padding: var(--space-20);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 filament-your-spools .filament-your-spools-spool-group-head {

@@ -2,7 +2,7 @@ filament-invoice .filament-invoice-action.pill {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 9px var(--space-16);
+  padding: var(--space-10) var(--space-16);
   border-radius: var(--radius-pill);
   font: var(--type-body-strong);
   text-decoration: none;
@@ -43,7 +43,7 @@ filament-invoice .filament-invoice-reusable-option {
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-12) 14px;
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   color: var(--ink);
@@ -68,7 +68,7 @@ filament-invoice .filament-invoice-reusable-name {
 
 filament-invoice .filament-invoice-move-spot {
   gap: var(--space-4);
-  padding: 14px;
+  padding: var(--space-12);
   border-radius: var(--radius-lg);
   background: var(--sunken);
 }

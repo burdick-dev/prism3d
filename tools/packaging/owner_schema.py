@@ -17,7 +17,14 @@ OWNER_TABLES = {
         "project_managed_releases",
     },
     "production": {"submissions", "plate_requests"},
-    "storage": {"storage_locations", "storage_writes", "storage_local_enrollments", "storage_installation"},
+    "storage": {
+        "storage_locations",
+        "storage_writes",
+        "storage_local_enrollments",
+        "storage_installation",
+        "storage_policies",
+        "storage_policy_assignments",
+    },
 }
 REMOVED = {
     "production_submissions",
@@ -63,7 +70,7 @@ def check_schema(owner: str, answer: str) -> list[Problem]:
 
 def check_history(owner: str, answer: str) -> list[Problem]:
     found = Findings()
-    count = {"machines": 2, "filament": 2, "projects": 2, "storage": 9}.get(owner, 1)
+    count = {"machines": 2, "filament": 2, "projects": 2, "storage": 10}.get(owner, 1)
     pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in range(1, count + 1))
     found.expect(Rule.HISTORY, re.fullmatch(pattern, answer.strip()), owner)
     return found.problems

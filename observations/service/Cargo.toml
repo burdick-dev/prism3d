@@ -1,0 +1,30 @@
+[package]
+name = "prism3d-observations"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Installation-local measurement history and ordered recovery."
+
+[dependencies]
+chrono = "0.4"
+prism3d-contracts = { path = "../../crates/contracts" }
+prism3d-snapshots.workspace = true
+sea-query = { workspace = true, features = ["with-uuid"] }
+sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "sqlx-sqlite", "with-uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "macros", "migrate", "uuid"] }
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["sync"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"
+tempfile = "3"
+test-support = { path = "../../crates/test-support" }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

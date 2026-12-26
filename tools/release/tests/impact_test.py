@@ -48,6 +48,7 @@ class ImpactTest(unittest.TestCase):
             "apps/settings/web/src/sections/people/people.ts",
             "apps/help/web/src/elements/page/page.ts",
             "crates/home-assistant/src/observations.rs",
+            "observations/service/Cargo.toml",
             "storage/service/migrations/postgres/0001_local_locations.sql",
             "shared/http/src/lib.rs",
             "shared/snapshots/src/lib.rs",
@@ -57,6 +58,15 @@ class ImpactTest(unittest.TestCase):
             "Dockerfile",
             "tools/release/products.py",
             "tools/release/package_alpha.py",
+        )
+
+    def test_no_product_links_the_observations_library_yet(self) -> None:
+        self.assert_impact(
+            set(),
+            "observations/service/src/lib.rs",
+            "observations/service/tests/history.rs",
+            "observations/service/migrations/postgres/0001_history.sql",
+            "observations/service/migrations/sqlite/0001_history.sql",
         )
 
     def test_bundled_help_and_its_images_follow_the_owning_app(self) -> None:

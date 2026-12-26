@@ -54,7 +54,7 @@ projects-library .projects-library-banner {
 
 projects-library .projects-library-open,
 projects-library .projects-library-chip {
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   border-radius: var(--radius-pill);
   font: var(--type-body);
   text-decoration: none;

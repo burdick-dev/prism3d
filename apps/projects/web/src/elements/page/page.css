@@ -17,7 +17,7 @@ projects-page > .project-chips {
 }
 
 projects-page .projects-page-chip {
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
   color: var(--ink);

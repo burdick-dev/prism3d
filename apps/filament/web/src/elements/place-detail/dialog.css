@@ -20,7 +20,7 @@ filament-place-detail .filament-place-detail-dialog-body {
 filament-place-detail .filament-place-detail-dialog-title {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 filament-place-detail .filament-place-detail-dialog-heading {
   margin: 0;
@@ -38,7 +38,7 @@ filament-place-detail .filament-place-detail-sheet-handle {
     border-radius: 18px 18px 0 0;
   }
   filament-place-detail .filament-place-detail-dialog-body {
-    padding: 18px 16px max(16px, env(safe-area-inset-bottom));
+    padding: 18px var(--space-16) max(var(--space-16), env(safe-area-inset-bottom));
   }
   filament-place-detail .filament-place-detail-sheet-handle {
     display: block;

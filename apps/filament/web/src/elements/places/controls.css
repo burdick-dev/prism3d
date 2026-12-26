@@ -2,10 +2,10 @@ filament-places .filament-places-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 filament-places .filament-places-header-note {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--muted);
   font: var(--type-body);
 }
@@ -23,7 +23,7 @@ filament-places .filament-places-field {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: 0.66px;
@@ -32,9 +32,9 @@ filament-places .filament-places-field {
 filament-places .filament-places-input {
   width: 100%;
   min-width: 0;
-  padding: 9px 12px;
+  padding: 9px var(--space-12);
   border: 1px solid var(--field);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
@@ -46,14 +46,14 @@ filament-places .filament-places-place-check {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 filament-places .filament-places-actions,
 filament-places .filament-places-actions-end {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-8);
 }
 filament-places .filament-places-place-kind[aria-pressed="true"] {
   border-color: var(--ink);

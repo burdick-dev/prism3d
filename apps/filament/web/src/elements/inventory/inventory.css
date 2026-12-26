@@ -1,7 +1,7 @@
 filament-inventory {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 filament-inventory .filament-inventory-placement {
@@ -16,7 +16,7 @@ filament-inventory > .empty {
 filament-inventory .filament-inventory-chip {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -41,13 +41,13 @@ filament-inventory select.filament-inventory-chip {
 filament-inventory .filament-inventory-sections {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-inventory .filament-inventory-pill {
   display: inline-flex;
   align-items: center;
-  padding: 9px 16px;
+  padding: 9px var(--space-16);
   border-radius: var(--radius-pill);
   font: var(--type-body-strong);
   text-decoration: none;
@@ -129,7 +129,7 @@ filament-inventory .filament-inventory-menu-list {
   display: flex;
   width: 220px;
   flex-direction: column;
-  padding: 6px 0;
+  padding: var(--space-6) 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -138,7 +138,7 @@ filament-inventory .filament-inventory-menu-list {
 }
 
 filament-inventory .filament-inventory-menu-item {
-  padding: 9px 16px;
+  padding: 9px var(--space-16);
   background: none;
   color: var(--ink);
   font: var(--type-body);

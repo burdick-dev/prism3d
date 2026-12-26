@@ -1,6 +1,6 @@
 # Observations storage benchmark
 
-This is the first evidence slice for [#612](https://github.com/burdick-dev/prism3d/issues/612)
+This benchmark supplies proxy measurements for [#612](https://github.com/burdick-dev/prism3d/issues/612)
 and [ADR 0013](../adr/0013-sampled-readings.md). It does not install a backend,
 run a workshop, read credentials, or connect to a printer or Home Assistant.
 The workloads are **generated approximations**, not captures from equipment.
@@ -26,13 +26,25 @@ cargo clippy --locked -p observations-bench --all-targets -- -D warnings
 ```
 
 Each record starts with its metric name, with a `columns` record spelling out
-its fields. `graph_check` means both layouts produced equal chart rows for
+its fields. `graph_check` means all three SQLite layouts produced equal chart rows for
 every probe (including count, valid count, integer sum, and extrema). The
 binary exits nonzero on mismatches, unexpected recovery, or invalid archives.
 Pass `idle`, `long-print`, `fleet`, or `dryer-outage` after a command to
-limit a graph or archive replay to one workload. The SQLite command still runs
-both small recovery fixtures; archives are available only for long print and
-dryer/outage.
+limit a graph or archive replay to one workload. Archives are available only
+for long print and dryer/outage.
+
+For peak RSS by layout, start a fresh process per workload and layout, e.g.:
+
+```sh
+/usr/bin/time -l target/release/observations-bench sqlite fleet samples
+/usr/bin/time -l target/release/observations-bench sqlite fleet buckets-60s
+/usr/bin/time -l target/release/observations-bench sqlite fleet tiered-24h
+```
+
+These isolated runs omit the other layouts and the recovery subprocesses.
+They report process RSS (including generated rows, caches and chart results),
+not just SQLite allocations. Run `sqlite` without a layout for comparisons and
+the two small WAL recovery fixtures.
 
 ### Separate disposable PostgreSQL replay
 
@@ -78,7 +90,7 @@ arrival, reconnect bursts, or heterogeneous source capabilities.
 ## What is measured
 
 **SQLite graph.** One fresh WAL database per trial variant, not one per device or
-consumer. Both layouts use a `WITHOUT ROWID` primary key `(series, t)` and a
+consumer. All graph tables use a `WITHOUT ROWID` primary key `(series, t)` and a
 separate time index for pruning. Indexed samples store nullable values;
 buckets fold each sealed minute, losing temporal detail but not
 received/valid counts, sum, or extrema. They cannot answer arbitrary
@@ -86,6 +98,16 @@ partial-minute queries or recover the order of readings. Compare aligned
 six-hour graphs at five minutes per point and seven-day graphs at one hour
 per point, all channels of the first device. Empty bins stay absent. Counts
 are not a complete description of where a gap lies within a bin.
+
+**SQLite tier transition.** `tiered-24h` writes raw samples first. Each hourly
+commit also revisits the hour aging past 24 h. Within each series, a minute
+with more than one sample and no explicit unavailable marker moves to a second
+table of summaries. Singletons and minutes with unavailable readings stay raw.
+The insert and delete share the writer transaction. A single reader statement
+combines counts, sums and extrema across both tables, not averages of averages.
+Only fully enclosed minutes contribute to a range. These generated runs use
+aligned windows and ordered writes; they do not establish gap detection for
+arbitrary inputs, late arrivals or partial permission intervals.
 
 One synthetic hour is committed per transaction, replayed as fast as possible.
 The write timer includes bucket folding, SQL work, commit, and automatic WAL
@@ -99,11 +121,14 @@ The channel holds no backlog; the writer waits at a cue if the reader is late.
 File lengths for DB/WAL/SHM are sampled after each commit, reporting the trio
 at the largest observed total (not cumulative writes, allocated blocks, or an
 in-transaction peak). Pruning deletes the oldest day in 24 hourly transactions.
-The separate explicit truncate checkpoints before and after pruning are not
-timed as prune work. No `VACUUM`: free pages can be reused, not returned to the
-filesystem by this benchmark.
+`sqlite_maintenance` gives the two explicit truncate checkpoint times outside
+the prune timer, plus the raw rows replaced, summaries created and time inside
+the compaction statements. Compaction is **included** in `write_ms`; its own
+timer excludes commit. `stored` counts physical rows across both tables before
+pruning. No `VACUUM`: free pages can be reused, not returned to the filesystem
+by this benchmark.
 
-**SQLite recovery.** On a small separate DB for each layout, a child process
+**SQLite recovery.** On a small separate DB for each uniform layout, a child process
 commits a dryer reading and outage to the graph and to a separate ordered input
 table, then exits after inserting but before committing reconnect. The parent
 reopens the WAL and checks committed graph coverage, rollback, and catch-up
@@ -217,15 +242,53 @@ Whole-process peak RSS was 26,738,688 bytes (25.5 MiB) for the archive run.
 | Dryer | fixed16/gzip | 10 | 15,330 | 199.8 | 3.7 | 0.320 | 2,912 (2) |
 | Dryer | fixed16/gzip | 60 | 10,961 | 36.0 | 0.8 | 0.191 | 1,334 (1) |
 
+## SQLite tier comparison: 2026-12-26
+
+One `sqlite` run on the Apple M5 Pro proxy described above (macOS 27.0.1,
+local APFS, Rust 1.99.1, SQLite 3.54.1). The same eight days of generated input
+went through all three layouts for each workload, in the order shown. Each of
+the 192 aligned chart requests returned identical rows in all three layouts
+(576 reads). The timed reads below are nearest-rank p95 for only the 12–24
+probes per cell that overlapped a write. The fleet stores 24 devices but charts
+one. RSS comes from a **separate** isolated process per row.
+
+| Workload | Layout | DB before prune (MiB) | Peak DB+WAL+SHM (MiB) | Peak RSS (MiB) | Write (ms) | Prune (ms) | 6 h p95 (ms) | 7 d p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle | Samples | 1.055 | 6.320 | 9.36 | 60.2 | 4.7 | 0.81 | 8.24 |
+| Idle | Buckets | 1.352 | 5.129 | 10.58 | 63.7 | 5.4 | 0.90 | 8.43 |
+| Idle | Tiered | 1.063 | 6.327 | 9.86 | 80.2 | 5.1 | 1.55 | 9.94 |
+| Long print | Samples | 12.078 | 25.524 | 41.44 | 468.7 | 7.5 | 27.20 | 81.79 |
+| Long print | Buckets | 2.777 | 7.520 | 16.33 | 107.2 | 8.1 | 1.06 | 15.90 |
+| Long print | Tiered | 10.477 | 27.199 | 43.73 | 682.7 | 7.6 | 33.20 | 105.25 |
+| Fleet | Samples | 102.645 | 172.590 | 25.31 | 4,395.6 | 333.0 | 10.24 | 49.61 |
+| Fleet | Buckets | 44.680 | 108.937 | 22.28 | 2,049.3 | 135.3 | 0.65 | 13.89 |
+| Fleet | Tiered | 60.422 | 68.461 | 23.48 | 9,759.1 | 124.9 | 7.12 | 28.86 |
+| Dryer/outage | Samples | 0.336 | 4.175 | 6.14 | 22.1 | 2.5 | 0.56 | 2.00 |
+| Dryer/outage | Buckets | 0.371 | 4.191 | 6.41 | 22.0 | 2.5 | 0.25 | 1.92 |
+| Dryer/outage | Tiered | 0.344 | 4.199 | 6.48 | 27.5 | 2.7 | 0.72 | 2.64 |
+
+- The fleet moved 2,903,040 readings into 483,840 minute summaries. The
+  checkpointed DB was 41% smaller than raw, but ingest took 2.22 times as
+  long, including 4,776 ms compacting old data. Explicit truncate checkpoints
+  before/after pruning took 11.11/0.15 ms for raw, 4.74/4.09 ms for buckets
+  and 0.23/0.15 ms for tiered. WAL size and checkpoint cost depend on reader
+  scheduling and automatic checkpoints. Do not budget from one observed peak.
+- Only the first eight hours of the 30-hour print aged out of the raw tier
+  (115,200 readings → 3,840 summaries, 231 ms compacting). The database shrank
+  by 13% versus raw, yet peak disk and both read p95s were higher. The read
+  comparison includes the cost of combining two tables even for recent data.
+- No minute qualified in idle or dryer/outage: sparse standby rows stayed
+  raw and the whole active dryer session was recent. Scanning the aging hours
+  still cost 22.5 and 5.6 ms respectively. A separate test covers an older
+  minute with both a reading and an explicit outage, rollback, partial windows
+  and pruning. The small recovery probes still cover only the uniform layouts.
+
 ### Direction for the next slice
 
-- Keep indexed raw data as the baseline for recent, sparse and outage-sensitive
-  streams. Try a hybrid tier on the next run (e.g. **24 h raw** plus **up to 7 d
-  of one-minute summaries** on older dense streams); compare with raw-only and
-  add byte limits with headroom for WAL and pruning. Buckets saved 56% of the
-  checkpointed SQLite fleet DB and 77% of the long-print DB, but cost space for
-  idle and dryer. Measure tier transitions, partial-window boundaries, late
-  arrivals, sustained churn, and multi-reader latency before selecting defaults.
+- Start [#613](https://github.com/burdick-dev/prism3d/issues/613) with indexed
+  samples. Retest dense-only compaction outside the ingest transaction before
+  enabling it by default. Measure paced writes, late arrivals, sustained churn,
+  multi-reader latency and byte limits with headroom for WAL and pruning.
 - Budget ordered recovery inputs separately as required in ADR 0013. For a
   15-second power input, **24 h is 5,760 values per meter** at uninterrupted
   cadence before outage, reconnect or retry events. Test at least 24 h of cursor
@@ -243,8 +306,9 @@ Whole-process peak RSS was 26,738,688 bytes (25.5 MiB) for the archive run.
 
 Before closing [#612](https://github.com/burdick-dev/prism3d/issues/612), repeat
 on representative small ARM hardware and deployed storage, use approved traces
-or calibrate the generator, and measure memory by layout, paced writes,
-checkpoint cost, large-WAL recovery, true cold/selective reads, and interrupted
-archive publication. These results inform [#96](https://github.com/burdick-dev/prism3d/issues/96)
+or calibrate the generator, and measure large-WAL recovery, true cold/selective
+reads and interrupted archive publication. The PostgreSQL replay still needs
+concurrent reads, server memory and recovery evidence. Representative hardware
+is not a prerequisite for starting #613. These results inform [#96](https://github.com/burdick-dev/prism3d/issues/96)
 and [#543](https://github.com/burdick-dev/prism3d/issues/543); they do not select
 production limits or a different engine.

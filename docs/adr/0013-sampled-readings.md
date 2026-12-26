@@ -50,6 +50,8 @@ For example, twenty printers can share a profile that archives failed prints. If
 
 Configure resolution and retention by age for each series. Recent readings can stay at their captured resolution while older data is aggregated into progressively coarser intervals and eventually pruned. Preserve counts and extrema when combining intervals. Show the available resolution and gaps when a requested range exceeds the retained coverage. Never interpolate across an outage or a period with capture disabled.
 
+Start with indexed samples for captured graph readings. In the [SQLite tier comparison](../development/observations-benchmark.md#sqlite-tier-comparison-2026-12-26), retaining 24 hours raw and compacting older dense minutes reduced the fleet database by 41% but more than doubled write time. It saved no rows on the idle and dryer workloads. Keep compaction off the default ingest path. The trial's 24-hour boundary is not a retention default. Budget separately for the WAL, maintenance and ordered recovery inputs.
+
 The printer history API stays with Machines. It checks access and requests the relevant series and time range from Observations. Preserve the card's heater keys (toolhead label, `nozzle`, `bed`, `chamber`) and fan keys (`fan:` plus label). The current value is the newest sample, with its age. Compute average, minimum and maximum from all valid samples in the range before reducing points for display.
 
 A job keeps its events, not a second copy of the series. Machines uses the job's start and end to query history. Removing a printer clears its own graph samples without deleting its jobs or another resource's history from a shared meter.

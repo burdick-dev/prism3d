@@ -29,7 +29,7 @@ fn number(value: &str) -> u64 {
 }
 
 #[test]
-fn idle_replay_reports_both_layouts_with_the_expected_rows_and_ranges() {
+fn idle_replay_preserves_sparse_rows_in_all_three_graph_layouts() {
     let out = String::from_utf8(run(&["sqlite", "idle"]).stdout).unwrap();
     let writes = rows(&out, "sqlite_write");
     let counts = writes
@@ -48,7 +48,8 @@ fn idle_replay_reports_both_layouts_with_the_expected_rows_and_ranges() {
         counts,
         [
             ("idle", "samples", 46_080, 46_080, 5_760),
-            ("idle", "buckets-60s", 46_080, 46_080, 5_760)
+            ("idle", "buckets-60s", 46_080, 46_080, 5_760),
+            ("idle", "tiered-24h", 46_080, 46_080, 5_760),
         ]
     );
     let reads = rows(&out, "sqlite_read");
@@ -57,9 +58,31 @@ fn idle_replay_reports_both_layouts_with_the_expected_rows_and_ranges() {
             .iter()
             .filter(|row| (number(row[3]), number(row[4])) == (hours, points))
             .count();
-        assert_eq!(matching, 48);
+        assert_eq!(matching, 72);
     }
-    assert_eq!(reads.len(), 96);
+    assert_eq!(reads.len(), 144);
+    assert_eq!(rows(&out, "graph_check"), [["idle", "equal"]]);
+}
+
+#[test]
+fn isolated_tiered_run_folds_only_the_first_eight_hours_of_the_long_print() {
+    let out = String::from_utf8(run(&["sqlite", "long-print", "tiered-24h"]).stdout).unwrap();
+    let writes = rows(&out, "sqlite_write");
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        &writes[0][..4],
+        ["long-print", "tiered-24h", "508808", "397448"]
+    );
+    // Eight channels at two seconds per reading, replaced by one row per minute.
+    let maintenance = rows(&out, "sqlite_maintenance");
+    assert_eq!(maintenance.len(), 1);
+    assert_eq!(
+        &maintenance[0][..4],
+        ["long-print", "tiered-24h", "115200", "3840"]
+    );
+    assert_eq!(rows(&out, "sqlite_read").len(), 48);
+    assert!(rows(&out, "graph_check").is_empty());
+    assert!(rows(&out, "sqlite_recovery").is_empty());
 }
 
 #[test]
@@ -156,6 +179,7 @@ fn invalid_modes_or_workloads_exit_unsuccessfully() {
         &["unrecognized"],
         &["sqlite", "unknown-workload"],
         &["sqlite", "idle", "fleet"],
+        &["archive", "long-print", "tiered-24h"],
         &["crash-child", "unknown-layout"],
     ] {
         let result = bench().args(args).output().unwrap();

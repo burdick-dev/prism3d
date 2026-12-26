@@ -70,8 +70,18 @@ pub(crate) fn read(
     window: Window,
     end: i64,
 ) -> rusqlite::Result<Vec<Point>> {
+    read_chart(db, layout.read_sql(), workload, window, end)
+}
+
+pub(crate) fn read_chart(
+    db: &Connection,
+    query: &'static str,
+    workload: Workload,
+    window: Window,
+    end: i64,
+) -> rusqlite::Result<Vec<Point>> {
     let range = window.range(end);
-    db.prepare_cached(layout.read_sql())?
+    db.prepare_cached(query)?
         .query_map(
             // SQLite treats `$N` as names, not PostgreSQL's parameter positions.
             named_params! {

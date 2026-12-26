@@ -44,7 +44,7 @@ filament-my-spools .filament-my-spools-count-tile {
   width: 150px;
   padding: var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   text-align: left;
 }
@@ -109,7 +109,7 @@ filament-my-spools .filament-my-spools-start-title {
 }
 @media (max-width: 719px) {
   filament-my-spools {
-    gap: 18px;
+    gap: var(--space-16);
   }
   filament-my-spools .filament-my-spools-heading-note {
     margin-top: var(--space-16);

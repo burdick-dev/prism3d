@@ -45,7 +45,7 @@ projects-discover .projects-discover-view-card {
   min-width: 0;
   padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   overflow-wrap: anywhere;
 }
@@ -80,7 +80,7 @@ projects-discover .projects-discover-view-primary,
 projects-discover .projects-discover-import-action {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: var(--space-4);
   padding: var(--space-6) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
@@ -133,7 +133,7 @@ projects-discover .projects-discover-view-search-row {
 
 projects-discover .projects-discover-view-search-field {
   min-width: 0;
-  padding: 0.45rem var(--space-12);
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-md);
   color: var(--ink);
@@ -148,7 +148,7 @@ projects-discover .projects-discover-view-provider {
 
 projects-discover .projects-discover-view-provider-select {
   max-width: 100%;
-  padding: 0.45rem var(--space-12);
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
   color: var(--ink);
@@ -180,12 +180,12 @@ projects-discover .projects-discover-view-sites {
   padding: var(--space-12);
   overflow: auto;
   border: 1px solid var(--field);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
 projects-discover .projects-discover-view-sites-legend {
-  padding: 0.15rem 0.3rem;
+  padding: var(--space-2) var(--space-4);
   background: var(--surface);
   font: var(--type-body-strong);
 }

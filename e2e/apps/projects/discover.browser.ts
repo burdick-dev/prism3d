@@ -168,6 +168,36 @@ test("Discover fills shorter columns first, appends in place, and reflows down t
   await expect(headings).toHaveText(["Wall bracket", "Short hook", "Cable guide", "Spool stand", "Clip", "Tool tray"]);
 });
 
+test("Discover keeps a long listing and the Close control inside the dialog insets on resize", async ({ page }) => {
+  const title = "SpoolStand".repeat(12);
+  await serveSearch(page, [result(title, 1)]);
+  const cards = await search(page);
+  await cards.getByRole("button", { name: title }).click();
+  const dialog = page.getByRole("dialog", { name: "Model details" });
+  const close = dialog.getByRole("button", { name: "Close" });
+  const listing = dialog.getByRole("heading", { name: title });
+  await expect(listing).toBeVisible();
+  await expect(dialog).toHaveCSS("border-radius", "14px");
+  for (const [width, inset] of [
+    [1066, 24],
+    [430, 16],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    const bounds = await dialog.evaluate((node) => {
+      const left = node.getBoundingClientRect().left + node.clientLeft;
+      return { left, right: left + node.clientWidth, overflow: node.scrollWidth - node.clientWidth };
+    });
+    expect(bounds.overflow).toBe(0);
+    const [heading, button] = await Promise.all([listing.boundingBox(), close.boundingBox()]);
+    if (!heading || !button) throw new Error("Missing listing or Close control");
+    expect(heading.x - bounds.left).toBe(inset);
+    expect(bounds.right - button.x - button.width).toBe(inset);
+    await expect(close).toBeInViewport({ ratio: 1 });
+  }
+  await close.click();
+  await expect(dialog).toBeHidden();
+});
+
 test("keyboard order follows Discover results and Escape restores focus to the model details trigger", async ({
   page,
 }) => {

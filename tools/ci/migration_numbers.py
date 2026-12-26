@@ -12,6 +12,7 @@ PAIRED_HISTORIES = (
     "apps/production/service/migrations",
     "apps/projects/service/migrations",
     "host/service/migrations",
+    "observations/service/migrations",
 )
 
 
@@ -63,6 +64,7 @@ def check_repository(root: Path) -> list[Unnumbered | Duplicate | MissingPair]:
             *root.glob("crates/*/migrations"),
             *root.glob("apps/*/service/migrations"),
             *root.glob("host/service/migrations"),
+            *root.glob("observations/service/migrations"),
             *root.glob("storage/service/migrations/*/"),
         ]
     )

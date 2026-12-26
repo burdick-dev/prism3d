@@ -36,7 +36,7 @@ projects-library .projects-library-panel.card,
 projects-library .projects-library-summary-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
 }
 
 projects-library .projects-library-description {
@@ -48,8 +48,8 @@ projects-library .projects-library-banner {
   color: var(--danger);
   background: var(--danger-bg);
   margin: 0;
-  border-radius: 0.7rem;
-  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
 }
 
 projects-library .projects-library-open,
@@ -76,7 +76,7 @@ projects-library .projects-library-button {
 projects-library .projects-library-button {
   border-radius: var(--radius-pill);
   background: var(--sunken);
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-8) var(--space-16);
   font: var(--type-body);
   cursor: pointer;
 }
@@ -93,7 +93,7 @@ projects-library .projects-library-title:focus-visible {
 projects-library .projects-library-search {
   width: min(100%, 24rem);
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   color: var(--muted);
   font: var(--type-body);
 }
@@ -103,8 +103,8 @@ projects-library .projects-library-search-input {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--field);
-  border-radius: 0.7rem;
-  padding: 0.65rem var(--space-12);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
   color: var(--ink);
   background: var(--bg);
   font: inherit;
@@ -113,7 +113,6 @@ projects-library .projects-library-search-input {
 projects-library .projects-library-summary-card {
   --library-facts-width: 9rem;
   padding: 0;
-  border-radius: 0.75rem;
 }
 
 projects-library .projects-library-list-heading {

@@ -9,23 +9,23 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 # Compile dependencies before copying application code. Cargo needs a target for each
 # manifest. Remove both the stand-ins and their build products so even a source tree
 # older than this layer (a restored CI cache) always builds the real services.
-COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/*/service/Cargo.toml storage/service/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/*/service/Cargo.toml storage/service/Cargo.toml observations/service/Cargo.toml ./
 RUN set -eu; \
-    for crate in crates/* shared/* host/service apps/*/service storage/service; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
+    for crate in crates/* shared/* host/service apps/*/service storage/service observations/service; do mkdir "$crate/src"; touch "$crate/src/lib.rs"; done; \
     for service in crates/prism3d apps/filament/service apps/projects/service; do \
         echo 'fn main() {}' > "$service/src/main.rs"; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
     cargo clean --release -p prism3d -p printer-service -p production-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts -p prism3d-snapshots; \
-    rm -r crates host apps shared storage
+    rm -r crates host apps shared storage observations
 
 # Cargo parses every workspace member even when building only one service.
 # Keep the unused manifests valid, but fail if a new dependency is missing its
 # real source instead of silently linking a stand-in.
-COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/*/service/Cargo.toml storage/service/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/*/service/Cargo.toml storage/service/Cargo.toml observations/service/Cargo.toml ./
 RUN set -eu; \
-    for crate in crates/* shared/* host/service apps/*/service storage/service; do \
+    for crate in crates/* shared/* host/service apps/*/service storage/service observations/service; do \
         mkdir "$crate/src"; \
         echo 'compile_error!("missing service build input in Dockerfile");' > "$crate/src/lib.rs"; \
     done

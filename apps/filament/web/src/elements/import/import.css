@@ -49,7 +49,7 @@ filament-import .filament-import-tile {
   gap: var(--space-4);
   padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -60,10 +60,6 @@ filament-import .filament-import-tile-count {
 
 filament-import .filament-import-tile-detail {
   margin: 0;
-}
-
-filament-import .filament-import-here {
-  border-radius: 12px;
 }
 
 filament-import .filament-import-here-list {
@@ -77,7 +73,7 @@ filament-import .filament-import-here-list {
 }
 
 filament-import .filament-import-over {
-  gap: 14px;
+  gap: var(--space-12);
 }
 
 filament-import .filament-import-over-name {
@@ -124,7 +120,7 @@ filament-import .filament-import-retry {
   filament-import .filament-import-refill,
   filament-import .filament-import-differ {
     padding: var(--space-12);
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: var(--sunken);
   }
 

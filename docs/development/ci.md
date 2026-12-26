@@ -1303,7 +1303,7 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, test support and legacy benchmark targets |
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, test support and benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
 selected lanes' counters before exporting LCOV. [RWX](../../tools/ci/rwx_owners.py) runs all
@@ -1366,8 +1366,9 @@ For normal development use `cargo test`. To reproduce a PR owner lane with `llvm
 peer job, across binaries and both engine passes. SQLite passes still need PostgreSQL for
 explicit peers; they do not change the engine used for the owner's own files. Lint, map
 merging and publication need no server.
-The `shared` lane is the plain Cargo control: only the fixture test needs PostgreSQL there.
-Its parent owns one Testcontainer and lends it to its subprocesses.
+The `shared` lane is the plain Cargo control. Snapshot and Observations tests
+exercise both engines with the local Testcontainers fallback. The fixture test
+also lends its server to its subprocesses.
 
 The disposable job server allows 256 connections. At 18 test threads the Filament → Machines
 peer lane reached 137 simultaneous clients across owner pools, background workers and listeners.

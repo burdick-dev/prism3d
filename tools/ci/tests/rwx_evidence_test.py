@@ -23,6 +23,9 @@ class OwnerEvidence(unittest.TestCase):
                 [
                     "Cargo.lock",
                     "apps/printers/service/src/lib.rs",
+                    "observations/service/src/lib.rs",
+                    "observations/service/tests/history.rs",
+                    "observations/service/migrations/sqlite/0001_history.sql",
                     "rust-toolchain.toml",
                     "tools/ci/rust_postgres.py",
                     "tools/ci/rust_owners.py",

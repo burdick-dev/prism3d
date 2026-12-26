@@ -30,6 +30,44 @@ async function expectSeparate(...parts: Locator[]) {
 test.describe("large text on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  for (const [path, choice] of [
+    ["/filament/import", "Spoolman export"],
+    ["/filament/spools/new?custom", "One of your spools"],
+  ] as const) {
+    test(`selecting ${choice} keeps the radio aligned with the other choices`, async ({ context, page }) => {
+      await fixture(context, { "GET /api/filament/spools": json(emptyStock) });
+      await page.goto(path);
+      const group = page.getByRole("radiogroup");
+      const option = group.getByRole("radio", { name: choice });
+      await expect(option).toBeVisible();
+      await enlargeText(page);
+      await option.check();
+      await expect(option).toBeChecked();
+      const lefts = await group
+        .getByRole("radio")
+        .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().x));
+      expect(lefts.length).toBeGreaterThan(1);
+      expect(new Set(lefts).size).toBe(1);
+    });
+  }
+
+  test("the custom spool catalog picker fits a full line of enlarged text between its insets", async ({
+    context,
+    page,
+  }) => {
+    await fixture(context, {});
+    await page.goto("/filament/spools/new?custom");
+    const picker = page.getByRole("combobox", { name: "Catalog filament" });
+    await expect(picker).toBeVisible();
+    await enlargeText(page);
+    const contentHeight = await picker.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return node.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+    });
+    // The Body style has a 30px line at 150% text size.
+    expect(contentHeight).toBeGreaterThanOrEqual(30);
+  });
+
   test("the reusable spool heading and add-type button do not overlap", async ({ context, page }) => {
     await fixture(context, { "GET /api/filament/places": json(places) });
     await page.goto("/filament/places");
@@ -72,6 +110,32 @@ test.describe("large text on a phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });
+
+for (const [width, opener, fieldWidth] of [
+  [390, "+ Place", 340],
+  [1066, "Add a place", 582],
+] as const) {
+  test(`the place form keeps its fields inside the dialog at ${width}px with enlarged text`, async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await fixture(context, { "GET /api/filament/places": json(places) });
+    await page.goto("/filament/places");
+    await page.getByRole("button", { name: opener }).click();
+    const dialog = page.getByRole("dialog", { name: "Add a place" });
+    await dialog.getByRole("checkbox", { name: "Divide into columns and rows" }).check();
+    await enlargeText(page);
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    const columns = dialog.getByRole("textbox", { name: "Columns" });
+    const rows = dialog.getByRole("textbox", { name: "Rows" });
+    await expectSeparate(name, columns, rows);
+    // On a phone the sheet reserves two 24px insets and a 1px border at this text size.
+    await expect(name).toHaveCSS("width", `${fieldWidth}px`);
+    await expect(dialog).toHaveCSS("border-top-left-radius", "21px");
+    expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  });
+}
 
 const materials = [
   ["ABS", 6],

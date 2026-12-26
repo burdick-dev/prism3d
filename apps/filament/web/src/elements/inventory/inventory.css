@@ -10,7 +10,7 @@ filament-inventory .filament-inventory-placement {
 
 filament-inventory > .empty {
   display: grid;
-  gap: 0.4rem;
+  gap: var(--space-6);
 }
 
 filament-inventory .filament-inventory-chip {
@@ -31,7 +31,7 @@ filament-inventory .filament-inventory-sections {
 filament-inventory .filament-inventory-pill {
   display: inline-flex;
   align-items: center;
-  padding: 9px var(--space-16);
+  padding: var(--space-10) var(--space-16);
   border-radius: var(--radius-pill);
   font: var(--type-body-strong);
   text-decoration: none;
@@ -63,14 +63,14 @@ filament-inventory .filament-inventory-meter {
   width: 120px;
   height: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
 }
 
 filament-inventory .filament-inventory-level {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: inherit;
   background: var(--ink);
 }
 
@@ -116,13 +116,13 @@ filament-inventory .filament-inventory-menu-list {
   padding: var(--space-6) 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
 }
 
 filament-inventory .filament-inventory-menu-item {
-  padding: 9px var(--space-16);
+  padding: var(--space-10) var(--space-16);
   background: none;
   color: var(--ink);
   font: var(--type-body);
@@ -161,7 +161,7 @@ filament-inventory .filament-inventory-tip-text {
   inset-inline-end: 0;
   width: max-content;
   max-width: min(18rem, 80vw);
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
   padding: var(--space-6) var(--space-8);
   background: var(--accent);
   color: var(--on-accent);
@@ -174,6 +174,6 @@ filament-inventory .filament-inventory-tip-text[hidden] {
 
 @media (max-width: 719px) {
   filament-inventory {
-    gap: 18px;
+    gap: var(--space-16);
   }
 }

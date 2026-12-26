@@ -107,7 +107,7 @@ filament-spool-detail .filament-spool-detail-datasheet {
   gap: var(--space-12);
   padding: var(--space-20);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 
@@ -166,7 +166,7 @@ filament-spool-detail .filament-spool-detail-meter {
   display: block;
   height: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
 }
 
@@ -195,7 +195,7 @@ filament-spool-detail .filament-spool-detail-now-in-catalog {
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-16) var(--space-20);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 
@@ -203,7 +203,7 @@ filament-spool-detail .filament-spool-detail-now-in-catalog {
   flex-direction: row;
   align-items: center;
   gap: var(--space-16);
-  padding-block: 14px;
+  padding-block: var(--space-12);
 }
 
 @media (max-width: 1023px) {
@@ -219,7 +219,7 @@ filament-spool-detail .filament-spool-detail-now-in-catalog {
 @media (max-width: 719px) {
   filament-spool-detail .filament-spool-detail-title {
     flex-wrap: wrap;
-    gap: 14px;
+    gap: var(--space-12);
   }
   filament-spool-detail .filament-spool-detail-head-actions {
     width: 100%;

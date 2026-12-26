@@ -28,7 +28,7 @@ projects-print-uploads .projects-print-uploads-panel {
   justify-items: start;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
 }
 
 projects-print-uploads .projects-print-uploads-heading {
@@ -47,8 +47,8 @@ projects-print-uploads .projects-print-uploads-note {
 projects-print-uploads .projects-print-uploads-banner {
   color: var(--danger);
   background: var(--danger-bg);
-  border-radius: 0.7rem;
-  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
 }
 
 projects-print-uploads .projects-print-uploads-actions,
@@ -79,7 +79,7 @@ projects-print-uploads .projects-print-uploads-strong {
 }
 
 projects-print-uploads .projects-print-uploads-action {
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-8) var(--space-16);
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--accent);

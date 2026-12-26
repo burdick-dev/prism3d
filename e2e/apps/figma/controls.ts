@@ -12,12 +12,15 @@ interface Controls {
   readonly badge?: Locator;
 }
 
-async function states(page: Page, usage: string, name: string, prefix: string, control: Locator) {
-  const parts: Record<string, Locator> = { root: control };
-  if (name !== "Toggle") parts["label"] = control;
-  if (name === "Field") Object.assign(parts, { input: control, value: control });
-  if (name === "Checkbox") parts["box"] = control;
-  if (name === "Toggle") parts["knob"] = control;
+const controlParts = {
+  Action: ["root", "label"],
+  Field: ["root", "label", "input", "value"],
+  Checkbox: ["root", "label", "box"],
+  Toggle: ["root", "knob"],
+};
+
+async function states(page: Page, usage: string, name: keyof typeof controlParts, prefix: string, control: Locator) {
+  const parts = Object.fromEntries(controlParts[name].map((id) => [id, control]));
   const disabled = await control.isDisabled();
   for (const state of ["default", "focus", "disabled"]) {
     await control.evaluate((node, state) => {

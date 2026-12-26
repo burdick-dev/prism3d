@@ -72,6 +72,13 @@ Two files predate this layout and stay where they are until the catalog build re
 - A file above its entry fails. A file below its entry also fails until the entry is lowered, so the budget cannot hold slack. `--update` lowers and removes entries; it never raises one.
 - `text-assert` matches by pattern. A line that is one of the two cases the testing guide allows carries a comment with `allow-text-assert:` and the reason.
 
+The [component budget](../../e2e/apps/figma/ratchet.txt) is separate from source counts.
+Each line records one Lit usage, Figma master, variant, part and property, then `design -> actual`.
+The [owner suites](testing.md#component-mappings) reject both new differences and stale lines:
+correct the implementation or remove exactly the lines it fixed. Do not regenerate a baseline.
+`python3 -m tools.design.components check --base origin/main` validates the spec and rejects even
+a replacement entry against the base budget. RWX uses the tested merge's first parent.
+
 The two style rules run in `source` on production CSS and the static parts of Lit `css` templates in `.ts` and `.tsx` under `apps/*/web`, `host/web` and `shared/web`. Tests and fixtures are not production styles. The [token generator](../design/figma-export.md) owns `shared/web/foundation-tokens.css` and `--bg` in `shared/web/appearance-canvas.css`. The rest of the canvas is checked.
 
 - Use [color tokens](../design/tokens.md#color), not 3/4/6/8-digit hex, named colors or `rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `color` or `device-cmyk` functions. `transparent`, `currentColor`, inheritance and `color-mix()` over tokens are fine. A raw input to a mix still counts. A filament color supplied by data is not a literal.
@@ -461,6 +468,7 @@ Fetch the base and inspect the full PR diff (`git diff --name-status origin/main
 | Rust or web code | Run affected tests and lint checks, plus type checking for web changes. Use the [service runner](#rust-owner-checks) or `python3 -m tools.ci.web_owners run OWNER OUTPUT` to reproduce an owner lane. Collect [LCOV](#coverage) for coverage-eligible code. |
 | Shared libraries, dependencies or build inputs | Check affected consumers. Widen the test selection when the impact cannot be isolated. |
 | Playwright scenarios or browser behavior | Type-check and run the affected scenarios against the disposable sandbox. |
+| Figma components, mappings or budget | Run `python3 -m tools.design.components check --base origin/main`, `bun test e2e/apps/__tests__` and `sh e2e/run-components.sh`. |
 
 Changes confined to workflows, scripts or container builds do not require full local Rust, web or Playwright runs. For example, changing when coverage uploads start calls for workflow tests, not a fresh workspace LCOV report. If the same PR also changes a Rust handler, test that handler with coverage too.
 
@@ -579,6 +587,11 @@ file serves the Mock Service Worker handlers. It is not a substitute for
 - Each run installs the locked `e2e/` dependencies and Chromium, builds this checkout's images, and removes its containers, volumes, networks and images at the end, also after a failure or an interrupt. The build cache stays, so an unchanged layer is not rebuilt. `kill -9` skips the cleanup: remove that project by name.
 - When a sandbox does not start, the run prints its state and recent logs before removing it.
 - Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories. The [screenshot wrapper](#documentation-screenshots) always runs the whole capture set in its pinned browser container and accepts only `--write` locally.
+
+`sh e2e/run-components.sh` shares the sandbox turn and uses the isolated app hosts, not Compose.
+Pass owner names to narrow it, for example `sh e2e/run-components.sh printers settings`. RWX
+already runs each `figma.browser.ts` with that app's browser tests. A spec or budget edit selects
+all five mapped apps. This check needs neither a Figma account nor a rendered image.
 
 For the real Printers suite, build the Printers and Settings publications and the Printers-only Host
 once. Run the same Playwright cases twice with separate disposable databases and the USB test pattern:

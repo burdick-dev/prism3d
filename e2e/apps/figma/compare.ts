@@ -32,6 +32,13 @@ function color(name: string | null) {
   return name === null ? "none" : `--${name.replaceAll("/", "-")}`;
 }
 
+function dimensions(part: Box) {
+  return {
+    ...(typeof part.width === "number" && { width: part.width }),
+    ...(typeof part.height === "number" && { height: part.height }),
+  };
+}
+
 function expected(part: Part): Record<string, string | number> {
   if ("text" in part) {
     const text = part.text ? { text: `--type-${part.text.toLowerCase().replaceAll(" ", "-")}` } : {};
@@ -44,8 +51,7 @@ function expected(part: Part): Record<string, string | number> {
     ...(part.radius !== undefined && { radius: px(part.radius) }),
     ...(part.padding && { padding: part.padding.map(px).join(" ") }),
     ...(part.gap !== undefined && { gap: `${px(part.gap)} ${px(part.gap)}` }),
-    ...(typeof part.width === "number" && { width: part.width }),
-    ...(typeof part.height === "number" && { height: part.height }),
+    ...dimensions(part),
   };
 }
 

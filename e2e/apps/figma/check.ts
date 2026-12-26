@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import spec from "../../../shared/web/figma-components.json" with { type: "json" };
+import { readAppManifest } from "../../../shared/web/src/manifest";
 import { compare, components } from "./compare";
 import { measure } from "./measure";
 
@@ -24,13 +25,7 @@ function publications(app: string): string[] {
   const manifest: unknown = JSON.parse(
     readFileSync(new URL(`../../../apps/${app}/web/manifest.json`, import.meta.url), "utf8"),
   );
-  if (!manifest || typeof manifest !== "object" || !("elements" in manifest) || !Array.isArray(manifest.elements))
-    throw new Error(`Invalid ${app} manifest`);
-  return manifest.elements.map((element: unknown) => {
-    if (!element || typeof element !== "object" || !("tag" in element) || typeof element.tag !== "string")
-      throw new Error(`Missing ${app} element tag`);
-    return element.tag;
-  });
+  return readAppManifest(manifest).elements.map(({ tag }) => tag);
 }
 
 test.afterAll(() => {
@@ -63,13 +58,7 @@ function measurement(name: string, id: string) {
   return id === "label" ? "controlLabel" : id;
 }
 
-export async function checkComponent(
-  page: Page,
-  usage: string,
-  name: string,
-  variant: string,
-  targets: Readonly<Record<string, Locator>>,
-) {
+function mapping(usage: string, name: string, variant: string, targets: Readonly<Record<string, Locator>>) {
   const parts = components[name]?.[variant];
   const key = `${usage} | ${name} | ${variant}`;
   if (!parts || mapped.has(key)) throw new Error(`Missing or duplicate Figma mapping: ${key}`);
@@ -80,6 +69,10 @@ export async function checkComponent(
   if (!tag) throw new Error(`Missing owning element: ${key}`);
   elements.add(tag);
   mapped.add(key);
+  return { key, parts, tag };
+}
+
+async function settle(page: Page) {
   await page.evaluate(async () => {
     if (document.getElementById("figma-motion")) return;
     const style = document.createElement("style");
@@ -90,6 +83,17 @@ export async function checkComponent(
     await document.fonts.ready;
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   });
+}
+
+export async function checkComponent(
+  page: Page,
+  usage: string,
+  name: string,
+  variant: string,
+  targets: Readonly<Record<string, Locator>>,
+) {
+  const { key, parts, tag } = mapping(usage, name, variant, targets);
+  await settle(page);
   for (const [id, part] of Object.entries(parts)) {
     const locator = targets[id];
     if (!locator) {

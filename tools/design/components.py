@@ -10,12 +10,12 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from tools.ci.check_inputs import COMPONENT_BUDGET, COMPONENT_SPEC
 from tools.design.figma_tokens import TokenFormatError, Tokens, from_text
 from tools.design.token_outputs import EXPORT
 from tools.process import ROOT, ToolError, output
 
-SPEC = Path(COMPONENT_SPEC)
+SPEC = Path("shared/web/figma-components.json")
+COMPONENT_BUDGET = "e2e/apps/figma/ratchet.txt"
 VARIANT = re.compile(r"[\w-]+=[\w-]+(?:, [\w-]+=[\w-]+)*")
 
 

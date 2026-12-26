@@ -42,56 +42,69 @@ function stroke(borders: readonly string[], widths: readonly string[]) {
   return new Set(strokes).size === 1 ? strokes[0] : strokes.join(" ");
 }
 
+interface Probe {
+  readonly css: string;
+  readonly part: string;
+  readonly tag: string;
+  readonly pseudo: string | null;
+  readonly useLabel: boolean;
+}
+
+// Runs inside Chromium, so all inputs apart from the DOM come from the argument.
+function readStyles(target: HTMLElement | SVGElement, { css, part, tag, pseudo, useLabel }: Probe) {
+  if (!target.closest(tag)) throw new Error(`Control is not in ${tag}`);
+  // Labelled native controls expose their label, not the template's DOM structure.
+  let node = target;
+  if (useLabel) {
+    if (!(target instanceof HTMLInputElement)) throw new Error("Expected a labelled input");
+    const label = target.labels && target.labels.item(0);
+    if (!label || (part === "group" && !label.contains(target))) return null;
+    node = label;
+  }
+  const style = getComputedStyle(node, pseudo);
+  const rect = node.getBoundingClientRect();
+  const box = pseudo ? { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) } : rect;
+  const font = () => [style.fontStyle, style.fontWeight, style.fontSize, style.lineHeight, style.fontFamily].join(" ");
+  const geometry = {
+    width: box.width,
+    height: box.height,
+    padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(" "),
+    radius: style.borderRadius,
+    gaps: [style.rowGap, style.columnGap],
+    outline: style.outlineWidth,
+    offset: style.outlineOffset,
+  };
+  const original = font();
+  // Only probe after measuring: changing font metrics must not affect fixed sizes.
+  const probe = document.createElement("style");
+  probe.textContent = css;
+  document.head.append(probe);
+  try {
+    return {
+      ...geometry,
+      fill: style.backgroundColor,
+      strokes: [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor],
+      widths: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+      outlineStyle: style.outlineStyle,
+      ring: style.outlineColor,
+      foreground: style.color,
+      probed: font(),
+      original,
+    };
+  } finally {
+    probe.remove();
+  }
+}
+
 export async function measure(locator: Locator, part: string, tag: string) {
   const pseudo = part === "knob" ? (tag === "printers-settings" ? "::before" : "::after") : null;
-  const facts = await locator.evaluate(
-    (target, { css, part, tag, pseudo, useLabel }) => {
-      if (!target.closest(tag)) throw new Error(`Control is not in ${tag}`);
-      // Labelled native controls expose their label, not the template's DOM structure.
-      let node = target;
-      if (useLabel) {
-        if (!(target instanceof HTMLInputElement)) throw new Error("Expected a labelled input");
-        const label = target.labels?.item(0);
-        if (!label || (part === "group" && !label.contains(target))) return null;
-        node = label;
-      }
-      const style = getComputedStyle(node, pseudo);
-      const rect = node.getBoundingClientRect();
-      const box = pseudo ? { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) } : rect;
-      const font = () =>
-        [style.fontStyle, style.fontWeight, style.fontSize, style.lineHeight, style.fontFamily].join(" ");
-      const geometry = {
-        width: box.width,
-        height: box.height,
-        padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(" "),
-        radius: style.borderRadius,
-        gaps: [style.rowGap, style.columnGap],
-        outline: style.outlineWidth,
-        offset: style.outlineOffset,
-      };
-      const original = font();
-      // Only probe after measuring: changing font metrics must not affect fixed sizes.
-      const probe = document.createElement("style");
-      probe.textContent = css;
-      document.head.append(probe);
-      try {
-        return {
-          ...geometry,
-          fill: style.backgroundColor,
-          strokes: [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor],
-          widths: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
-          outlineStyle: style.outlineStyle,
-          ring: style.outlineColor,
-          foreground: style.color,
-          probed: font(),
-          original,
-        };
-      } finally {
-        probe.remove();
-      }
-    },
-    { css, part, tag, pseudo, useLabel: part === "controlLabel" || part === "group" },
-  );
+  const facts = await locator.evaluate(readStyles, {
+    css,
+    part,
+    tag,
+    pseudo,
+    useLabel: part === "controlLabel" || part === "group",
+  });
   if (!facts) return null;
   const { strokes, widths, outlineStyle, foreground, probed, original, gaps, ...geometry } = facts;
   return {

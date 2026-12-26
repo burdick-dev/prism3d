@@ -4,14 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from tools.ci.check_inputs import COMPONENT_BUDGET
-from tools.design.components import SPEC, InvalidSpecError, Problem, check_budget, parse, process
-from tools.design.figma_tokens import Tokens, to_text
-from tools.design.tests.figma_tokens_test import CARD_TITLE, INK
+from tools.design.components import COMPONENT_BUDGET, SPEC, InvalidSpecError, Problem, check_budget, parse, process
+from tools.design.figma_tokens import from_text
 from tools.design.token_outputs import EXPORT
-from tools.process import run
+from tools.process import ROOT, run
 
-TOKENS = Tokens((INK,), (CARD_TITLE,))
+TOKENS = from_text((ROOT / EXPORT).read_text(encoding="utf-8"))
 
 
 def dump(**changes: object) -> dict[str, Any]:
@@ -42,7 +40,7 @@ class Import(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / EXPORT).parent.mkdir(parents=True)
-            (root / EXPORT).write_text(to_text(TOKENS))
+            (root / EXPORT).write_bytes((ROOT / EXPORT).read_bytes())
             (root / SPEC).write_text("{}")
             transfer = root / "transfer.json"
             transfer.write_text(json.dumps(dump(stroke="missing")))
@@ -57,7 +55,7 @@ class Import(unittest.TestCase):
 
     def test_invalid_bindings_and_layout_modes_are_not_silently_skipped(self) -> None:
         cases: tuple[tuple[dict[str, Any], Problem], ...] = (
-            (dump(fill="line"), Problem.TOKEN),
+            (dump(fill="missing"), Problem.TOKEN),
             (dump(gap="radius/lg"), Problem.SIZE),
             (dump(radius="radius/unknown"), Problem.SIZE),
             (dump(height="AUTO"), Problem.SIZE),

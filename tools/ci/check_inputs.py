@@ -3,6 +3,7 @@
 import fnmatch
 
 from tools.ci.browser_apps import APP_PATHS
+from tools.design.components import COMPONENT_BUDGET, SPEC
 from tools.e2e.screenshots import CAPTURES
 
 # Named per app: a `*` there would also match a `help` folder deeper in an app's source.
@@ -17,8 +18,7 @@ CAPTURE_ONLY = (
 # Unlike a validator, a render is not a full-plan fallback. Only the actual web diff requests it.
 VISUAL_INPUTS = ("host/web/*", "shared/web/*", "bun.lock", "package.json")
 WEB_TESTS = ("*/__tests__/*", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx", "*.d.ts")
-COMPONENT_SPEC = "shared/web/figma-components.json"
-COMPONENT_BUDGET = "e2e/apps/figma/ratchet.txt"
+COMPONENT_SPEC = SPEC.as_posix()
 
 INPUTS: dict[str, tuple[str, ...]] = {
     "workflows": (".github/workflows/*", ".github/actions/*", ".github/dependabot.yml"),

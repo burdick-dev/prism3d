@@ -1,5 +1,6 @@
 //! Owner-scoped local objects on the verified registry.
 
+mod assignments;
 mod destination;
 pub(super) mod file;
 mod port;

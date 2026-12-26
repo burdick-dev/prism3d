@@ -91,6 +91,28 @@ target cannot admit writes. Keep roots private and stable under one registry.
 This does not coordinate external writers or separate filesystems backed by
 the same thin-provisioned pool.
 
+### Saving and assigning policies
+
+Storage migration 10 starts with no policies or assignments. It does not
+change any existing location, default, reservation or publication. These
+in-process capabilities are not a Settings screen or a transfer worker.
+
+Only `Admin` can list, save or remove named policies. Tiers must be distinct
+enrolled locations. Saving does not require the backend to be online; preview
+and eventual transfer must verify it separately. Thresholds are nonnegative
+signed 64-bit counts of nanoseconds or bytes. Values outside that range are
+rejected, not rounded. A policy protects its locations from removal.
+
+The owner supplies a stable `PolicySubject` within its own namespace. Storage
+records the assignment, not the subject's membership or access rules. The
+owner must check those before submitting a selection. An assignment accepts
+one exact policy revision. Edits, including renames, require fresh acceptance:
+`policy_assignment` still returns the prior selection, but `resolve_policy`
+and `preview_assignment` report `Conflict` until the owner replaces it.
+An owner can withdraw a stale selection. Each change has its own revision,
+so withdrawing and reassigning the same policy does not revive earlier work.
+An assigned policy cannot be removed, even if the owner is offline.
+
 ### Previewing a tier transition
 
 `LocalObjects::preview_tiering` evaluates one owner-selected unit at a

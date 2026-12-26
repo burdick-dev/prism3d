@@ -229,6 +229,14 @@ async fn an_accepted_rule_previews_only_the_current_assignment_and_reserves_noth
             .unwrap();
         let (grant, access) = bind_owner(Uuid::new_v4().into());
         let objects = registry.objects(access);
+        let (foreign, _) = bind_owner(Uuid::new_v4().into());
+        assert_eq!(
+            objects.policy_choices(&foreign, source).await,
+            Err(StorageError::Forbidden)
+        );
+        assert_eq!(objects.policy_choices(&grant, archive).await, Ok(vec![]));
+        let choices = objects.policy_choices(&grant, source).await.unwrap();
+        assert_eq!(choices.as_slice(), std::slice::from_ref(&saved));
         let key = PolicySubject(Uuid::new_v4());
         let assigned = objects
             .assign_policy(&grant, key, None, saved.version)

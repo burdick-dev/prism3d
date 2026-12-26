@@ -1,15 +1,29 @@
 use std::ops::Deref;
 use std::time::SystemTime;
 
-use prism3d_contracts::storage::objects_v1::{OwnerGrant, StorageError};
+use prism3d_contracts::storage::objects_v1::{LocationId, OwnerGrant, StorageError};
 use uuid::Uuid;
 
 use super::{LocalObjects, TierPreview, TierUnit};
 use crate::registry::{
-    LocalRegistry, PlacementPolicy, PolicyAssignment, PolicySubject, PolicyVersion,
+    LocalRegistry, PlacementPolicy, PolicyAssignment, PolicySubject, PolicyVersion, SavedPolicy,
 };
 
 impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
+    /// Named rules applicable at one source. The owner must verify write
+    /// access to its collection before offering these choices to a person.
+    ///
+    /// # Errors
+    /// Refuses foreign grants and unconfirmed catalog reads.
+    pub async fn policy_choices(
+        &self,
+        grant: &OwnerGrant,
+        source: LocationId,
+    ) -> Result<Vec<SavedPolicy>, StorageError> {
+        self.access.authorize(grant)?;
+        self.registry.store.choices(Some(source.into())).await
+    }
+
     /// Read this owner's last selection, even if an edit has since made it
     /// stale. Use `resolve_policy` to check it before using the rule.
     ///

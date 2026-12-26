@@ -13,6 +13,8 @@ use project_service::{ProjectTierOutcome as Outcome, ProjectTierStep as Step, Pr
 use super::*;
 use crate::revisions::uuid;
 
+#[path = "tiering_placement.rs"]
+mod placement;
 #[path = "tiering_recovery.rs"]
 mod recovery;
 #[path = "tiering_snapshots.rs"]

@@ -2,6 +2,7 @@
 //! alone is never permission to enumerate a project or switch its binding.
 mod execution;
 mod journal;
+pub(in crate::library) mod placement;
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -28,7 +29,8 @@ async fn metadata<T>(
         .map_err(|_elapsed| StorageError::Uncertain)?
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 #[repr(i16)]
 pub enum ProjectTierStep {
     Selection = 1,
@@ -63,6 +65,12 @@ pub struct ProjectTiering {
     state: Library,
     storage: ManagedStorage,
     port: Arc<LocalObjects<Arc<LocalRegistry>>>,
+}
+
+#[derive(Clone, Copy)]
+struct Writer {
+    profile: Uuid,
+    project: Uuid,
 }
 
 impl ProjectTiering {
@@ -109,6 +117,24 @@ impl ProjectTiering {
         previous: Option<PolicyAssignment>,
         policy: PolicyVersion,
     ) -> Result<PolicyAssignment, StorageError> {
+        self.commit_approval(
+            Writer { profile, project },
+            location_revision,
+            previous,
+            policy,
+            None,
+        )
+        .await
+    }
+
+    async fn commit_approval(
+        &self,
+        Writer { profile, project }: Writer,
+        location_revision: Uuid,
+        previous: Option<PolicyAssignment>,
+        policy: PolicyVersion,
+        reviewed: Option<[u8; 32]>,
+    ) -> Result<PolicyAssignment, StorageError> {
         let mut tx = self.state.pool.begin().await.map_err(database)?;
         let (source, revision) = store::writer_location(&mut tx, profile, project, true)
             .await
@@ -117,6 +143,9 @@ impl ProjectTiering {
             return Err(StorageError::Conflict);
         }
         let selection = select(&mut tx, &self.storage, project, source, true).await?;
+        if reviewed.is_some_and(|fingerprint| fingerprint != selection.fingerprint) {
+            return Err(StorageError::Conflict);
+        }
         let assignment = metadata(self.port.assign_policy(
             &self.storage.grant,
             PolicySubject(project),

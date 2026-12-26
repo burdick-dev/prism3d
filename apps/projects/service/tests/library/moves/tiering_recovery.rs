@@ -200,7 +200,7 @@ async fn changed_pin_needs_a_fresh_approval_and_stale_work_cannot_retarget_it() 
     assert_eq!(m.charges().await, (5 * 4096, 0));
 }
 
-async fn interrupted() -> ManagedMove {
+pub(super) async fn interrupted() -> ManagedMove {
     let m = ManagedMove::with_archive_quota(Some(5 * 4096)).await;
     m.approve(PRESSURE).await;
     let sql = match m.case.api.pool().engine() {

@@ -179,6 +179,7 @@ fn public_routes() -> Router<Library> {
             "/api/projects/library/{id}/revisions/{revision}/inputs",
             put(files::record_inputs).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .merge(placement_routes())
         .route(
             "/api/projects/library/{id}/move",
             post(moves::move_project).layer(DefaultBodyLimit::max(16 * 1024)),
@@ -212,6 +213,13 @@ fn public_routes() -> Router<Library> {
             ApiError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.")
         })
         .layer(axum::middleware::from_fn(crate::no_store))
+}
+
+fn placement_routes() -> Router<Library> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return moves::tiering::placement::routes();
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    Router::new()
 }
 
 pub(crate) fn routes(library: Library) -> (Router, Router, Cleanup) {

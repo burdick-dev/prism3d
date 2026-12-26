@@ -17,6 +17,7 @@ import { detailCover } from "./cover";
 import { initialCredit } from "./credit";
 import { type DetailContext, DetailDialogs } from "./dialogs";
 import { DetailFiles } from "./files";
+import { Placement } from "./placement/placement";
 import { Publication } from "./publication";
 import { banner, detailId, focusId, readFeedback } from "./ui";
 import { DetailVisit } from "./visit";
@@ -40,6 +41,7 @@ class ProjectDetail extends LitElement {
   private readonly dialogs: DetailDialogs = new DetailDialogs(this);
   private readonly details: DetailFiles = new DetailFiles(this, this.visit, this.dialogs);
   private readonly publication: Publication = new Publication(this);
+  private readonly placement = new Placement(this, this.visit);
   private readonly headingId = detailId("title");
   private readonly aboutId = detailId("about");
   private readonly failedCovers = new Set<string>();
@@ -70,6 +72,7 @@ class ProjectDetail extends LitElement {
     this.dialogs.reset();
     this.details.reset();
     this.publication.reset();
+    this.placement.reset();
     this.failedCovers.clear();
     this.restored = undefined;
     this.focusHeading = this.arrived && !this.details.fragment;
@@ -84,17 +87,14 @@ class ProjectDetail extends LitElement {
       if (this.access !== "hidden") this.reset();
       return;
     }
-    this.updatePermission(project);
-    this.publication.sync(project, runtime);
-    this.details.sync(project);
-  }
-
-  private updatePermission(project: Project) {
     if (this.access === "write" && !project.can_move) {
+      this.placement.reset();
       this.dialogs.restrictWrites();
       this.details.restrictWrites();
     }
     this.access = project.can_move ? "write" : "read";
+    this.publication.sync(project, runtime);
+    this.details.sync(project);
   }
 
   protected override updated() {
@@ -112,6 +112,7 @@ class ProjectDetail extends LitElement {
   protected override render() {
     const { project, record } = this.visit;
     const value = project.value;
+    if (record && this.placement.active) return this.placement.render();
     if (value?.status === "signed-out" || this.projectError(401)) return this.signIn();
     if (this.projectError(403) || this.projectError(404))
       return html`
@@ -143,9 +144,7 @@ class ProjectDetail extends LitElement {
   }
 
   private backLink() {
-    return projectLink(LIBRARY, html`<span aria-hidden="true">←</span> Back to Library`, {
-      page: this.ownerDocument,
-    });
+    return projectLink(LIBRARY, html`<span aria-hidden="true">←</span> Back to Library`, { page: this.ownerDocument });
   }
 
   private jumps(project: Project | undefined) {
@@ -153,6 +152,7 @@ class ProjectDetail extends LitElement {
       ${this.backLink()}
       ${project ? html`<a href="#files" class="link-chip">Browse files</a>` : nothing}
       ${project && projectDescription(project) ? html`<a href="#about" class="link-chip">About</a>` : nothing}
+      ${project?.can_move ? this.placement.trigger() : nothing}
     </nav>`;
   }
 

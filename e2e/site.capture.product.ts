@@ -76,7 +76,10 @@ async function shelfWithFixedCodes(page: Page) {
   return shelf;
 }
 
-async function capturePrinters(page: Page, overview: string, detail: string) {
+async function capturePrinters(page: Page, path: (name: string) => string) {
+  // Reflow the loaded fleet for both captures. Painting the cards while their
+  // details arrive can change the antialiasing of the rounded corners.
+  await page.setViewportSize(VIEWPORTS.phone);
   await page.goto("/");
   const cards = page.getByRole("article");
   await expect(cards).toHaveCount(2);
@@ -94,8 +97,13 @@ async function capturePrinters(page: Page, overview: string, detail: string) {
   await expect(atlas.getByText("bracket.gcode", { exact: true })).toBeVisible();
   await expect(atlas.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: overview, animations: "disabled" });
-  await atlas.screenshot({ path: detail, animations: "disabled" });
+  for (const [size, viewport] of Object.entries(VIEWPORTS)) {
+    await page.setViewportSize(viewport);
+    // The previous card screenshot may have scrolled it into view.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path(`printers-${size}`), animations: "disabled" });
+    await atlas.screenshot({ path: path(`detail-${size}`), animations: "disabled" });
+  }
 }
 
 async function captureSpools(page: Page, desk: string, phone: string) {
@@ -128,10 +136,7 @@ export async function captureProduct(page: Page, output: string): Promise<void> 
     for (const colorScheme of ["light", "dark"] as const) {
       const path = (name: string) => join(output, `${name}-${colorScheme}.png`);
       await page.emulateMedia({ colorScheme });
-      for (const [size, viewport] of Object.entries(VIEWPORTS)) {
-        await page.setViewportSize(viewport);
-        await capturePrinters(page, path(`printers-${size}`), path(`detail-${size}`));
-      }
+      await capturePrinters(page, path);
       await captureSpools(page, path("spools-desk"), path("spools-phone"));
     }
   } finally {

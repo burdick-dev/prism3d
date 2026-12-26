@@ -36,6 +36,14 @@ jobs:
           test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
+      - name: Stage verified product guides for the public beta
+        id: guides
+        if: vars.PRISM3D_SITE_STAGE == 'beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m tools.release.site --github "$GITHUB_REF_NAME" "$GITHUB_SHA" "$RUNNER_TEMP/guides.json"
+          echo "PRISM3D_SITE_GUIDES=$RUNNER_TEMP/guides.json" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1

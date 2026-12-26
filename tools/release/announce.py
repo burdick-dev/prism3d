@@ -4,29 +4,25 @@ from pathlib import Path
 from typing import Any
 
 from tools import process
-from tools.release import history, products
+from tools.release import history, notes, products
 from tools.release.manifest import EvidenceError, sha256
+from tools.release.plan import Plan
 
 
-def notes(tag: str) -> str:
-    guide = f"{products.SOURCE}/blob/{tag}/deploy/alpha/README.md"
-    return f"Alpha build. Check release.json for your product's version. See {guide} for installation and verification."
-
-
-def owned(item: dict[str, Any], tag: str) -> bool:
+def owned(item: dict[str, Any], tag: str, body: str) -> bool:
     return bool(
         item["prerelease"]
         and item["name"] == f"Prism3D {tag}"
         and item["author"]["login"] == "github-actions[bot]"
-        and (item["body"] or "").startswith(notes(tag))
+        and (item["body"] or "").replace("\r\n", "\n") == body
     )
 
 
-def find(tag: str) -> dict[str, Any] | None:
+def find(tag: str, body: str) -> dict[str, Any] | None:
     matches = [item for item in history.releases(include_drafts=True) if item["tag_name"] == tag]
     if not matches:
         return None
-    if len(matches) != 1 or not owned(matches[0], tag):
+    if len(matches) != 1 or not owned(matches[0], tag, body):
         raise EvidenceError(f"Unexpected release or draft for {tag}; inspect it before retrying")
     return matches[0]
 
@@ -45,8 +41,8 @@ def missing(item: dict[str, Any], expected: dict[str, str]) -> list[str]:
 FLAGS = ("--verify-tag", "--prerelease", "--latest=false")
 
 
-def prepare(tag: str) -> dict[str, Any]:
-    item = find(tag)
+def prepare(tag: str, body: str) -> dict[str, Any]:
+    item = find(tag, body)
     if item is None:
         process.run(
             [
@@ -58,39 +54,40 @@ def prepare(tag: str) -> dict[str, Any]:
                 products.REPOSITORY,
                 *FLAGS,
                 "--draft",
-                "--generate-notes",
                 "--title",
                 f"Prism3D {tag}",
                 "--notes",
-                notes(tag),
+                body,
             ]
         )
-        item = find(tag)
+        item = find(tag, body)
     if item is None:
         raise EvidenceError(f"Cannot confirm draft creation for {tag}")
     return item
 
 
-def complete(tag: str, release_id: int, expected: dict[str, str]) -> dict[str, Any]:
-    item = find(tag)
+def complete(tag: str, body: str, release_id: int, expected: dict[str, str]) -> dict[str, Any]:
+    item = find(tag, body)
     if not item or item["id"] != release_id or missing(item, expected):
         raise EvidenceError(f"Cannot confirm uploaded assets for {tag}")
     return item
 
 
-def publish(tag: str, directory: Path, downloads: dict[str, str]) -> None:
+def publish(approved: Plan, directory: Path, downloads: dict[str, str], record: dict[str, Any]) -> None:
     """Resume matching drafts, never overwrite an asset, and accept an exact completed retry."""
+    tag = approved.review["tag"]
+    body = notes.render(approved, record)
     expected = downloads.copy()
     for name in ("SHA256SUMS", "digests.json", "release.json"):
         expected[name] = sha256((directory / name).read_bytes())
     target = [tag, "--repo", products.REPOSITORY]
-    item = prepare(tag)
+    item = prepare(tag, body)
     absent = missing(item, expected)
     if absent:
         process.run(["gh", "release", "upload", *target, *(directory / name for name in absent)])
-        item = complete(tag, item["id"], expected)
+        item = complete(tag, body, item["id"], expected)
     if item["draft"]:
         # gh release edit only applies --verify-tag when --tag is explicit.
-        process.run(["gh", "release", "edit", *target, *FLAGS, "--tag", tag, "--draft=false"])
-        if complete(tag, item["id"], expected)["draft"]:
+        process.run(["gh", "release", "edit", *target, *FLAGS, "--tag", tag, "--notes", body, "--draft=false"])
+        if complete(tag, body, item["id"], expected)["draft"]:
             raise EvidenceError(f"Cannot confirm publication for {tag}")

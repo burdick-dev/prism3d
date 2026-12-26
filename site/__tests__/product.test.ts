@@ -55,7 +55,7 @@ function build(env: Record<string, string>, expectedExitCode = 0) {
   const directory = join(repository({}), "dist");
   const result = Bun.spawnSync(["node", "node_modules/astro/bin/astro.mjs", "build", "--outDir", directory], {
     cwd: site,
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", PRISM3D_SITE_VERSION: "", ...env },
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", PRISM3D_SITE_VERSION: "", PRISM3D_SITE_GUIDES: "", ...env },
   });
   expect(result.exitCode, result.stderr.toString()).toBe(expectedExitCode);
   return directory;

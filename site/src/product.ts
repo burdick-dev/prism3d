@@ -1,3 +1,5 @@
+import { guides } from "./install.ts";
+
 // The static build opts in at launch. Never infer availability from a release tag or the date.
 export const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
 
@@ -50,7 +52,7 @@ export const apps = [
     id: "projects",
     title: "Projects by Prism3D",
     description: "Files, revisions and what was printed from them.",
-    available: beta,
+    available: beta && (guides?.has("projects") ?? true),
   },
   {
     id: "prism3d",
@@ -70,5 +72,10 @@ export const apps = [
 export const products = ["prism3d", "filament", "projects", "printers"].map((id) => {
   const app = apps.find((item) => item.id === id);
   if (!app) throw new Error(`Missing install product: ${id}`);
-  return { slug: id === "prism3d" ? undefined : id, name: app.title, description: app.description };
+  return {
+    slug: id === "prism3d" ? undefined : id,
+    name: app.title,
+    description: app.description,
+    guide: guides?.get(id),
+  };
 });

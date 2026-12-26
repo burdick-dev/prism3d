@@ -20,7 +20,7 @@ def build(version: str, sha: str, units: frozenset[str] = products.ALL) -> Evide
     return Evidence(version, sha, units, downloads, oci)
 
 
-class History(unittest.TestCase):
+class PublishedFixture(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(patch.object(process, "run", side_effect=AssertionError("unexpected command")))
         self.data: dict[tuple[str, str], str] = {}
@@ -56,6 +56,8 @@ class History(unittest.TestCase):
             "assets": [{"name": name, "digest": digest, "state": "uploaded"} for name, digest in assets.items()],
         }
 
+
+class History(PublishedFixture):
     def test_first_adoption_reads_only_real_packages_without_inventing_an_upgrade_path(self) -> None:
         original = build(LEGACY, "c" * 40)
         baseline = history.baseline([self.published(original)], "alpha")

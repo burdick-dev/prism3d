@@ -97,6 +97,24 @@ docker buildx imagetools inspect "$image@$digest" --format '{{json .SBOM}}'
 docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}'
 ```
 
+## Compare an installation with its published release
+
+About shows the installed build. It makes no requests to check for updates.
+An operator with a repository checkout, current Git tags and `gh` read access
+can explicitly compare that version on a separate machine. For example:
+
+```sh
+python3 -m tools.release.updates --github --channel alpha --product workshop --installed 0.1.0-alpha.1
+```
+
+Use `filament` for standalone Filament. The command reads published GitHub release
+metadata using your GitHub CLI session; it never connects to the workshop. The
+product and installed version stay local. It does not run on a schedule. An
+`update` of `null` means no newer verified version for that product. An error
+means the check could not be completed, **not** that you are up to date.
+Review the linked notes and backup and recovery requirements before taking
+action. A newer alpha is not permission to upgrade an old database in place.
+
 ## Maintainers: enable publishing only after approval
 
 [Publish public packages](../../.github/workflows/publish.yml) is off by
@@ -115,7 +133,27 @@ Save the plan **outside** the checkout. The default month is UTC.
 ```sh
 git fetch origin main --tags
 python3 -m tools.release.plan --github
-python3 -m tools.release.plan --github --json > ../prism3d-plan.json
+```
+
+Use the selection to write `../changes.json` outside the checkout. Give each
+updated application one to ten short, plain-text changes. Omit unchanged and
+unavailable products and the optional database chart. For example, for a
+shared inventory change:
+
+```json
+{
+  "workshop": ["Spool totals now include refills."],
+  "filament": ["Spool totals now include refills."]
+}
+```
+
+Review the wording against the actual packages. Do not include credentials,
+workshop details, markup, URLs or commit lists. The reviewed plan, including
+these notes, will be public. A dry run can omit notes; publication cannot.
+
+```sh
+python3 -m tools.release.plan --github --notes ../changes.json
+python3 -m tools.release.plan --github --notes ../changes.json --json > ../prism3d-plan.json
 ```
 
 The first [calendar release](../../docs/adr/0032-product-releases.md) after

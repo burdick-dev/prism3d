@@ -1,6 +1,7 @@
 import { expect, type Locator, test } from "@playwright/test";
 
 const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
+const publishedGuides = beta && !!process.env["PRISM3D_SITE_GUIDES"] && process.env["CF_PAGES"] !== "1";
 
 async function expectFourCards(cards: Locator, columns: number) {
   await expect(cards).toHaveCount(4);
@@ -61,7 +62,7 @@ for (const [width, jobColumns, appColumns, capture] of [
     await expect(main.locator("#slice .screen, #model .screen")).toHaveCount(0);
     await expect(main.locator("#slice .coming-soon, #model .coming-soon")).toHaveCount(2);
     const markers = main.locator(".coming-soon");
-    await expect(markers).toHaveCount(beta ? 4 : 10);
+    await expect(markers).toHaveCount(publishedGuides ? 5 : beta ? 4 : 10);
     for (const marker of await markers.all()) await expect(marker).toBeVisible();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
@@ -337,24 +338,50 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("all four phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/docs/install/");
-  const tabs = page.getByRole("navigation", { name: "Install product" });
-  await expect(tabs.getByRole("link")).toHaveCount(4);
-  for (const path of [
-    "/docs/install/filament/",
-    "/docs/install/printers/",
-    "/docs/install/projects/",
-    "/docs/install/",
-  ]) {
-    await tabs.locator(`a[href="${path}"]`).press("Enter");
-    await expect(page).toHaveURL(path);
-    await expect(tabs.locator("[aria-current]")).toHaveAttribute("href", path);
-    await expect(page.locator("article pre, article a[href*='github.com']")).toHaveCount(0);
-    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
-  }
-});
+for (const width of [1440, 390]) {
+  test(`Install tabs at ${width}px open distinct pages and offer only published commands`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    // Do not read or replace a developer's clipboard during the local rehearsal.
+    await page.addInitScript(() => {
+      let text = "";
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          async writeText(value: string) {
+            text = value;
+          },
+          async readText() {
+            return text;
+          },
+        },
+      });
+    });
+    await page.goto("/docs/install/");
+    const tabs = page.getByRole("navigation", { name: "Install product" });
+    await expect(tabs.getByRole("link")).toHaveCount(4);
+    for (const path of [
+      "/docs/install/filament/",
+      "/docs/install/printers/",
+      "/docs/install/projects/",
+      "/docs/install/",
+    ]) {
+      await tabs.locator(`a[href="${path}"]`).press("Enter");
+      await expect(page).toHaveURL(path);
+      await expect(tabs.locator("[aria-current]")).toHaveAttribute("href", path);
+      const available = publishedGuides && ["/docs/install/filament/", "/docs/install/"].includes(path);
+      await expect(page.locator("article a[href*='github.com']")).toHaveCount(0);
+      await expect(page.locator("article pre")).toHaveCount(available ? 3 : 0);
+      await expect(page.locator("#home-assistant .coming-soon")).toBeVisible();
+      if (available) {
+        for (const block of await page.locator("article figure").all()) {
+          await block.getByRole("button", { name: "Copy" }).press("Enter");
+          const text = await block.locator("code").textContent();
+          await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+        }
+      }
+      expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+    }
+  });
+}
 
 test("Install keeps narrow product labels intact and scrolls only the tab row", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });

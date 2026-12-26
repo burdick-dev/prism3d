@@ -234,12 +234,42 @@ The site tests exercise both stages. The switch changes the product page and nav
 not what is available to install. Standalone Printers stays marked coming soon until its
 own package is verified, separately from the workshop's printer support.
 
-Keep the Install tabs at **coming soon** until the beta ships installable files. At that
-point, import the release's packaged Compose file and start instructions in the Astro page
-with `?raw` and pass each import to `ReleaseCode.astro` as `content`, with a `title` such
-as `compose.yaml` or `Terminal`. Add the actual input paths to the selector. A missing file
-fails the build. Don't use a source checkout's development Compose configuration, invent
-commands, or substitute a GitHub file link.
+Keep the Install tabs at **coming soon** until the beta ships installable files.
+For a production beta build, [the staging step](../../tools/release/site.py) checks
+the event tag and SHA against the newest immutable release on its channel. It rejects
+alpha, development and RC packages, drafts and missing or inconsistent evidence.
+It reconstructs the product matrix from the released artifacts, verifies each
+Compose archive against its digest and reads just the product's base file. It
+never executes examples or unpacks a release into the checkout.
+
+Before a product's first eligible release, #858 supplies
+`site/install/<product>/instructions.json` at **that product's source commit**.
+Use `workshop` or `filament` as the product. Each file has four non-empty string fields:
+`requirements`, `start` (commands referencing that product's versioned Compose
+download URL), `open` and `helm` (commands referencing its OCI chart and exact
+version). Keep prose free of release labels. Test the commands against the actual
+packages, including overlays. Never substitute a development Compose file. A
+standalone-only release reads the Workshop instructions from its original SHA.
+The existing `site/*` CI selection includes these inputs.
+
+`PRISM3D_SITE_GUIDES` points at the staged JSON outside the checkout. Astro reads
+it without credentials or network access. Commands and package versions remain
+literal, copyable and outside the search index. Unavailable standalone products
+and Home Assistant stay marked coming soon. Pages previews and the pre-beta build
+ignore the input. For an **offline layout test only**, from the repository root:
+
+```sh
+(
+  export PRISM3D_SITE_STAGE=beta PRISM3D_SITE_VERSION=v2027.1.0-beta.2
+  export PRISM3D_SITE_GUIDES="$PWD/site/__tests__/fixtures/guides.json"
+  bun run build:site && (cd e2e && bunx playwright test -c site.config.ts)
+)
+bun run build:site
+```
+
+This synthetic input does not prove beta readiness and is never selected by
+the deployment workflow. The site version is the build identity; use each
+product's release for its package commands. Installed Help remains authoritative.
 
 ### Documentation screenshots
 
@@ -333,6 +363,31 @@ Only an immutable published release
 advances the planner's baseline. If history or artifacts no longer match, stop and
 review a new plan rather than moving a protected tag or an alias backwards.
 
+### Product release consumers
+
+The GitHub announcement is generated from the protected plan's **reviewed product
+changes** and `release.json`, not a commit log. Check the
+[notes input](../../deploy/alpha/README.md#review-a-release-without-publishing) and
+the full upgrade declarations before tagging. The public site has a separate
+curation policy below. For Supervisor metadata, follow the
+[offline App staging rules](home-assistant-releases.md); this does not create an App.
+
+The [operator comparison](../../deploy/alpha/README.md#compare-an-installation-with-its-published-release)
+is an explicit one-shot action from a checkout. It reads release metadata with `gh`,
+not application credentials or an installed database. Only a newer product on the
+same channel qualifies. A skipped version does not trigger a notice; someone who
+missed an actual product update gets its original tag and guidance. Ignore website
+changes, other products and unreleased tags. Never treat a failed check as current.
+
+**Proposed in-app consent model (#961), not enabled:** only an Admin could request
+a single check, off by default, after seeing the destination and data sent. Fetch a
+common public inventory without credentials or workshop, machine, user, product or
+installed-version parameters. Compare locally and show the matching requirements
+and release notes, never an automatic download, restart or upgrade. Offline or invalid
+responses leave Help and the installed build intact; retry requires another action.
+The [About mandate](../design/README.md#the-screen) still requires no update check.
+Resolve the interaction and role states in Figma before changing the app.
+
 ### Curate public release notes
 
 `/docs/release-notes/` reads only [`site/src/release-notes.json`](../../site/src/release-notes.json).
@@ -402,6 +457,25 @@ A separate step without credentials fetches the marker from `https://prism3d.app
 and compares it byte for byte with the approved artifact. It retries HTTP failures
 and oversized responses, including a previous site's HTML fallback. A different build
 attempt or commit fails the check, even if the server answered 200.
+
+#### Site-only corrections (design, not an enabled trigger)
+
+Keep corrections separate from publishing. A future manual workflow would be
+restricted to the protected default branch, with `contents: read` only. Require
+a reviewed site commit and the current published release tag and manifest digest.
+Compare the site commit to the last approved site source, allowing site-only
+content corrections and rejecting edits to package inputs, manifests, installation
+commands, release history or workflows. Re-stage the same immutable release
+inventory and reject any changed product references or availability. Identify
+the site by the correction commit, not a new product version.
+
+Build without deployment credentials. Before promotion, recheck the pinned
+baseline under the same release-site concurrency group, then require the existing
+`site-production` approval, same-run artifact digest, static output and public
+marker checks. If another release has overtaken it, discard the correction and
+rebuild against the new baseline. No tag creation, registry access, release editing,
+package workflow invocation, preview credentials or preview artifact reuse. Until
+the owner authorizes this path, only the existing release triggers may deploy.
 
 For the first approved release, record the tag, SHA, Actions run and previous Pages
 deployment before approving `site-production`. After confirmation, check the public

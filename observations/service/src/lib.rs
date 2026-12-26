@@ -1,0 +1,190 @@
+//! Installation-local Observations owner. No printer or provider connections.
+
+mod history;
+mod store;
+
+use std::{future::Future, num::NonZeroU32, path::Path, pin::Pin};
+
+use chrono::Utc;
+use prism3d_contracts::observations::measurements_v1::{
+    Cursor, HistoryAccess, HistoryGrant, HistoryReader, HistorySlice, Latest, MeasurementWriter,
+    Observation, ProducerAccess, ProducerGrant, ReadError, ReadPurpose, ReplayError, ReplayPage,
+    ReplayReader, Series, SourceGeneration, SourceId, TimeRange, WriteError, WriteOutcome,
+};
+use prism3d_contracts::snapshots_v1::History;
+use prism3d_snapshots::{Config, Participant};
+use tokio::sync::broadcast;
+
+pub use store::StartError;
+use store::Store;
+
+// Bound allocations even if a caller asks for the largest representable page.
+const MAX_ROWS: NonZeroU32 = NonZeroU32::new(4096).expect("positive row bound");
+// Bound queued hints independently of the size of a measurement or journal.
+const NOTICE_CAPACITY: usize = 64;
+
+/// Trusted release handle. Give each consumer only its registered ports.
+pub struct Observations {
+    store: Store,
+    history: History,
+    notices: broadcast::Sender<Series>,
+}
+
+impl Observations {
+    /// Open a dedicated local file, given independently verified deployment history.
+    ///
+    /// # Errors
+    /// Refuses a peer database, unavailable store or mismatched history.
+    pub async fn sqlite(path: &Path, history: History) -> Result<Self, StartError> {
+        Ok(Self::new(Store::sqlite(path, history).await?, history))
+    }
+
+    /// Open the explicitly configured PostgreSQL database instead of SQLite.
+    ///
+    /// # Errors
+    /// Refuses invalid configuration or a database that cannot be verified.
+    pub async fn postgres(url: &str, history: History) -> Result<Self, StartError> {
+        Ok(Self::new(Store::postgres(url, history).await?, history))
+    }
+
+    fn new(store: Store, history: History) -> Self {
+        // Only a hint for the trusted router. A lagging subscriber catches
+        // up through its scoped cursor rather than buffering payloads.
+        let (notices, _) = broadcast::channel(NOTICE_CAPACITY);
+        Self {
+            store,
+            history,
+            notices,
+        }
+    }
+
+    /// Register a source or atomically replace its current generation.
+    /// This is a release operation, never delegated to producers.
+    ///
+    /// # Errors
+    /// Refuses stale, reused or competing registrations and database failures.
+    pub async fn activate(
+        &self,
+        source: SourceId,
+        previous: Option<SourceGeneration>,
+        next: SourceGeneration,
+    ) -> Result<(), WriteError> {
+        Ok(self.store.activate(source, previous, next).await?)
+    }
+
+    /// Check which generation is active after a lost activation response.
+    /// Only the trusted release may inspect registration. This is a point-in-time
+    /// answer, not a grant: submission still checks the generation at commit.
+    ///
+    /// # Errors
+    /// Returns `ReadError::Unavailable` if registration cannot be read.
+    pub async fn active_generation(
+        &self,
+        source: SourceId,
+    ) -> Result<Option<SourceGeneration>, ReadError> {
+        self.store.active_generation(source).await
+    }
+
+    /// Bind one submission port to the verifier retained by the release.
+    pub fn writer(&self, access: ProducerAccess) -> impl MeasurementWriter + use<> {
+        Writer {
+            store: self.store.clone(),
+            notices: self.notices.clone(),
+            access,
+        }
+    }
+
+    /// Bind one resource owner's history and replay ports to its verifier.
+    pub fn reader(&self, access: HistoryAccess) -> impl HistoryReader + ReplayReader + use<> {
+        Reader {
+            store: self.store.clone(),
+            history: self.history,
+            access,
+        }
+    }
+
+    /// Subscribe the trusted release router before starting durable catch-up.
+    #[must_use]
+    pub fn subscribe(&self) -> broadcast::Receiver<Series> {
+        self.notices.subscribe()
+    }
+
+    /// Bind this owner's database image port for the snapshot coordinator.
+    #[must_use]
+    pub fn snapshot(&self, config: Config) -> Participant {
+        self.store.snapshot(config, self.history)
+    }
+}
+
+type Reply<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
+
+struct Writer {
+    store: Store,
+    notices: broadcast::Sender<Series>,
+    access: ProducerAccess,
+}
+
+impl MeasurementWriter for Writer {
+    fn submit<'a>(
+        &'a self,
+        grant: &'a ProducerGrant,
+        input: Observation,
+    ) -> Reply<'a, WriteOutcome, WriteError> {
+        Box::pin(async move {
+            self.access.authorize(grant, input.series)?;
+            let outcome = self.store.submit(input).await?;
+            if outcome == WriteOutcome::Committed {
+                // No listeners is normal during startup. A lost notice cannot undo a commit.
+                let _ = self.notices.send(input.series);
+            }
+            Ok(outcome)
+        })
+    }
+}
+
+struct Reader {
+    store: Store,
+    history: History,
+    access: HistoryAccess,
+}
+
+impl HistoryReader for Reader {
+    fn latest<'a>(&'a self, grant: &'a HistoryGrant) -> Reply<'a, Latest, ReadError> {
+        Box::pin(async move {
+            let scope = self.access.authorize(grant, ReadPurpose::History)?;
+            let observation = self.store.latest(scope).await?;
+            Ok(Latest {
+                as_of: Utc::now(),
+                observation,
+            })
+        })
+    }
+
+    fn range<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        range: TimeRange,
+        budget: NonZeroU32,
+    ) -> Reply<'a, HistorySlice, ReadError> {
+        Box::pin(async move {
+            let scope = self.access.authorize_range(grant, range)?;
+            self.store.range(scope, range, budget.min(MAX_ROWS)).await
+        })
+    }
+}
+
+impl ReplayReader for Reader {
+    fn catch_up<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        after: Option<Cursor>,
+        limit: NonZeroU32,
+    ) -> Reply<'a, ReplayPage, ReplayError> {
+        Box::pin(async move {
+            let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
+            self.store
+                .replay(scope, self.history, after, limit.min(MAX_ROWS))
+                .await
+        })
+    }
+}

@@ -71,8 +71,10 @@ class ImageBuilds(unittest.TestCase):
         self.assertLessEqual(
             {"Cargo.lock", "rust-toolchain.toml", "apps/*/service/Cargo.toml"}, set(STAGES["rust-source"])
         )
+        self.assertIn("observations/service/Cargo.toml", STAGES["rust-source"])
         for service in ("printer-rust", "project-rust", "filament-rust", "projects-fixture-rust"):
             self.assertLessEqual(set(STAGES["rust-source"]), set(STAGES[service]))
+            self.assertNotIn("observations/service", STAGES[service])
             self.assertIn("storage/service", STAGES[service])
             self.assertIn("shared/snapshots", STAGES[service])
             self.assertIn("!shared/snapshots/tests", STAGES[service])

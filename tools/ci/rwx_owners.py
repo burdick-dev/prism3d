@@ -27,6 +27,7 @@ RUST_INPUTS = [
     "apps/*/service",
     "crates",
     "host/service",
+    "observations/service",
     "storage/service",
     "shared/http",
     "shared/snapshots",

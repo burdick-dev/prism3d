@@ -1,6 +1,6 @@
 # Design mandates
 
-These are rules for how the workshop behaves. The colors, type and logo are in [tokens.md](tokens.md).
+These are rules for how the workshop behaves. The colors, type, spacing, radius and logo are in [tokens.md](tokens.md).
 
 ## Which designs to use
 

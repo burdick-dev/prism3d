@@ -66,6 +66,8 @@ Two files predate this layout and stay where they are until the catalog build re
 | `as-unknown-as` | `as unknown as` in production web code | 0 |
 | `raw-color` | Each fixed color in an element style, including in a gradient, shadow, custom property or fallback | 0 |
 | `raw-type` | Each `font`, `font-size`, `font-weight`, `line-height` or `font-family` declaration that sets its own type | 0 |
+| `raw-spacing` | Each nonzero literal length in padding, margin or gap, including physical and logical forms, row and column gaps and the `grid-` gap aliases | 0 |
+| `raw-radius` | Each nonzero literal length in `border-radius` or a physical or logical corner radius | 0 |
 | `clippy::…` | Clippy lints the [Rust guide](rust.md) names, on production code: `unwrap_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, the four lossy cast lints, `map_err_ignore`, `allow_attributes` and `allow_attributes_without_reason` | 0 |
 
 - When a rule is introduced, budget its existing deviations once ([ADR 0031](../adr/0031-figma-source-of-truth.md)). After that, a file over a limit with no entry fails. Fix the code.
@@ -79,11 +81,12 @@ correct the implementation or remove exactly the lines it fixed. Do not regenera
 `python3 -m tools.design.components check --base origin/main` validates the spec and rejects even
 a replacement entry against the base budget. RWX uses the tested merge's first parent.
 
-The two style rules run in `source` on production CSS and the static parts of Lit `css` templates in `.ts` and `.tsx` under `apps/*/web`, `host/web` and `shared/web`. Tests and fixtures are not production styles. The [token generator](../design/figma-export.md) owns `shared/web/foundation-tokens.css` and `--bg` in `shared/web/appearance-canvas.css`. The rest of the canvas is checked.
+The style rules run in `source` on production CSS and the static parts of Lit `css` templates in `.ts` and `.tsx` under `apps/*/web`, `host/web` and `shared/web`. Tests and fixtures are not production styles. The [token generator](../design/figma-export.md) owns `shared/web/foundation-tokens.css` and `--bg` in `shared/web/appearance-canvas.css`. The rest of the canvas is checked.
 
 - Use [color tokens](../design/tokens.md#color), not 3/4/6/8-digit hex, named colors or `rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `color` or `device-cmyk` functions. `transparent`, `currentColor`, inheritance and `color-mix()` over tokens are fine. A raw input to a mix still counts. A filament color supplied by data is not a literal.
 - Use `font: var(--type-body)` or another [type shorthand](../design/tokens.md#type), and `font-family: var(--font)` for the face alone. A local override can fall back to a token, as in `font: var(--heading, var(--type-headline))`. CSS-wide keywords such as `inherit` are fine. A literal shorthand or fallback counts even if it also uses a token.
-- For a genuinely fixed value, put `/* allow-raw-color: The label prints on white paper. */` or `/* allow-raw-type: The print spec fixes the caption size. */` immediately before the declaration. Give the actual reason. Only that rule on that declaration is exempt. This keeps controls around artwork subject to the same rules as other controls.
+- Use [spacing](../design/tokens.md#spacing) and [radius](../design/tokens.md#radius) tokens. `padding: 0.5rem 8px` counts twice even though both are 8px at the default root size. Negative lengths and literals in functions and fallbacks count too. Zero with or without a unit, percentages, `auto`, `normal`, CSS-wide keywords, custom property references and token math like `calc(var(--space-8) * 2)` are fine. These two rules do not inspect custom property definitions, sizes, offsets (`inset`, `top`, `left` and the like) or scroll padding and margins.
+- For a genuinely fixed value, put `/* allow-raw-color: The label prints on white paper. */`, `/* allow-raw-type: The print spec fixes the caption size. */`, `/* allow-raw-spacing: A larger gap overflows the fixed phone tile. */` or `/* allow-raw-radius: This corner is part of the logo. */` immediately before the declaration. Give the actual reason. Only that rule on that declaration is exempt. This keeps controls around artwork subject to the same rules as other controls.
 
 The Projects print-upload slice also has two blocking Biome plugins: compare alert or status feedback by reason and outcome, and name literal production timer delays in milliseconds. They are scoped in `biome.json`. Lint fixtures check what the rules reject, what they allow, and where they apply. Widen a plugin's scope only after fixing its findings in the new scope.
 

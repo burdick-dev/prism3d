@@ -49,7 +49,10 @@ async fn a_stale_sample_cannot_authorize_a_charge_after_another_reservation() {
     let stale = registry.budget(location, 8192).await.unwrap();
     objects.reserve(&grant, first).await.unwrap();
     assert!(matches!(
-        registry.store.reserve(owner, second, 8192, stale).await,
+        registry
+            .store
+            .reserve(owner, second, 8192, stale, None)
+            .await,
         Ok(Reservation::Resample)
     ));
     assert_eq!(

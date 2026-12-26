@@ -85,6 +85,20 @@ fn assignment_is(owner: OwnerId, assignment: PolicyAssignment) -> Expr {
         .and(Expr::col("policy_revision").eq(assignment.policy.revision))
 }
 
+pub(super) fn accepted(owner: OwnerId, assignment: PolicyAssignment) -> sea_query::SelectStatement {
+    let selected = Query::select()
+        .column("subject_id")
+        .from(ASSIGNMENTS)
+        .and_where(assignment_is(owner, assignment))
+        .take();
+    Query::select()
+        .columns(COLUMNS)
+        .from(POLICIES)
+        .and_where(version_is(assignment.policy))
+        .and_where(Expr::exists(selected))
+        .take()
+}
+
 fn assignment_error(error: RegistryError) -> StorageError {
     match error {
         RegistryError::Conflict => StorageError::Conflict,
@@ -265,17 +279,7 @@ impl Store {
         owner: OwnerId,
         assignment: PolicyAssignment,
     ) -> Result<PlacementPolicy, StorageError> {
-        let selected = Query::select()
-            .column("subject_id")
-            .from(ASSIGNMENTS)
-            .and_where(assignment_is(owner, assignment))
-            .take();
-        let query = Query::select()
-            .columns(COLUMNS)
-            .from(POLICIES)
-            .and_where(version_is(assignment.policy))
-            .and_where(Expr::exists(selected))
-            .take();
+        let query = accepted(owner, assignment);
         with_pool!(self, query, |pool, sql, args| {
             let row: PolicyRow = sqlx::query_as_with(sql, args)
                 .fetch_optional(pool)

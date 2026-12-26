@@ -1,19 +1,19 @@
 ---
 import { githubMark } from "../../../shared/web/src/brand-mark.ts";
-import { install } from "../catalog.ts";
+import { docsHome, install } from "../catalog.ts";
 import { beta } from "../product.ts";
 
 const areas = [
   { name: "Product", href: "/" },
-  { name: "Docs", href: "/docs/" },
-  { name: "Developers", href: "/developers/" },
+  { name: "Docs", href: docsHome.href, section: "/docs/" },
+  { name: "Developers", href: "/developers/", section: "/developers/" },
 ];
 const { pathname } = Astro.url;
 ---
 <nav aria-label="Main" class="areas">
-  {areas.map(({ name, href }) => (
+  {areas.map(({ name, href, section }) => (
     <a href={href} aria-current={
-      pathname === href ? "page" : href !== "/" && pathname.startsWith(href) ? "location" : undefined
+      pathname === href ? "page" : section && pathname.startsWith(section) ? "location" : undefined
     }>{name}</a>
   ))}
   <div class="site-options">

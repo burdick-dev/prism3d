@@ -1,5 +1,6 @@
 ---
 import "../styles/docs.css";
+import { docsHome } from "../catalog.ts";
 import Sections from "../components/Sections.astro";
 import Site from "./Site.astro";
 
@@ -20,7 +21,7 @@ const area = developers ? "Developers" : "Docs";
       <Sections current={href} developers={developers} />
     </details>
     <main>
-      <div class="crumbs"><a href={developers ? "/developers/" : "/docs/"}>{area}</a> › {label}</div>
+      <div class="crumbs"><a href={developers ? "/developers/" : docsHome.href}>{area}</a> › {label}</div>
       <slot />
     </main>
     <slot name="contents" />

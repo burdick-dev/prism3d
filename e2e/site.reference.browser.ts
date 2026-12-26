@@ -1,6 +1,38 @@
 import { expect, test } from "@playwright/test";
 
 for (const width of [1440, 390, 320]) {
+  test(`at ${width}px Docs opens the first guide without an intermediate document`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/docs/filament/labels/");
+    const home = "/docs/help/workshop/";
+    const header = page.getByRole("banner");
+    if (width !== 1440) await header.getByRole("button", { name: "Menu" }).press("Enter");
+    const nav = width === 1440 ? header : page.getByRole("dialog");
+    const docs = nav.getByRole("link", { name: "Docs", exact: true });
+    await expect(docs).toHaveAttribute("aria-current", "location");
+    const documents: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) documents.push(new URL(request.url()).pathname);
+    });
+    await docs.press("Enter");
+    await expect(page).toHaveURL(home);
+    await expect(page.getByRole("article")).toBeVisible();
+    expect(documents).toEqual([home]);
+    await expect(header.getByRole("link", { name: "Docs", exact: true, includeHidden: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Getting started" })).toHaveAttribute(
+      "href",
+      home,
+    );
+    if (width === 1440)
+      await expect(page.getByRole("main").getByRole("link", { name: "Docs", exact: true })).toHaveAttribute(
+        "href",
+        home,
+      );
+  });
+
   test(`at ${width}px local search connects troubleshooting, printer support and public notes`, async ({
     page,
     baseURL,

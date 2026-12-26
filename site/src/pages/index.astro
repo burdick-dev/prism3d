@@ -3,7 +3,7 @@ import { docsPath } from "../../../shared/web/src/help/addresses.ts";
 import bambuLab from "../assets/brands/bambu-lab.svg?url";
 import klipper from "../assets/brands/klipper.svg?url";
 import prusa from "../assets/brands/prusa.svg?url";
-import { install } from "../catalog.ts";
+import { docsHome, install } from "../catalog.ts";
 import ComingSoon from "../components/ComingSoon.astro";
 import ProductScreen from "../components/ProductScreen.astro";
 import Site from "../layouts/Site.astro";
@@ -27,7 +27,7 @@ const printers = [
           : "Prism3D is being built in the open and is not ready to install yet. The docs show how it works so far."}</p>
         <div class="actions">
           {beta && <a class="action" href={install.href}>Install Prism3D</a>}
-          <a class="action" href="/docs/">Read the docs</a>
+          <a class="action" href={docsHome.href}>Read the docs</a>
         </div>
       </div>
       <ProductScreen screen="printers" />

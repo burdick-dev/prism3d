@@ -16,6 +16,8 @@ use super::*;
 
 #[path = "switch.rs"]
 mod switch;
+#[path = "worker.rs"]
+mod worker;
 
 const AGE: Duration = Duration::from_secs(60);
 

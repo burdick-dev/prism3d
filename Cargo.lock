@@ -5298,6 +5298,7 @@ dependencies = [
  "futures-util",
  "prism3d-contracts",
  "rusqlite",
+ "rustix",
  "sea-query",
  "sea-query-sqlx",
  "serde_json",

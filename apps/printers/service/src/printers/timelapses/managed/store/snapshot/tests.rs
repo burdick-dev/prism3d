@@ -23,7 +23,7 @@ async fn capture(pool: &Pool, lineage: Option<Uuid>) -> Result<OwnerCapture, Sna
     let participant = pool.snapshot(
         Config {
             namespace: Uuid::from_u128(1).into(),
-            directory: directory.path().to_owned(),
+            directory: directory.path().canonicalize().unwrap(),
             requirements: Vec::new(),
         },
         lineage,

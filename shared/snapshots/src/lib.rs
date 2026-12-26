@@ -26,8 +26,9 @@ pub struct Schema {
     pub inventory: Option<Inventory>,
 }
 
-/// Trusted release configuration. Use a durable, private local directory
-/// outside every served and managed root. Never put credentials here.
+/// Trusted release configuration. Use an absolute, symlink-free path to
+/// a private local directory outside every served and managed root. The
+/// deployment must protect its ancestors from replacement during use.
 pub struct Config {
     pub namespace: OwnerId,
     pub directory: PathBuf,
@@ -115,7 +116,6 @@ impl SnapshotOwner for Images {
         Box::pin(async move {
             self.admit(grant, key, OwnerAction::Capture)?;
             let files = self.files(key).await;
-            files.start().await?;
             let (format, schema_version, objects) =
                 self.database.export(&self.schema, files.clone()).await?;
             let id = Uuid::new_v4();

@@ -48,7 +48,7 @@ fn participant(db: Database, directory: &Path, inventory: Option<Inventory>) -> 
     db.participant(
         Config {
             namespace: Uuid::from_u128(4).into(),
-            directory: directory.to_owned(),
+            directory: directory.canonicalize().unwrap(),
             requirements: Vec::new(),
         },
         Schema {

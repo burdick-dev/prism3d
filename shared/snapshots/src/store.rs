@@ -47,10 +47,11 @@ impl Database {
         schema: &Schema,
         files: Files,
     ) -> Result<(DatabaseFormat, SchemaVersion, Vec<ObjectRef>), SnapshotError> {
+        let scratch = files.start().await?;
         let (format, result) = match &self.pool {
             Pool::Postgres(pool) => (
                 DatabaseFormat::PostgresExport,
-                postgres::export(pool, self.migrations, schema, files).await,
+                postgres::export(pool, self.migrations, schema, scratch, files.limit).await,
             ),
             Pool::Sqlite(pool) => (
                 DatabaseFormat::SqliteOnlineBackup,

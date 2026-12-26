@@ -207,7 +207,7 @@ impl Workshop {
     pub(super) fn connect(&self) -> Client {
         let config = |id| HostImage {
             namespace: Uuid::from_u128(id).into(),
-            directory: self.images.path().to_owned(),
+            directory: self.images.path().canonicalize().unwrap(),
             requirements: vec![],
         };
         let mut host = config(1);

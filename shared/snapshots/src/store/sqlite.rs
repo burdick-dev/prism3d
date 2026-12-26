@@ -61,7 +61,12 @@ fn backup_database(source: &Path, files: Files, tables: &[&str]) -> Result<(), E
     if u64::from(pages) * u64::from(size) > files.limit {
         return Err(Error::Unsupported);
     }
-    let mut image = Local::open_with_flags(&files.scratch, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    // SQLite needs a filename, not the descriptor used to create the partial.
+    // Refuse a redirected staging path when SQLite reopens it for writing.
+    let mut image = Local::open_with_flags(
+        &files.scratch,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
     // The partial file is disposable. A crash must not leave a named
     // rollback journal outside the two files covered by explicit release.
     image.pragma_update(None, "journal_mode", "memory")?;

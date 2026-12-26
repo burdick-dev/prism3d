@@ -46,7 +46,7 @@ async fn registry_image_rejects_a_different_lineage_and_does_not_adopt_owner_pin
             let port = registry.snapshot(
                 Config {
                     namespace,
-                    directory: directory.path().to_owned(),
+                    directory: directory.path().canonicalize().unwrap(),
                     requirements: vec![],
                 },
                 lineage,

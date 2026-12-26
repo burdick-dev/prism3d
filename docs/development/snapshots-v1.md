@@ -37,8 +37,11 @@ in process. There is no packaged listener or default grant. A deployment adapter
 retains the handoff issuer, supplies a fresh `ScopeAccess` to Host and registers
 one `Participant` per peer, plus Storage's independent `Pins` audience. Supply
 the authoritative release and build, not the list of currently reachable ports.
-`HostImage` needs a private, durable local directory (mode 0700 on Unix) and
-the non-secret IDs of the Host's external and key dependencies.
+`HostImage` needs a private, durable local directory (mode 0700) and the
+non-secret IDs of the Host's external and key dependencies. Configure an
+absolute path with no `..` or symlink components for each participant. Keep
+the staging tree and its ancestors under deployment control; never accept a
+path from the backup client. Only the snapshot and owner IDs select filenames.
 
 The release must supply `Deployment`, **not** a workshop session:
 

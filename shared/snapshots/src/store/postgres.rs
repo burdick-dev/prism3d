@@ -6,7 +6,7 @@ use sea_query_sqlx::SqlxBinder;
 use sqlx::{AssertSqlSafe, PgPool, migrate::Migrator};
 use tokio::io::{AsyncWriteExt, BufWriter};
 
-use super::{Connection, Error, Files, Schema, View, check_names};
+use super::{Connection, Error, Schema, View, check_names};
 
 async fn check_schema(view: &mut View<'_>, schema: &Schema) -> Result<(), Error> {
     // A pooled connection can retain temporary names or a caller's search
@@ -49,7 +49,8 @@ pub(super) async fn export(
     pool: &PgPool,
     migrations: &Migrator,
     schema: &Schema,
-    files: Files,
+    scratch: std::fs::File,
+    limit: u64,
 ) -> Result<(SchemaVersion, Vec<ObjectRef>), Error> {
     let mut tx = pool
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -57,13 +58,8 @@ pub(super) async fn export(
     let mut view = View(Connection::Postgres(&mut tx));
     check_schema(&mut view, schema).await?;
     let report = view.inventory(schema, migrations).await?;
-    let mut output = BufWriter::new(
-        tokio::fs::OpenOptions::new()
-            .write(true)
-            .open(&files.scratch)
-            .await?,
-    );
-    let mut remaining = files.limit;
+    let mut output = BufWriter::new(tokio::fs::File::from_std(scratch));
+    let mut remaining = limit;
     for &table in schema.tables.iter().chain(schema.sequences) {
         // Sequences aren't MVCC: the release's writer fence must include
         // nextval/setval through this export, including unused allocations.

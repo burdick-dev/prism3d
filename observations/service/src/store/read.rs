@@ -3,14 +3,14 @@ use std::num::NonZeroU32;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{
     BindingScope, CommittedInput, Cursor, HistorySlice, Observation, ReadError, ReplayError,
-    ReplayPage, ReplayWindow, TimeRange, VERSION,
+    ReplayPage, ReplayWindow, SourceGeneration, SourceId, TimeRange, VERSION,
 };
 use prism3d_contracts::snapshots_v1::History;
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{
-    Journal, SAMPLES, Store,
+    Journal, SAMPLES, SOURCES, Store,
     record::{EVIDENCE, Record},
     series_row,
 };
@@ -49,6 +49,27 @@ fn ordered(scope: BindingScope, order: Order, limit: u64) -> SelectStatement {
 }
 
 impl Store {
+    async fn registration(&self, source: SourceId) -> sqlx::Result<Option<(Uuid,)>> {
+        let query = Query::select()
+            .column("generation")
+            .from(SOURCES)
+            .and_where(Expr::col("source").eq(Uuid::from(source)))
+            .and_where(Expr::col("active").eq(true))
+            .take();
+        with_pool!(self, |pool, builder| {
+            let mut conn = pool.acquire().await?;
+            Ok(fetch!(conn, builder, query, fetch_optional))
+        })
+    }
+
+    pub(crate) async fn active_generation(
+        &self,
+        source: SourceId,
+    ) -> Result<Option<SourceGeneration>, ReadError> {
+        let active = self.registration(source).await.map_err(unavailable)?;
+        Ok(active.map(|(generation,)| generation.into()))
+    }
+
     fn read_snapshot(&self) -> &'static str {
         match self {
             Store::Postgres(_) => "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",

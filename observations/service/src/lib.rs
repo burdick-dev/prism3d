@@ -72,6 +72,19 @@ impl Observations {
         Ok(self.store.activate(source, previous, next).await?)
     }
 
+    /// Check which generation is active after a lost activation response.
+    /// Only the trusted release may inspect registration. This is a point-in-time
+    /// answer, not a grant: submission still checks the generation at commit.
+    ///
+    /// # Errors
+    /// Returns `ReadError::Unavailable` if registration cannot be read.
+    pub async fn active_generation(
+        &self,
+        source: SourceId,
+    ) -> Result<Option<SourceGeneration>, ReadError> {
+        self.store.active_generation(source).await
+    }
+
     /// Bind one submission port to the verifier retained by the release.
     pub fn writer(&self, access: ProducerAccess) -> impl MeasurementWriter + use<> {
         Writer {

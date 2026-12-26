@@ -129,6 +129,53 @@ async fn writes(db: &Fixture) {
     );
 }
 
+async fn reconcile_replacement(db: &Fixture) {
+    let s = series();
+    let next = id(50);
+    let owner = db.open(history()).await.unwrap();
+    assert_eq!(owner.active_generation(s.source).await, Ok(None));
+    owner.activate(s.source, None, s.generation).await.unwrap();
+    assert_eq!(
+        owner.active_generation(s.source).await,
+        Ok(Some(s.generation))
+    );
+    owner
+        .activate(s.source, Some(s.generation), next)
+        .await
+        .unwrap();
+    // Restart before handing out a grant or writing the first new sample.
+    drop(owner);
+    let owner = db.open(history()).await.unwrap();
+    for candidate in [next, id(51)] {
+        assert_eq!(
+            owner
+                .activate(s.source, Some(s.generation), candidate)
+                .await,
+            Err(WriteError::StaleSource)
+        );
+        assert_eq!(owner.active_generation(s.source).await, Ok(Some(next)));
+    }
+    assert_eq!(owner.active_generation(id(52)).await, Ok(None));
+}
+
+async fn registration_failure(db: &Fixture) {
+    let s = series();
+    let owner = db.open(history()).await.unwrap();
+    owner.activate(s.source, None, s.generation).await.unwrap();
+    db.change("alter table observation_sources rename to offline")
+        .await;
+    assert_eq!(
+        owner.active_generation(s.source).await,
+        Err(ReadError::Unavailable)
+    );
+    db.change("alter table offline rename to observation_sources")
+        .await;
+    assert_eq!(
+        owner.active_generation(s.source).await,
+        Ok(Some(s.generation))
+    );
+}
+
 async fn replacement(db: &Fixture) {
     let owner = db.open(history()).await.unwrap();
     let s = series();
@@ -595,6 +642,16 @@ macro_rules! both {
 }
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    reconcile_replacement,
+    sqlite_reconciles_replacement,
+    postgres_reconciles_replacement
+);
+both!(
+    registration_failure,
+    sqlite_registration_unavailable,
+    postgres_registration_unavailable
+);
 both!(
     replacement,
     sqlite_fences_replacement,

@@ -19,7 +19,10 @@ printer and dryer capture paths are unchanged.
 - Keep the owner handle at composition. Give a producer only its writer and
   matching grant; give a domain its registered reader and issuer. Change the
   active generation through `activate` before admitting a replacement. The
-  database retains retired generations so they cannot be reused.
+  database retains retired generations so they cannot be reused. If the
+  activation response is lost, the release can compare `active_generation`
+  with the intended generation before issuing grants. A read failure is
+  not an unregistered source. This check does not replace the write fence.
 - The indexed journal stores each input once. UTC seconds and fractional
   nanoseconds are ordered as a pair on both engines so retry checks do not
   lose precision in a PostgreSQL timestamp. The capability determines the

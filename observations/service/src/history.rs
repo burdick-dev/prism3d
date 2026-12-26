@@ -15,8 +15,15 @@ pub(crate) fn project(
     range: TimeRange,
     budget: NonZeroU32,
     starts_unavailable: bool,
+    expired: Option<TimeRange>,
 ) -> Result<HistorySlice, ReadError> {
     let mut gaps = Vec::new();
+    if let Some(over) = expired {
+        gaps.push(CoverageGap {
+            over,
+            reason: GapReason::Expired,
+        });
+    }
     let mut record_outage = |start, end| {
         // Recovery at the same instant leaves a marker but no uncovered span.
         if let Some(over) = TimeRange::new(start, end) {
@@ -288,7 +295,7 @@ mod tests {
             row(2, 0, estimate()),
             row(1, 4, measured(12.0)),
         ];
-        let slice = project(rows.to_vec(), range(0, 5), NonZeroU32::MAX, false).unwrap();
+        let slice = project(rows.to_vec(), range(0, 5), NonZeroU32::MAX, false, None).unwrap();
         assert_eq!(slice.points, rows.map(HistoryPoint::Sample));
         assert_eq!(
             slice.summary,
@@ -310,7 +317,7 @@ mod tests {
             row(3, 3, estimate()),
             row(4, 4, Reading::Unavailable),
         ];
-        let slice = project(rows, range(0, 7), NonZeroU32::new(6).unwrap(), false).unwrap();
+        let slice = project(rows, range(0, 7), NonZeroU32::new(6).unwrap(), false, None).unwrap();
         assert_eq!(
             slice.gaps,
             [
@@ -332,18 +339,18 @@ mod tests {
         let down = row(1, 2, Reading::Unavailable);
         let up = row(2, 2, measured(0.0));
         let budget = NonZeroU32::new(2).unwrap();
-        let recovered = project(vec![down, up], range(0, 3), budget, false).unwrap();
+        let recovered = project(vec![down, up], range(0, 3), budget, false, None).unwrap();
         assert_eq!(
             recovered.points,
             [HistoryPoint::Sample(down), HistoryPoint::Sample(up)]
         );
         assert!(recovered.gaps.is_empty());
         assert_eq!(
-            project(vec![up, down], range(0, 3), budget, false),
+            project(vec![up, down], range(0, 3), budget, false, None),
             Err(ReadError::PointBudget)
         );
         assert_eq!(
-            project(vec![down, up], range(0, 3), NonZeroU32::MIN, false),
+            project(vec![down, up], range(0, 3), NonZeroU32::MIN, false, None),
             Err(ReadError::PointBudget)
         );
     }
@@ -351,7 +358,7 @@ mod tests {
     #[test]
     fn silence_is_neither_an_outage_nor_a_measurement() {
         assert_eq!(
-            project(vec![], range(0, 1), NonZeroU32::MIN, false),
+            project(vec![], range(0, 1), NonZeroU32::MIN, false, None),
             Ok(HistorySlice {
                 points: vec![],
                 gaps: vec![],
@@ -367,7 +374,7 @@ mod tests {
         let low = row(3, 2, measured(f64::MIN));
         let small = row(4, 1, measured(3.0));
         let mean = |rows| {
-            project(rows, range(0, 3), NonZeroU32::MAX, false)
+            project(rows, range(0, 3), NonZeroU32::MAX, false, None)
                 .unwrap()
                 .summary
                 .unwrap()

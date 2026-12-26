@@ -99,8 +99,43 @@ input once, not each display point. Use `latest` for current evidence, not
 the last graph mean.
 
 This projection changes neither stored evidence nor the Machines endpoint.
-Producer cutover, printer gap reporting and age-based retention are separate
-work under [#615](https://github.com/prism3d-app/prism3d/issues/615).
+
+### Graph expiry and retirement
+
+Schema 3 adds a [graph boundary](../../observations/service/src/store/retention.rs)
+for one resource kind and ID, binding revision and exact series. A narrower
+grant on that binding observes the same boundary. A different machine, place,
+revision, channel or source generation does not. The owner's trusted release
+handle accepts `expire_graph` from verified retention policy or binding
+retirement, not from a history grant, producer, client ID or requested range.
+
+- `Before(t)` removes graph visibility strictly before `t`, even for a late
+  input or a series with no samples yet. `Clear` permanently closes that
+  binding's graph. Use a new revision and effective interval for a replacement.
+  Concurrent or retried decisions can only advance the boundary.
+- `latest` and `range` check retention in the same database snapshot as the
+  observations, after authorization. Only the intersection of the expired
+  prefix with the requested interval is returned as `Expired`. It consumes
+  a gap slot. Expired inputs cannot extend an outage, count toward the query
+  limit, enter statistics or appear in a display mean.
+- `subscribe_expiry` provides bounded, post-commit hints to the trusted
+  router only. Do not expose raw binding keys to a client. On restart, lag
+  or uncertain delivery, refetch through the domain's current permission
+  and binding checks. No hint is needed for a no-op.
+- Owner snapshots include the boundary as of the captured image. A store
+  that already ran schema 3 but lost its retention table fails admission
+  rather than silently exposing the old graph.
+
+This is logical expiry, **not disk reclamation**. The shared journal still
+holds exact retries and ordered recovery evidence. Neither expiry nor clear
+changes a replay cursor, dryer input or archive. Reclamation requires a
+separate proof that no binding, recovery or retry obligation needs a row.
+Production scheduling, tier compaction, Machines cutover and authenticated
+`sampled` routing remain under [#615](https://github.com/prism3d-app/prism3d/issues/615).
+
+Run `cargo test --locked -p prism3d-observations --test measurements --test snapshots`
+for both engines, including reopens, an expired prefix before a dense week,
+concurrent changes and restored copies.
 
 ## Ordered recovery
 

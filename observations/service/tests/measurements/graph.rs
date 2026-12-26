@@ -147,6 +147,64 @@ async fn week(db: &Fixture) {
     assert!(raw.more());
 }
 
+async fn retained_week(db: &Fixture) {
+    let owner = db.open(history()).await.unwrap();
+    let heater = dense_journal(db, &owner).await;
+    let scope = BindingScope {
+        resource: Resource::Machine(id(22)),
+        series: heater,
+        from: minute(0),
+        until: None,
+        ..place()
+    };
+    // Keep the last week. Expired rows must not consume the 16,384-input
+    // query limit, and the expiry gap needs its own display slot.
+    owner
+        .expire_graph(
+            scope.into(),
+            prism3d_observations::GraphExpiry::Before(minute(6_305)),
+        )
+        .await
+        .unwrap();
+    drop(owner);
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let grant = issuer.issue(scope, ReadPurpose::History).unwrap();
+    let range = TimeRange::new(minute(0), minute(16_385)).unwrap();
+    let graph = owner
+        .reader(access)
+        .range(&grant, range, NonZeroU32::new(361).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(graph.points.len(), 360);
+    assert_eq!(
+        graph.gaps,
+        [CoverageGap {
+            over: TimeRange::new(minute(0), minute(6_305)).unwrap(),
+            reason: GapReason::Expired,
+        }]
+    );
+    let stats = graph.summary.unwrap();
+    assert_eq!(
+        (stats.count.get(), stats.min.get(), stats.max.get()),
+        (10_080, 160.0, 900.0)
+    );
+    assert_eq!(
+        graph.points[0],
+        HistoryPoint::Mean {
+            over: TimeRange::new(minute(6_305), minute(6_332) + TimeDelta::nanoseconds(1)).unwrap(),
+            value: Finite::new(160.0).unwrap(),
+            last_target: None,
+        }
+    );
+}
+
+both!(
+    retained_week,
+    sqlite_expires_before_reduction,
+    postgres_expires_before_reduction
+);
+
 fn down(n: u32) -> Observation {
     Observation {
         reading: Reading::Unavailable,

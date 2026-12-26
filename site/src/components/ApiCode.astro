@@ -1,0 +1,13 @@
+---
+interface Props {
+  readonly title: string;
+  readonly label: string;
+  readonly text: string;
+  readonly open?: boolean;
+}
+const { title, label, text, open } = Astro.props;
+---
+<details class="api-code" open={open} data-pagefind-ignore>
+  <summary aria-label={label}>{title}</summary>
+  <pre tabindex="0" aria-label={label}><code>{text}</code></pre>
+</details>

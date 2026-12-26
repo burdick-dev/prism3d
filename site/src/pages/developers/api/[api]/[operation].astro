@@ -1,9 +1,10 @@
 ---
 import "../../../../../../shared/web/help-article.css";
+import ApiCode from "../../../../components/ApiCode.astro";
+import ApiPayload from "../../../../components/ApiPayload.astro";
 import ApiText from "../../../../components/ApiText.astro";
-import Schema from "../../../../components/Schema.astro";
 import { authentication, endpoints } from "../../../../developers.ts";
-import { examples } from "../../../../examples.ts";
+import { requestHeaders } from "../../../../examples.ts";
 import DocsShell from "../../../../layouts/DocsShell.astro";
 import type { Endpoint } from "../../../../openapi.ts";
 import "../../../../styles/reference.css";
@@ -17,9 +18,12 @@ export function getStaticPaths() {
 interface Props { readonly entry: Endpoint }
 const { entry } = Astro.props;
 const label = `API reference › ${entry.label}`;
+const request = requestHeaders(entry);
+const content = entry.requestBody?.content ?? {};
+const responses = Object.entries(entry.responses);
 ---
 <DocsShell title={entry.title} label={label} href={entry.href}>
-  <article class="help-article" data-pagefind-body data-pagefind-meta={`area:Developers › ${label}`}>
+  <article class="help-article operation" data-pagefind-body data-pagefind-meta={`area:Developers › ${label}`}>
     <h1>{entry.title}</h1>
     <p class="method"><span>{entry.method}</span> <code>{entry.path}</code></p>
     {entry.description?.trim().split("\n\n").map((paragraph) => paragraph.startsWith("- ") ? (
@@ -33,9 +37,23 @@ const label = `API reference › ${entry.label}`;
         )}
       </Fragment>
     ))}
+    <nav aria-label="On this page" data-pagefind-ignore>
+      <a href="#request">Request</a>
+      {entry.parameters.length > 0 && <a href="#parameters">Parameters</a>}
+      <a href="#responses">Responses</a>
+    </nav>
+    <details open>
+      <summary><h2 id="request">Request{entry.requestBody?.required && <small> Body required</small>}</h2></summary>
+      <section id="request-panel" aria-labelledby="request">
+        {!Object.values(content).some((media) => Object.keys(media.examples).length) && (
+          <ApiCode title="Example request" label="Request example" text={request} open />
+        )}
+        <ApiPayload source={{ request }} content={content} />
+      </section>
+    </details>
     {entry.parameters.length > 0 && (
-      <Fragment>
-        <h2 id="parameters">Parameters</h2>
+      <details>
+        <summary><h2 id="parameters">Parameters<small aria-hidden="true" data-pagefind-ignore>{entry.parameters.length}</small></h2></summary>
         <table aria-labelledby="parameters">
           <thead><tr><th>Name</th><th>In</th><th>Type</th><th>Description</th></tr></thead>
           <tbody>
@@ -51,54 +69,47 @@ const label = `API reference › ${entry.label}`;
                   {schema["format"] && <> Format: <code>{String(schema["format"])}</code>.</>}
                   {schema["minimum"] !== undefined && <> Minimum: <code>{String(schema["minimum"])}</code>.</>}
                   {schema["maximum"] !== undefined && <> Maximum: <code>{String(schema["maximum"])}</code>.</>}
-                  {schema["pattern"] && <Schema label={name} type={location} schema={schema} />}
+                  {schema["pattern"] && (
+                    <ApiCode title="Schema" label={`${name} schema · ${location}`} text={JSON.stringify(schema, null, 2)} />
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </Fragment>
+      </details>
     )}
-    {entry.requestBody && (
-      <Fragment>
-        <h2 id="request">Request body{entry.requestBody.required && " · required"}</h2>
-        {Object.entries(entry.requestBody.content).map(([type, media]) => (
-          <Schema label="Request" type={type} schema={media.schema} />
-        ))}
-      </Fragment>
-    )}
-    <h2 id="responses">Responses</h2>
-    <table aria-labelledby="responses">
-      <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
-      <tbody>
-        {Object.entries(entry.responses).map(([status, response]) => (
-          <tr>
-            <td>{status}</td>
-            <td>
-              <ApiText text={response.description} />
-              {Object.entries(response.headers).map(([name, header]) => (
-                <p><code>{name}</code>: <ApiText text={header.description} /></p>
-              ))}
-              {Object.entries(response.content).map(([type, media]) => (
-                <Schema label={status} type={type} schema={media.schema} />
-              ))}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <details open>
+      <summary><h2 id="responses">Responses<small aria-hidden="true" data-pagefind-ignore>{responses.length}</small></h2></summary>
+      {responses.map(([status, response]) => (
+        <section id={`response-${status}`} aria-label={`Response ${status}`}>
+          <p class="response-description">
+            <strong class:list={["status", { success: status.startsWith("2") }]}>{status}</strong>
+            <span><ApiText text={response.description} /></span>
+          </p>
+          {Object.entries(response.headers).map(([name, header]) => (
+            <p><code>{name}</code>: <ApiText text={header.description} /></p>
+          ))}
+          <ApiPayload source={{ status }} content={response.content} />
+        </section>
+      ))}
+    </details>
   </article>
-  <aside slot="contents" class="examples help-article" aria-label="Examples">
-    {examples(entry).map(({ label, text }) => (
-      <figure>
-        <figcaption class="label">{label}</figcaption>
-        <pre><code>{text}</code></pre>
-      </figure>
-    ))}
-  </aside>
 </DocsShell>
 
 <script>
+  // Pagefind links to headings inside summaries. Unlike hidden descendants,
+  // a visible summary target doesn't open its own details element.
+  function reveal(hash: string) {
+    const group = document.getElementById(hash.slice(1))?.closest<HTMLDetailsElement>(".operation > details");
+    if (group) group.open = true;
+  }
+  reveal(location.hash);
+  window.addEventListener("hashchange", () => reveal(location.hash));
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".operation nav a")) {
+    link.addEventListener("click", () => reveal(link.hash));
+  }
+
   // Opening a deep operation must not reset the long reference list to the first API.
   const sections = document.querySelector<HTMLElement>(".developers > .sections");
   const current = sections?.querySelector<HTMLElement>("[aria-current]");

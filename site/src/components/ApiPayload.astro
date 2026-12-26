@@ -1,0 +1,36 @@
+---
+import { exampleBody } from "../examples.ts";
+import type { Endpoint } from "../openapi.ts";
+import ApiCode from "./ApiCode.astro";
+
+interface Props {
+  readonly source: { request: string } | { status: string };
+  readonly content: Endpoint["responses"][string]["content"];
+}
+const { source, content } = Astro.props;
+const label = "request" in source ? "Request" : source.status;
+const showExample = "request" in source || source.status.startsWith("2");
+---
+{Object.entries(content).map(([type, media]) => {
+  const examples = Object.entries(media.examples);
+  const prefix = "request" in source ? `${source.request}\nContent-Type: ${type}\n\n` : "";
+  return (
+    <div class="api-payload">
+      <code>{type}</code>
+      <div class="api-pair">
+        {examples.map(([name, { value }], index) => {
+          const suffix = examples.length > 1 ? ` · ${name}` : "";
+          return (
+            <ApiCode
+              title={`Example${suffix}`}
+              label={`${label} example${suffix} · ${type}`}
+              text={prefix + exampleBody(type, value)}
+              open={showExample && index === 0}
+            />
+          );
+        })}
+        <ApiCode title="Schema" label={`${label} schema · ${type}`} text={JSON.stringify(media.schema, null, 2)} />
+      </div>
+    </div>
+  );
+})}

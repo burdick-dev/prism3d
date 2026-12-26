@@ -19,8 +19,13 @@ function text(tag: string, value: string) {
 }
 
 function link(page: Result) {
-  // Pagefind ranks the matching sections within a page by relevance.
-  const match = page.sub_results[0] ?? page;
+  // An operation's introduction can mention the same field as its collapsed
+  // parameter table. Prefer the matching definition over a link to the top.
+  const first = page.sub_results[0] ?? page;
+  const match =
+    first.url === page.url && page.url.startsWith("/developers/api/")
+      ? (page.sub_results.find((section) => section.url.endsWith("#parameters")) ?? first)
+      : first;
   const result = document.createElement("a");
   result.href = match.url;
   result.append(

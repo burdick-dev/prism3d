@@ -1,16 +1,16 @@
 filament-my-spools .filament-my-spools-search {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   width: min(410px, 100%);
 }
 filament-my-spools .filament-my-spools-search-input {
   flex: 1;
   min-width: 0;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--field);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);

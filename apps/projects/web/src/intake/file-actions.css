@@ -105,7 +105,7 @@ projects-project-detail .projects-project-detail-secondary {
 }
 
 projects-project-detail .projects-project-detail-file-chip {
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
   color: var(--ink);

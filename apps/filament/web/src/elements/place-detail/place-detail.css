@@ -10,7 +10,7 @@ filament-place-detail .filament-place-detail-spot-columns {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-place-detail .filament-place-detail-search {
@@ -21,7 +21,7 @@ filament-place-detail .filament-place-detail-search {
 filament-place-detail .filament-place-detail-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-12);
   margin: 0;
 }
 
@@ -29,8 +29,8 @@ filament-place-detail .filament-place-detail-count {
   display: flex;
   width: 150px;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
+  gap: var(--space-4);
+  padding: var(--space-12);
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
@@ -40,7 +40,7 @@ filament-place-detail .filament-place-detail-count {
 filament-place-detail .filament-place-detail-count-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   color: var(--muted);
   font: var(--type-secondary);
 }
@@ -62,21 +62,21 @@ filament-place-detail .filament-place-detail-low-dot {
 filament-place-detail .filament-place-detail-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px 20px 10px;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-20) var(--space-10);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
 }
 
 filament-place-detail .filament-place-detail-filaments {
-  gap: 4px;
+  gap: var(--space-4);
 }
 filament-place-detail .filament-place-detail-card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 filament-place-detail .filament-place-detail-card-title {
   color: var(--ink);
@@ -104,8 +104,8 @@ filament-place-detail .filament-place-detail-filament-button {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 16px;
-  padding: 6px 0;
+  gap: var(--space-16);
+  padding: var(--space-6) 0;
   border: 0;
   background: none;
   color: var(--ink);
@@ -137,20 +137,20 @@ filament-place-detail .filament-place-detail-filament-name {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 filament-place-detail .filament-place-detail-filament-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding-top: 8px;
+  gap: var(--space-12);
+  padding-top: var(--space-8);
 }
 
 filament-place-detail .filament-place-detail-spots-grid {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-place-detail .filament-place-detail-spot {
@@ -158,8 +158,8 @@ filament-place-detail .filament-place-detail-spot {
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border: 0;
   border-radius: 12px;
   background: var(--sunken);
@@ -179,7 +179,7 @@ filament-place-detail .filament-place-detail-spot.empty {
 
 filament-place-detail .filament-place-detail-spots-loose {
   display: flex;
-  gap: 12px;
+  gap: var(--space-12);
   padding: 0;
   border: 0;
   background: none;
@@ -192,10 +192,10 @@ filament-place-detail .filament-place-detail-code {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-12);
   width: 358px;
   max-width: 100%;
-  padding: 16px;
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -211,7 +211,7 @@ filament-place-detail .filament-place-detail-code-preview {
   max-width: 100%;
   aspect-ratio: 4 / 3;
   border: 1px solid #ccc;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   /* allow-raw-color: The printed place code sits on white paper in either theme. */
   background: white;
 }
@@ -220,7 +220,7 @@ filament-place-detail .filament-place-detail-climate {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
-  margin: 8px 0;
+  margin: var(--space-8) 0;
   padding: 0;
 }
 
@@ -245,7 +245,7 @@ filament-place-detail .filament-place-detail-climate-value {
 filament-place-detail .filament-place-detail-assign-results {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
   max-height: min(42dvh, 24rem);
   overflow-y: auto;
@@ -254,10 +254,10 @@ filament-place-detail .filament-place-detail-assign-results {
 filament-place-detail .filament-place-detail-assign-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   min-width: 0;
-  padding: 8px 10px;
-  border-radius: 10px;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   color: var(--ink);
   text-align: left;
@@ -284,14 +284,14 @@ filament-place-detail .filament-place-detail-chip-detail {
     flex-direction: column;
   }
   filament-place-detail .filament-place-detail-counts {
-    gap: 8px;
+    gap: var(--space-8);
   }
   filament-place-detail .filament-place-detail-count {
     width: auto;
     flex-direction: row;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-10);
     border-radius: var(--radius-pill);
   }
   filament-place-detail .filament-place-detail-count-value {

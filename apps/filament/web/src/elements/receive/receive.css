@@ -16,17 +16,17 @@ filament-receive .filament-receive-page {
 filament-receive .filament-receive-columns {
   display: grid;
   grid-template-columns: minmax(0, 582fr) minmax(0, 378fr);
-  gap: 20px;
+  gap: var(--space-20);
   align-items: start;
 }
 
 filament-receive .filament-receive-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px 16px;
+  gap: var(--space-12);
+  padding: var(--space-20) var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 
@@ -48,7 +48,7 @@ filament-receive .filament-receive-move-spot-numbers {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--space-8) var(--space-12);
 }
 
 filament-receive .filament-receive-action {
@@ -70,7 +70,7 @@ filament-receive .filament-receive-reusable-spools,
 filament-receive .filament-receive-move-spot {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   border: 0;
@@ -80,7 +80,7 @@ filament-receive .filament-receive-move-spot {
 filament-receive .filament-receive-field {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 filament-receive .filament-receive-field-value {
@@ -92,10 +92,10 @@ filament-receive .filament-receive-field-value {
 filament-receive .filament-receive-reusable-option {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--space-12);
+  padding: var(--space-12) 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 
 filament-receive .filament-receive-reusable-option:has(input:checked) {
@@ -106,7 +106,7 @@ filament-receive .filament-receive-reusable-option:has(input:checked) {
 filament-receive .filament-receive-reusable-name {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 filament-receive .filament-receive-radio {

@@ -3,7 +3,7 @@
 filament-import .filament-import-differ {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 filament-import .filament-import-value {
@@ -14,13 +14,13 @@ filament-import .filament-import-value {
 filament-import .filament-import-value-options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 filament-import .filament-import-value-option {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 filament-import .filament-import-value-text {
@@ -37,7 +37,7 @@ filament-import .filament-import-divider {
 
 filament-import .filament-import-tiles {
   display: flex;
-  gap: 12px;
+  gap: var(--space-12);
   margin: 0;
 }
 
@@ -46,8 +46,8 @@ filament-import .filament-import-tile {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px;
+  gap: var(--space-4);
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
@@ -69,7 +69,7 @@ filament-import .filament-import-here {
 filament-import .filament-import-here-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -91,7 +91,7 @@ filament-import .filament-import-over-name {
 filament-import .filament-import-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-import .filament-import-retry {
@@ -102,12 +102,12 @@ filament-import .filament-import-retry {
 @media (max-width: 719px) {
   filament-import .filament-import-body {
     overflow-wrap: anywhere;
-    gap: 16px;
+    gap: var(--space-16);
   }
 
   filament-import .filament-import-card,
   filament-import .filament-import-file {
-    padding: 16px;
+    padding: var(--space-16);
   }
 
   filament-import .filament-import-kinds,
@@ -120,14 +120,14 @@ filament-import .filament-import-retry {
   filament-import .filament-import-tiles {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: var(--space-8);
   }
 
   filament-import .filament-import-row,
   filament-import .filament-import-place,
   filament-import .filament-import-refill,
   filament-import .filament-import-differ {
-    padding: 12px;
+    padding: var(--space-12);
     border-radius: 12px;
     background: var(--sunken);
   }

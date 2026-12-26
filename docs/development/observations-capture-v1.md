@@ -53,7 +53,10 @@ or authorization for any read.
 - `Full` selects every received input in scope. `OnChange` compares the whole
   reading, including target, quality and availability. Interval sampling uses
   observation time since the last selection and keeps explicit outage and
-  recovery edges even inside the interval. No timer manufactures a value.
+  recovery edges even inside the interval. Late evidence can be selected
+  without moving the change baseline or interval timer backwards. Unchanged
+  readings advance the change baseline, not the interval timer. No timer
+  manufactures a value.
 - `select` identifies the purposes sharing this input. Only the pre-event
   buffer retains a window of readings here, capped at the configured number
   per series, oldest arrival evicted first. Off stops additions without

@@ -147,7 +147,14 @@ impl Slot {
                 edge || input.observed_at - time >= TimeDelta::seconds(i64::from(seconds.get()))
             }),
         };
-        if keep {
+        // A late edge can be worth recording, but cannot move the baseline
+        // backwards. Unchanged evidence advances the change watermark, never
+        // the interval timer (a busy stream would otherwise starve it).
+        if (keep || self.mode == Sampling::OnChange)
+            && self
+                .previous
+                .is_none_or(|(time, _)| input.observed_at >= time)
+        {
             self.previous = Some((input.observed_at, input.reading));
         }
         keep

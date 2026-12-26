@@ -327,6 +327,54 @@ async fn sparse_idle_capture_preserves_outage_and_recovery_without_suppressing_d
 }
 
 #[tokio::test]
+async fn late_changes_cannot_replace_a_newer_baseline_even_after_an_unchanged_reading() {
+    let (mut owner, _, grant) = running(Schedule::from([(
+        (Phase::Idle, Purpose::History),
+        Sampling::OnChange,
+    )]))
+    .await;
+    let history = Selection::from([Purpose::History]);
+    let changed = |t| Observation {
+        reading: Reading::Available {
+            value: Finite::new(4.0).unwrap(),
+            target: None,
+            quality: Quality::Measured,
+        },
+        ..input(1, t)
+    };
+    assert_eq!(owner.select(&grant, input(1, 90)).unwrap(), history);
+    assert_eq!(
+        owner.select(&grant, input(1, 100)).unwrap(),
+        Selection::new()
+    );
+    assert_eq!(owner.select(&grant, changed(99)).unwrap(), history);
+    assert_eq!(owner.select(&grant, changed(101)).unwrap(), history);
+}
+
+#[tokio::test]
+async fn a_late_sample_does_not_hide_recovery_after_a_newer_outage() {
+    let interval = Sampling::IntervalSeconds(NonZeroU32::new(60).unwrap());
+    let (mut owner, _, grant) = running(Schedule::from([(
+        (Phase::Idle, Purpose::History),
+        interval,
+    )]))
+    .await;
+    let history = Selection::from([Purpose::History]);
+    let down = Observation {
+        reading: Reading::Unavailable,
+        ..input(1, 100)
+    };
+    assert_eq!(owner.select(&grant, down).unwrap(), history);
+    assert_eq!(owner.select(&grant, input(1, 99)).unwrap(), history);
+    assert_eq!(owner.select(&grant, input(1, 101)).unwrap(), history);
+    assert_eq!(
+        owner.select(&grant, input(1, 160)).unwrap(),
+        Selection::new()
+    );
+    assert_eq!(owner.select(&grant, input(1, 161)).unwrap(), history);
+}
+
+#[tokio::test]
 async fn on_change_includes_target_quality_and_explicit_unavailability() {
     let (mut owner, admin, grant) = running(Schedule::from([(
         (Phase::Idle, Purpose::History),

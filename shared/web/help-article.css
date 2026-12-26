@@ -39,7 +39,7 @@
 
 .help-article a:where(:not(.link-chip, .external-link)) {
   color: inherit;
-  font-weight: 500;
+  font: var(--type-body-strong);
   text-decoration: underline;
   text-underline-offset: 0.125rem;
 }
@@ -77,6 +77,7 @@
 }
 
 .help-article code {
+  /* allow-raw-type: Help uses 13/20 monospace for inline examples and code blocks. */
   font:
     0.8125rem / 1.25rem ui-monospace,
     monospace;

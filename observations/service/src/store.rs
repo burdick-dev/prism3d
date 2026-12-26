@@ -88,7 +88,18 @@ impl Store {
             }
             (Pool::Postgres(pool), Mode::Write) => {
                 lineage.lock_shared();
-                Transaction::Postgres(pool.begin().await?)
+                let mut tx = pool.begin().await?;
+                // Match SQLite's busy timeout. A dispatched publication can
+                // retain a Filament guard even after its caller disconnects.
+                // Bound server-side waits without dropping a COMMIT future.
+                let timeout = Query::select()
+                    .expr(Expr::cust(
+                        "pg_catalog.set_config('statement_timeout', '5s', true)",
+                    ))
+                    .take();
+                let _: (String,) =
+                    fetch!(tx, || sea_query::PostgresQueryBuilder, timeout, fetch_one);
+                Transaction::Postgres(tx)
             }
         };
         let saved: Option<(Uuid, Uuid)> = with_backend!(&mut tx, |conn, builder| {
@@ -101,6 +112,7 @@ impl Store {
     }
 }
 
+mod dryer;
 mod read;
 mod record;
 mod start;
@@ -111,6 +123,8 @@ pub use start::StartError;
 const SERIES: &str = "observation_series";
 const SOURCES: &str = "observation_sources";
 const SAMPLES: &str = "observations";
+const STREAMS: &str = "dryer_streams";
+const INPUTS: &str = "dryer_inputs";
 
 fn capability(kind: Capability) -> &'static str {
     match kind {
@@ -150,15 +164,21 @@ impl Journal {
 }
 
 fn totals(series: Series) -> SelectStatement {
-    let counts = series_row(series)
-        .columns(["id", "tail", "replay_floor"])
-        .take();
+    journal_totals(series_row(series), SAMPLES, "series_id")
+}
+
+fn journal_totals(
+    mut stream: SelectStatement,
+    table: &'static str,
+    key: &'static str,
+) -> SelectStatement {
+    let counts = stream.columns(["id", "tail", "replay_floor"]).take();
     Query::select()
         .expr_as(Expr::col("tail").max().if_null(0_i64), "tail")
         .expr_as(Expr::col("replay_floor").max().if_null(0_i64), "floor")
         .expr_as(Expr::col("position").count(), "retained")
         .expr_as(Expr::col("position").max().if_null(0_i64), "last")
         .from_subquery(counts, "s")
-        .left_join(SAMPLES, Expr::col("series_id").equals(("s", "id")))
+        .left_join(table, Expr::col(key).equals(("s", "id")))
         .take()
 }

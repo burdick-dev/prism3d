@@ -5,9 +5,6 @@ printers-camera .printers-camera-floating {
   background: var(--scrim);
   box-shadow: 0 0.75rem 1.75rem color-mix(in srgb, var(--ink) 25%, transparent);
   --camera-overlay-inset: clamp(var(--space-6), 2.5cqi, var(--space-16));
-  --camera-name-size: clamp(0.6875rem, 2.8cqi, 1rem);
-  --camera-headline-size: clamp(0.8rem, 3.7cqi, 1.4rem);
-  --camera-detail-size: clamp(0.625rem, 2.5cqi, 0.875rem);
   --camera-light-size: clamp(1.75rem, 9cqi, 3.25rem);
   --floating-control-size: clamp(1.5rem, 6.6cqi, 2.4rem);
   --floating-control-gap: clamp(var(--space-4), 1.8cqi, var(--space-12));
@@ -127,13 +124,12 @@ printers-camera .printers-camera-identity-pill {
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--scrim) 83%, transparent);
   color: var(--on-scrim);
-  font-size: var(--camera-name-size, 0.875rem);
+  font: var(--type-body-strong);
   white-space: nowrap;
 }
 
 printers-camera .printers-camera-identity-name {
-  font-size: inherit;
-  font-weight: 650;
+  font: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -144,7 +140,7 @@ printers-camera .printers-camera-identity-pill:has(.printers-camera-identity-nam
 }
 
 printers-camera .printers-camera-identity-state {
-  font-size: 0.9em;
+  font: var(--type-secondary);
   color: color-mix(in srgb, var(--on-scrim) 90%, transparent);
 }
 
@@ -182,12 +178,11 @@ printers-camera .printers-camera-print-detail {
 }
 
 printers-camera .printers-camera-print-headline {
-  font-size: var(--camera-headline-size, 1.125rem);
-  font-weight: 650;
+  font: var(--type-card-title);
 }
 
 printers-camera .printers-camera-print-detail {
-  font-size: var(--camera-detail-size, 0.75rem);
+  font: var(--type-secondary);
   color: color-mix(in srgb, var(--on-scrim) 90%, transparent);
 }
 
@@ -224,5 +219,43 @@ printers-camera .printers-camera-print-bar {
 @media (pointer: coarse) {
   printers-camera .printers-camera-identity {
     max-inline-size: calc(100% - var(--camera-identity-clearance, 10.5rem));
+  }
+}
+
+printers-camera .printers-camera-tile {
+  container: camera-tile / inline-size;
+}
+
+/* At large text sizes leave room for the identity and notice above the job details.
+   The three icon-only targets still have the full 44px phone hit area. */
+@container camera-tile (width < 18rem) {
+  printers-camera .printers-camera-feed {
+    --camera-overlay-inset: var(--space-6);
+    --tile-target: 44px;
+    --camera-identity-clearance: calc(3 * (var(--tile-target) + var(--camera-overlay-inset)));
+  }
+
+  printers-camera .printers-camera-identity {
+    gap: var(--space-2);
+  }
+
+  printers-camera .printers-camera-identity-pill {
+    gap: var(--space-4);
+    padding-inline: var(--space-6);
+  }
+
+  printers-camera .printers-camera-tile-action,
+  printers-camera .printers-camera-notice {
+    min-width: var(--tile-target);
+    min-height: var(--tile-target);
+  }
+
+  printers-camera .printers-camera-tile-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  printers-camera .printers-camera-notice::before {
+    inset-block: var(--space-4);
   }
 }

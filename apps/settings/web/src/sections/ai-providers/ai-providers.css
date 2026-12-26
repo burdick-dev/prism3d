@@ -33,7 +33,7 @@ settings-page .settings-page-ai-input {
 
 settings-page .settings-page-ai-hint {
   color: var(--muted);
-  font-size: 0.85rem;
+  font: var(--type-body);
 }
 
 settings-page .settings-page-ai-banner {
@@ -93,7 +93,7 @@ settings-page .settings-page-ai-row-name {
 }
 
 settings-page .settings-page-ai-address {
-  font-family: monospace;
+  font: var(--type-body);
   overflow-wrap: anywhere;
 }
 
@@ -147,7 +147,7 @@ settings-page .settings-page-ai-link-button[aria-disabled="true"] {
 settings-page .settings-page-ai-eyebrow {
   margin: 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font: var(--type-secondary);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -166,7 +166,7 @@ settings-page .settings-page-ai-dialog {
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--scrim) 18%, transparent);
 }
 
 settings-page .settings-page-ai-dialog::backdrop {
@@ -180,14 +180,13 @@ settings-page .settings-page-ai-dialog-body {
 }
 
 settings-page .settings-page-ai-dialog-title {
-  font-size: 1.35rem;
-  font-weight: 620;
+  font: var(--type-headline);
 }
 
 settings-page .settings-page-ai-dialog-copy {
   margin: 0;
   color: var(--muted);
-  line-height: 1.5;
+  font: var(--type-body);
 }
 
 settings-page .settings-page-ai-dialog-actions {

@@ -44,6 +44,8 @@ The colors, type, spacing and radius come from the Foundations page in the Prism
 | `--family-purple` | `#8e4ec6` | same | The filament catalog's color filter dot for purple |
 | `--family-black` | `#111111` | same | The filament catalog's color filter dot for black |
 | `--family-white` | `#f4f4f4` | same | The filament catalog's color filter dot for white |
+| `--accent-hover` | `#414d60` | `#d0d7e1` | Hover on a primary action or checked control. Also the pressed track of an off switch. |
+| `--accent-pressed` | `#515f74` | `#b6c1d0` | Pressed primary action or checked control. Also the hover track of an off switch. |
 
 <!-- tokens:color:end -->
 
@@ -68,6 +70,8 @@ Figtree, self-hosted from `@fontsource-variable/figtree`, so the workshop needs 
 | `--type-label` | 600 | 11 / 14 | Labels, uppercase with 0.06em tracking |
 | `--type-reading` | 600 | 22 / 26 | A temperature or other reading |
 | `--type-reading-small` | 600 | 16 / 20 | A reading in a dense card |
+| `--type-checkbox-label` | 400 | 14 / 17 | Checkbox labels beside an 18px box. |
+| `--type-secondary-bold` | 700 | 12 / 16 | Selected fleet status labels in tiles and pills. |
 
 <!-- tokens:type:end -->
 

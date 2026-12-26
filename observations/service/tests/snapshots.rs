@@ -7,14 +7,17 @@ use prism3d_contracts::observations::measurements_v1::{
     bind_reader,
 };
 use prism3d_contracts::snapshots_v1::{
-    DatabaseFormat, History, Module, OwnerAction, OwnerImage, OwnerVersion, SchemaVersion,
-    SnapshotError, SnapshotKey,
+    DatabaseFormat, ExternalRequirement, History, Module, OwnerAction, OwnerImage, OwnerVersion,
+    SchemaVersion, SnapshotError, SnapshotKey,
 };
 use prism3d_observations::{Observations, StartError};
 use prism3d_snapshots::{Config, Participant};
 use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
 use uuid::Uuid;
+
+#[path = "snapshots/dryer.rs"]
+mod dryer;
 
 fn point() -> SnapshotKey {
     SnapshotKey {
@@ -40,7 +43,7 @@ fn participant(owner: &Observations, directory: &TempDir) -> Participant {
     owner.snapshot(Config {
         namespace: Uuid::from_u128(4).into(),
         directory: directory.path().canonicalize().unwrap(),
-        requirements: Vec::new(),
+        requirements: vec![ExternalRequirement::Data(Uuid::from_u128(16).into())],
     })
 }
 
@@ -62,9 +65,13 @@ async fn capture(owner: &Participant, format: DatabaseFormat) -> OwnerImage {
     assert_eq!(image.owner.module, Module::Observations);
     assert_eq!(image.owner.namespace, Uuid::from_u128(4).into());
     assert_eq!(image.image.owner_version, OwnerVersion(1));
-    assert_eq!(image.image.schema_version, SchemaVersion(1));
+    assert_eq!(image.image.schema_version, SchemaVersion(2));
     assert_eq!(image.image.format, format);
     assert!(report.objects.is_empty());
+    assert_eq!(
+        report.requirements,
+        [ExternalRequirement::Data(Uuid::from_u128(16).into())]
+    );
     image
 }
 
@@ -132,6 +139,8 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
         writer.submit(&producer, sample(9, 100, 21.5)).await,
         Ok(WriteOutcome::Committed)
     );
+    let before = dryer::at_capture();
+    dryer::submit(owner, before.input).await;
 
     let directory = private_directory();
     let first = participant(owner, &directory);
@@ -141,6 +150,9 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
         writer.submit(&producer, sample(10, 101, 25.0)).await,
         Ok(WriteOutcome::Committed)
     );
+    let after = dryer::after_capture();
+    dryer::submit(owner, after.input).await;
+    dryer::check_replay(owner, &[before, after]).await;
 
     let key = point();
     let stale = first.grant(key, OwnerAction::Open(image));
@@ -150,7 +162,7 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
         rebound.port.open_image(&stale, key, image).await.err(),
         Some(SnapshotError::Forbidden)
     );
-    // Retrying capture must not replace the sealed cut with the later reading.
+    // Retrying capture must not replace the sealed cut with the later writes.
     let retry = rebound.grant(key, OwnerAction::Capture);
     assert_eq!(
         rebound.port.capture(&retry, key).await,
@@ -221,10 +233,11 @@ async fn check_cut(copy: &Observations) {
         copy.active_generation(series().source).await,
         Ok(Some(series().generation))
     );
+    dryer::check_replay(copy, &[dryer::at_capture()]).await;
 }
 
 #[tokio::test]
-async fn sqlite_private_backup_keeps_only_the_reading_at_capture() {
+async fn sqlite_private_backup_keeps_only_the_reading_and_dryer_input_at_capture() {
     let db = tempfile::tempdir().unwrap();
     let path = db.path().join("live.db");
     let owner = Observations::sqlite(&path, point().history).await.unwrap();
@@ -290,13 +303,15 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
     restore!("observation_sources");
     restore!("observation_series");
     restore!("observations");
+    restore!("dryer_streams");
+    restore!("dryer_inputs");
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     db
 }
 
 #[tokio::test]
-async fn postgres_private_export_keeps_only_the_reading_at_capture() {
+async fn postgres_private_export_keeps_only_the_reading_and_dryer_input_at_capture() {
     let db = test_support::postgres().await;
     let owner = Observations::postgres(&db.url, point().history)
         .await

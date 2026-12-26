@@ -91,7 +91,6 @@ printers-timelapses .printers-timelapses-select {
   border-radius: var(--radius-lg);
   padding: var(--space-10) var(--space-24);
   font: var(--type-body-strong);
-  font-weight: 600;
   min-height: 2.5rem;
   max-width: 100%;
 }
@@ -213,8 +212,7 @@ printers-timelapses .printers-timelapses-thumbnail-play {
 }
 
 printers-timelapses .printers-timelapses-source {
-  font: var(--type-secondary);
-  font-weight: 600;
+  font: var(--type-secondary-bold);
   color: var(--status-finished);
 }
 
@@ -238,7 +236,7 @@ printers-timelapses .printers-timelapses-mode {
   grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
   align-items: center;
   gap: var(--space-12);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 printers-timelapses .printers-timelapses-progress {

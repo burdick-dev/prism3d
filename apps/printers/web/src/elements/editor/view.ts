@@ -40,9 +40,9 @@ type Field = {
 export function field(id: string, options: Field) {
   const { label, name, value, initial, hint, placeholder, required, secret, maxlength, invalid, input } = options;
   const hintId = `${id}-${name}-hint`;
-  return html`<div class="printers-editor-field">
+  return html`<div class="text-field">
     <label for=${`${id}-${name}`}>${label}</label>
-    <input class="printers-editor-input" id=${`${id}-${name}`} name=${name} type=${secret ? "password" : "text"}
+    <input id=${`${id}-${name}`} name=${name} type=${secret ? "password" : "text"}
       .value=${value === undefined ? (initial ?? "") : live(value)} ?required=${required}
       maxlength=${maxlength ?? nothing} placeholder=${placeholder ?? nothing}
       autocomplete=${secret ? "off" : (options.autocomplete ?? nothing)}

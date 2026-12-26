@@ -80,9 +80,9 @@ export function gridFields(grid: GridDraft, change: (grid: GridDraft) => void, s
   ${
     grid.enabled
       ? html`<div class="${scope}-place-fields spool-form-row">
-    <label class=${`${scope}-field`}><span>Columns</span><input class=${`${scope}-input`} inputmode="numeric" .value=${grid.columns}
+    <label class="text-field ${scope}-field"><span>Columns</span><input inputmode="numeric" .value=${grid.columns}
       @input=${(event: Event) => change({ ...grid, columns: inputValue(event) })} /></label>
-    <label class=${`${scope}-field`}><span>Rows</span><input class=${`${scope}-input`} inputmode="numeric" .value=${grid.rows}
+    <label class="text-field ${scope}-field"><span>Rows</span><input inputmode="numeric" .value=${grid.rows}
       @input=${(event: Event) => change({ ...grid, rows: inputValue(event) })} /></label>
   </div>
   <p class="${scope}-note spool-note">

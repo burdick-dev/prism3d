@@ -208,8 +208,13 @@ in the output, not gated. The inventory distinguishes published tags from intern
 
 Native controls inside Lit templates have no standalone tag. Map examples of shared and overridden
 styles separately with [`checkControls`](../../e2e/apps/figma/controls.ts). It measures the same
-control with and without keyboard focus, with `disabled`, and with both `checked` or `aria-checked`
-values as applicable. These states check appearance, not permission or interaction behavior.
+control at rest, on hover, during a press, with keyboard focus and with `disabled`. Check both
+`checked` or `aria-checked` values where applicable. These states check appearance, not permissions.
+
+Hover and press use the real pointer, not classes or synthetic events. Check `:hover` before
+mouse down and `:active` while held. Release off the control and its label, even if a measurement
+fails, so a comparison cannot submit a form or change a selection. Move the pointer away before
+checking keyboard focus. A text field can also match `:focus-visible` during a press.
 
 | Owner mapping | Design coverage |
 | --- | --- |
@@ -217,13 +222,21 @@ values as applicable. These states check appearance, not permission or interacti
 | [Help](../../e2e/apps/help/figma.browser.ts) | Article and library retries: primary and secondary Action; search Field and article link Chip |
 | [Printers](../../e2e/apps/printers/figma.browser.ts) | Fleet, local and Prusa editors, camera settings and timelapses: Action, Field, Checkbox, Toggle, Chip. Fleet status filters, card surface and identity, Wi-Fi Status chip and detail Reading tiles |
 | [Projects](../../e2e/apps/projects/figma.browser.ts) | Import and detail: Action, Field, Checkbox, Chip and file type Badge |
-| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, member grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
+| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, release updates, member grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
 
 This samples each control, not every place an app uses it. Production has no controls. Compact
 printer cards have no summary readings, so neither summary tile is mapped. The suite measures
 the checked tick's size and paint; in forced colors the browser draws the native checkbox
 instead. An input with no wrapping label has no group to measure; an ARIA name alone has no text
 layer. Missing parts are reported, not replaced by test markup.
+
+The [Field master](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1077)
+shows a 320 px example, not a maximum. Check the wrapping label and input with 320 px of
+available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=505-5615)
+and [printer editor](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=493-7055)
+resize the field. Check entered [search queries](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=491-3785)
+and [snapshot names](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=695-12456)
+in ink separately from the muted empty state.
 
 The isolated fleet reserves the workshop sidebar and page insets, not a fixed card width.
 At 390, 820, 1280 and 1920 px the real grid produces 358, 376, 480 and 526⅔ px tracks.

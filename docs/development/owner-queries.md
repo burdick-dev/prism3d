@@ -20,6 +20,9 @@ snapshot, including scoped replay counts and page rows. PostgreSQL uses
 read-only repeatable read for this and `FOR SHARE` on the owner row through
 each mutation. SQLite inspects its schema before enabling WAL and reserves
 the writer with `BEGIN IMMEDIATE` before checking lineage for a mutation.
+PostgreSQL sets a transaction-local five-second statement timeout on writes
+so a blocked source or lineage lock cannot indefinitely hold a dryer assignment.
+Single-series and paired dryer replay use the same receipt and interval checks.
 Use the owning tests to prove the result, not a snapshot of emitted SQL. For
 example, Filament's inventory suite checks fractional weights in `RETURNING`,
 catalog JSON and rollback when a history insert fails. Its owner-boundary suite

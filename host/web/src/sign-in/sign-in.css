@@ -6,7 +6,7 @@ prism3d-sign-in,
   place-items: center;
   padding: var(--space-24);
   color: var(--ink);
-  font: 1rem var(--font);
+  font: var(--type-body);
 }
 
 prism3d-sign-in,
@@ -34,14 +34,12 @@ prism3d-sign-in .gate-card :is(h1, p),
 
 prism3d-sign-in .gate-card h1,
 #root > .gate > .gate-card > h1 {
-  font-size: 2rem;
-  font-weight: 620;
+  font: var(--type-page-title);
 }
 
 prism3d-sign-in .brand-name {
   color: var(--accent);
-  font-weight: 600;
-  font-size: 0.85rem;
+  font: var(--type-body-strong);
 }
 
 prism3d-sign-in .gate-card > p:not(.banner, .brand-name),
@@ -63,13 +61,13 @@ prism3d-sign-in .continue {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: var(--space-12) var(--space-16);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 prism3d-sign-in .join summary {
   cursor: pointer;
   color: var(--accent);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 prism3d-sign-in .join[open] summary {
@@ -89,7 +87,7 @@ prism3d-sign-in .join-form label {
   display: grid;
   gap: var(--space-6);
   color: var(--muted);
-  font-size: 0.9rem;
+  font: var(--type-body);
 }
 
 prism3d-sign-in .join-form input:not([type="hidden"]) {
@@ -115,8 +113,6 @@ prism3d-sign-in .gate-card .banner {
 
 prism3d-sign-in button.continue {
   width: 100%;
-  font: inherit;
-  font-weight: 600;
   cursor: pointer;
 }
 

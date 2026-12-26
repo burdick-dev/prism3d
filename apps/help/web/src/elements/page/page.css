@@ -80,10 +80,6 @@ help-page .help-page-retry {
   min-height: 2.5rem;
 }
 
-help-page .help-page-retry:not(:disabled):hover {
-  background: var(--sunken);
-}
-
 help-page .help-page-book {
   --disc-size: 2.75rem;
   --book-size: 1.125rem;

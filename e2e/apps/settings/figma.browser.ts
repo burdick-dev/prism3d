@@ -19,12 +19,23 @@ async function includeOwners(page: Page, ...owners: ("printers" | "filament")[])
   }, owners);
 }
 
-test("the sign-in policy switch uses the shared Figma toggle", async ({ page }) => {
-  await openSettings(page, "admin");
-  // Unlike the theme radios, this is a switch with the shared track and thumb.
-  await checkControls(page, "settings-sign-in", {
-    toggle: page.getByRole("switch", { name: "Require sign-in" }),
-  });
+test("measuring the sign-in and release switches leaves policy and consent unchanged", async ({ page }) => {
+  await page.route("**/api/settings/release-updates", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { enabled: false, installed: "2026.1.0", result: null } })
+      : route.fallback(),
+  );
+  const unexpected = await openSettings(page, "admin");
+  const policy = page.getByRole("switch", { name: "Require sign-in" });
+  await checkControls(page, "settings-sign-in", { toggle: policy });
+  await expect(policy).toBeChecked();
+  const releases = page.getByRole("region", { name: "Release updates" });
+  const toggle = releases.getByRole("switch", { name: "Check for new releases" });
+  await expect(toggle).toBeEnabled();
+  await checkControls(page, "settings-release-updates", { toggle });
+  await expect(toggle).not.toBeChecked();
+  await expect(releases.getByRole("button", { name: "Turn on" })).toHaveCount(0);
+  expect(unexpected).toEqual([]);
 });
 
 test("member access matches the Figma actions and checkbox", async ({ page }) => {

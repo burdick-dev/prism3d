@@ -624,6 +624,68 @@ async fn admission(db: &Fixture) {
     drop(owner);
 }
 
+async fn seed_measurements(db: &Fixture) {
+    let s = series();
+    // Simulate the shipped schema, not a current database with tables removed.
+    macro_rules! seed {
+        ($conn:expr, $dir:literal) => {{
+            sqlx::migrate!($dir).run_to(1, &mut *$conn).await.unwrap();
+            sqlx::query("insert into observation_owner values (1, $1, $2)")
+                .bind(Uuid::from(history().installation))
+                .bind(Uuid::from(history().timeline))
+                .execute(&mut *$conn)
+                .await
+                .unwrap();
+            sqlx::query("insert into observation_sources values ($1, $2, true)")
+                .bind(Uuid::from(s.source))
+                .bind(Uuid::from(s.generation))
+                .execute(&mut *$conn)
+                .await
+                .unwrap();
+        }};
+    }
+    match db {
+        Fixture::Local(dir) => {
+            let mut conn = SqliteConnectOptions::new()
+                .filename(dir.path().join("owner.db"))
+                .create_if_missing(true)
+                .connect()
+                .await
+                .unwrap();
+            seed!(&mut conn, "./migrations/sqlite");
+        }
+        Fixture::Server(db) => {
+            let mut conn = db.pool.acquire().await.unwrap();
+            seed!(conn, "./migrations/postgres");
+        }
+    }
+}
+
+async fn upgrade(db: &Fixture) {
+    seed_measurements(db).await;
+    let s = series();
+    let foreign = History {
+        timeline: id(909),
+        ..history()
+    };
+    assert!(matches!(
+        db.open(foreign).await,
+        Err(StartError::DifferentHistory)
+    ));
+    let upgraded = db.open(history()).await.unwrap();
+    assert_eq!(
+        upgraded.active_generation(s.source).await,
+        Ok(Some(s.generation))
+    );
+    drop(upgraded);
+    db.change("drop table dryer_inputs").await;
+    db.change("drop table dryer_streams").await;
+    assert!(matches!(
+        db.open(history()).await,
+        Err(StartError::DifferentHistory)
+    ));
+}
+
 async fn missing_table(db: &Fixture) {
     drop(db.open(history()).await.unwrap());
     db.change("drop table observations").await;
@@ -793,6 +855,11 @@ macro_rules! both {
 }
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    upgrade,
+    sqlite_upgrades_measurements,
+    postgres_upgrades_measurements
+);
 both!(
     divergent_history,
     sqlite_rejects_old_timeline,

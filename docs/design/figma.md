@@ -55,15 +55,12 @@ key field does not make a hosted service shared.
 - Compare affected instances and variants with the before state. Check fixed and
   content-sized instances, including long labels. A stable instance count does not
   prove the layout stayed intact. Remove temporary inspection frames you created.
-- Leave these differences alone unless the task explicitly addresses them. Recheck the
-  live master first; `text: null` in the export means no assigned style, not permission
-  to pick the nearest one.
-
-  | Master | What to preserve |
-  | --- | --- |
-  | [Checkbox](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=393-258) | Labels use Figtree Regular 14 with automatic line height. Applying Body (14/20) raises the control height from 18 to 20 px. |
-  | [Fleet status](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1076) | Selected labels use Bold 12/16. Secondary has the same size and line height but is Regular. |
-  | Action, Field, Toggle and Checkbox | The drawn states are default, focus and disabled. Do not invent hover or pressed variants as part of cleanup. |
+- Check default, hover, pressed, focus and disabled for each Action kind, Field and
+  both selections of Toggle and Checkbox. Pressed is a held press, not a selection
+  change. Keep the focus ring visible when pressing a focused field.
+- Preserve the [Checkbox](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=393-258)
+  label style and its 18 px single-line control height. For [Fleet status](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1076),
+  check selected and unselected label styles on both pills and tiles.
 
 ## Hand off the change
 

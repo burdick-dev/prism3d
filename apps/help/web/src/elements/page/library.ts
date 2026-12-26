@@ -80,7 +80,7 @@ class HelpLibrary extends LitElement {
   }
 
   #searchBox(label: string) {
-    return html`<input class="help-page-search" type="search" placeholder="Search help" aria-label=${label}
+    return html`<input class="text-field" type="search" placeholder="Search help" aria-label=${label}
       .value=${this.#query} @input=${this.#filter} @keydown=${this.#openFirst} />`;
   }
 

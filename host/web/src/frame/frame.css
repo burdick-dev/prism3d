@@ -29,8 +29,7 @@ prism3d-frame > .sidebar {
   align-items: center;
   gap: var(--space-8);
   padding-inline-start: var(--space-6);
-  font-weight: 600;
-  font-size: 1.125rem;
+  font: var(--type-card-title);
 }
 
 .sidebar-mark {
@@ -40,7 +39,7 @@ prism3d-frame > .sidebar {
 }
 
 .sidebar-brand[data-product="filament"] {
-  font-size: 0.9375rem;
+  font: var(--type-reading-small);
 }
 
 .sidebar-links {
@@ -51,6 +50,7 @@ prism3d-frame > .sidebar {
 
 .sidebar-link {
   display: flex;
+  font: var(--type-body);
   align-items: center;
   gap: var(--space-12);
   min-height: 2.75rem;
@@ -63,7 +63,7 @@ prism3d-frame > .sidebar {
 .sidebar-link[aria-current="page"] {
   background: var(--sunken);
   color: var(--ink);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 .sidebar-width-button,
@@ -246,7 +246,7 @@ prism3d-frame > .sidebar {
   }
 
   .sidebar-brand[data-product="filament"] {
-    font-size: 1.0625rem;
+    font: var(--type-card-title);
   }
 
   .sidebar-width-button,

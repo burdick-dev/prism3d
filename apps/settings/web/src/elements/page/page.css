@@ -60,7 +60,7 @@ settings-page .settings-page-category[aria-current="page"] {
 
 settings-page .settings-page-category[aria-current="page"] {
   border-color: var(--accent);
-  font-weight: 500;
+  font: var(--type-body-strong);
 }
 
 settings-page .settings-page-category:focus-visible {

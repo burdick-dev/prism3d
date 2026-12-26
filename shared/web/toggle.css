@@ -25,6 +25,22 @@ button.switch[aria-checked="true"] {
   color: var(--on-accent);
 }
 
+button.switch:enabled:hover {
+  background: var(--accent-pressed);
+}
+
+button.switch:enabled:active {
+  background: var(--accent-hover);
+}
+
+button.switch[aria-checked="true"]:enabled:hover {
+  background: var(--accent-hover);
+}
+
+button.switch[aria-checked="true"]:enabled:active {
+  background: var(--accent-pressed);
+}
+
 button.switch:disabled {
   background: var(--sunken);
   color: var(--muted);

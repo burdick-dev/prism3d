@@ -33,7 +33,7 @@ printers-controls .printers-controls-move-panel[data-below] {
 
 printers-controls .printers-controls-move-title {
   margin: 0 0 var(--space-12);
-  font-size: 0.95rem;
+  font: var(--type-reading-small);
   text-align: center;
 }
 
@@ -52,8 +52,7 @@ printers-controls .printers-controls-move-pad {
 
 printers-controls .printers-controls-move-axis {
   justify-self: center;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font: var(--type-secondary-bold);
   color: var(--muted);
 }
 
@@ -65,8 +64,7 @@ printers-controls .printers-controls-move-arrow {
   border-radius: var(--radius-md);
   background: var(--sunken);
   color: var(--ink);
-  font: inherit;
-  font-size: 1rem;
+  font: var(--type-reading-small);
   cursor: pointer;
 }
 
@@ -88,7 +86,7 @@ printers-controls .printers-controls-move-arrow[aria-disabled="true"] {
 
 printers-controls .printers-controls-move-note {
   margin: var(--space-10) 0 0;
-  font-size: 0.8rem;
+  font: var(--type-secondary);
   color: var(--muted);
   text-align: center;
 }
@@ -105,8 +103,7 @@ printers-controls .printers-controls-move-steps {
 printers-controls .printers-controls-move-legend {
   margin-bottom: var(--space-6);
   padding: 0;
-  font-size: 0.7rem;
-  font-weight: 600;
+  font: var(--type-label);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--muted);
@@ -118,8 +115,8 @@ printers-controls .printers-controls-move-step {
   border-radius: var(--radius-md);
   background: var(--sunken);
   color: var(--ink);
+  font: var(--type-secondary);
   font-variant-numeric: tabular-nums;
-  font-size: 0.8rem;
   cursor: pointer;
 }
 

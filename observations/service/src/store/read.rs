@@ -6,6 +6,7 @@ use prism3d_contracts::observations::measurements_v1::{
     ReplayPage, ReplayWindow, SourceGeneration, SourceId, TimeRange, VERSION,
 };
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
+use sqlx::{FromRow, postgres::PgRow, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
@@ -22,15 +23,34 @@ fn at(time: DateTime<Utc>) -> Expr {
 }
 
 fn scoped(scope: BindingScope) -> SelectStatement {
-    let timestamp = || Expr::tuple([Expr::col("observed_seconds"), Expr::col("nanos")]);
     let mut rows = Query::select();
-    rows.from(SAMPLES)
-        .and_where(Expr::col("series_id").in_subquery(series_row(scope.series).column("id").take()))
-        .and_where(timestamp().gte(at(scope.from)));
-    if let Some(end) = scope.until {
+    rows.from(SAMPLES).and_where(
+        Expr::col("series_id").in_subquery(series_row(scope.series).column("id").take()),
+    );
+    in_interval(rows, scope.from, scope.until)
+}
+
+pub(super) fn in_interval(
+    mut rows: SelectStatement,
+    from: DateTime<Utc>,
+    until: Option<DateTime<Utc>>,
+) -> SelectStatement {
+    let timestamp = || Expr::tuple([Expr::col("observed_seconds"), Expr::col("nanos")]);
+    rows.and_where(timestamp().gte(at(from)));
+    if let Some(end) = until {
         rows.and_where(timestamp().lt(at(end)));
     }
     rows
+}
+
+fn visible_counts(mut rows: SelectStatement, floor: i64) -> SelectStatement {
+    rows.expr(Expr::col("position").count())
+        .expr(
+            Expr::case(Expr::col("position").lte(floor), 1)
+                .finally(Option::<i32>::None)
+                .count(),
+        )
+        .take()
 }
 
 fn unavailable(error: Failure) -> ReadError {
@@ -136,28 +156,26 @@ impl Store {
 
     // The immutable journal retains receipts even after replay expiry. Verify
     // the internal sequence before projecting positions visible to this grant.
-    async fn page(
+    pub(super) async fn page<T>(
         &self,
-        scope: BindingScope,
+        totals: SelectStatement,
+        mut scoped: SelectStatement,
+        evidence: &[&'static str],
         offset: u64,
         limit: u64,
-    ) -> Result<Option<(i64, i64, Vec<Record>)>, Failure> {
+    ) -> Result<Option<(i64, i64, Vec<T>)>, Failure>
+    where
+        T: Send + Unpin + for<'r> FromRow<'r, PgRow> + for<'r> FromRow<'r, SqliteRow>,
+    {
         with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
-            let counts: Journal = fetch!(tx, builder, super::totals(scope.series), fetch_one);
+            let counts: Journal = fetch!(tx, builder, totals, fetch_one);
             if !counts.complete_through(counts.tail) {
                 return Ok(None);
             }
-            let visible = scoped(scope)
-                .expr(Expr::col("position").count())
-                .expr(
-                    Expr::case(Expr::col("position").lte(counts.floor), 1)
-                        .finally(Option::<i32>::None)
-                        .count(),
-                )
-                .take();
+            let visible = visible_counts(scoped.clone(), counts.floor);
             let (tail, floor) = fetch!(tx, builder, visible, fetch_one);
-            let page = scoped(scope)
-                .columns(EVIDENCE)
+            let page = scoped
+                .columns(evidence.iter().copied())
                 .order_by("position", Order::Asc)
                 .offset(offset)
                 .limit(limit)
@@ -186,7 +204,13 @@ impl Store {
             return Err(ReplayError::Ahead);
         }
         let (tail, floor, rows) = self
-            .page(scope, start, limit.get().into())
+            .page::<Record>(
+                super::totals(scope.series),
+                scoped(scope),
+                &EVIDENCE,
+                start,
+                limit.get().into(),
+            )
             .await
             .map_err(|error| match error {
                 Failure::Diverged => ReplayError::DifferentHistory,

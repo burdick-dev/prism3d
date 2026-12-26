@@ -62,6 +62,8 @@ When enabled, Observations can retain a losslessly compressed capture linked to 
 
 [Storage](0029-managed-storage.md) holds archive bytes at the selected location. Observations owns the session link, capture metadata and retention decision. It verifies the stored object before marking a capture complete and releases its reference when the archive expires. The time-series database remains local when using SQLite, even if archives go to a NAS or bucket.
 
+Budget for a whole unpublished capture, not just the last chunk. In the [archive interruption trial](../development/observations-benchmark.md#archive-publication-after-writer-exit), all 431,048 print readings decoded before publication, and the staged files occupied as many bytes as the published archive. Independently decodable chunks limit the damage from a broken chunk, not the cost of an interrupted finalization. A readable set of files is not evidence that the owner committed a complete session.
+
 A capture profile can select a [storage policy](0029-managed-storage.md#automatic-storage-tiering) for its archives. Only finalized archives are eligible for automatic moves. Observations retains the same object ID across tiers, so moving an archive requires neither rewriting the print record nor downsampling the capture.
 
 Machines owns the [print recording threshold](../development/README.md#print-history-recording-policy). Capturing warm-up readings provisionally does not qualify an attempt as a recorded print. Attach an archive only to a verified session that meets the configured policy. The archive format and default limits are not decided here.
@@ -69,6 +71,8 @@ Machines owns the [print recording threshold](../development/README.md#print-his
 ### Inputs to automations
 
 Graph samples are not a recovery log. When an automation needs finer detail, Observations preserves the ordered inputs it needs, including outages, with stable identities and a bounded recovery window. Downsampling or clearing a graph must not silently discard pending inputs. If required inputs are no longer available, report a gap rather than reconstructing them from averages.
+
+Keep [paired dryer evidence](../development/observations-dryer-inputs-v1.md) in the same owner database as measurements, as one indexed receipt per accepted projection. The [SQLite recovery trial](../development/observations-benchmark.md) preserved the committed reading and outage across a killed writer; the tier comparison saved no rows on the dryer workload. Neither establishes an age or size budget. A per-assignment counter orders commits without joining independently sampled graphs. Checking the retained prefix for holes costs a scan on new IDs and replay. Measure that cost and provision the recovery window separately from graph retention before enabling the detector adapter.
 
 Show required inputs when enabling an automation. If the operator disables those inputs or selects insufficient detail, flag the affected automation as unavailable rather than silently overriding the capture policy. Turning off graph history alone does not disable separately enabled detector inputs. Live safety checks still require fresh evidence; disabling recording never grants permission to operate equipment.
 

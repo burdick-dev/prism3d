@@ -1,7 +1,9 @@
+import { expect } from "@playwright/test";
 import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
 import type { Project } from "../../../apps/projects/web/src/screen/library";
 import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
+import { measure } from "../figma/measure";
 import { answerRead, importHeaders, libraryApi, test } from "./fixtures";
 
 const project: Project = {
@@ -71,9 +73,13 @@ test("Project file filters, snapshot controls and file type match the Figma comp
   const filters = page.getByRole("navigation", { name: "File browser" });
   await filters.getByRole("button", { name: "Pinned" }).click();
 
-  // The snapshot checkbox inherits the shared form styles beside a restyled input and pressed filters.
+  const name = page.getByRole("textbox", { name: "Snapshot name" });
+  await expect(name).toHaveCSS("width", "478px");
+  // 320px Field plus the page and card insets (16px each) and card borders.
+  await page.setViewportSize({ width: 386, height: 900 });
+  await expect(name).toHaveCSS("width", "320px");
   await checkControls(page, "projects-project-detail", {
-    field: page.getByRole("textbox", { name: "Snapshot name" }),
+    field: name,
     checkbox: page.getByRole("checkbox", { name: "Mark as release" }),
     chip: [
       filters.getByRole("button", { name: "Branched", pressed: false }),
@@ -81,6 +87,10 @@ test("Project file filters, snapshot controls and file type match the Figma comp
     ],
     badge: page.getByText("3MF", { exact: true }),
   });
+  await name.fill("Wide bracket");
+  expect(await measure(name, "value", "projects-project-detail")).toMatchObject({ color: "--ink" });
+  await name.clear();
+  expect(await measure(name, "value", "projects-project-detail")).toMatchObject({ color: "--muted" });
 });
 
 test("Projects agrees with the Figma difference budget", verifyBudget);

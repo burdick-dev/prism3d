@@ -237,7 +237,7 @@ projects-my-designs .projects-my-designs-order {
 }
 
 projects-my-designs .projects-my-designs-order-row[aria-current] {
-  font-weight: 700;
+  font: var(--type-body-strong);
   color: var(--ink);
 }
 
@@ -291,6 +291,6 @@ projects-my-designs .projects-my-designs-recent {
   }
 
   projects-my-designs .projects-my-designs-control {
-    font-size: 1rem;
+    font: var(--type-reading-small);
   }
 }

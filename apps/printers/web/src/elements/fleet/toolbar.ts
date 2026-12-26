@@ -96,10 +96,12 @@ export function toolbar(options: Toolbar) {
 }
 
 function search({ id, view, results, change }: Toolbar) {
-  return html`<div class="printers-fleet-search">
+  return html`<div class="text-field printers-fleet-search">
     <label class="printers-fleet-search-label" for=${id}>Find a printer</label>
     <div class="printers-fleet-search-field">
-      <input id=${id} class="printers-fleet-search-input" .value=${live(view.query)} @input=${(event: Event) => {
+      <input id=${id} class="text-field printers-fleet-search-input" .value=${live(view.query)} @input=${(
+        event: Event,
+      ) => {
         if (event.currentTarget instanceof HTMLInputElement) change({ query: event.currentTarget.value });
       }} placeholder="Find a printer" aria-label="Find a printer" aria-describedby=${`${id}-hint`}>
       ${
@@ -152,7 +154,7 @@ function controls({ view, results, hidden, change }: Toolbar) {
 const groups = { none: "None", model: "Printer model", brand: "Brand", location: "Location" };
 
 function groupBy(view: FleetView, results: FleetResults, change: ChangeFleet) {
-  return html`<label class="printers-fleet-select-label">Group by
+  return html`<label class="text-field printers-fleet-select-label">Group by
     <select aria-label="Group by" class="printers-fleet-select" .value=${live(view.groupBy)} @change=${(
       event: Event,
     ) => {
@@ -166,7 +168,7 @@ function groupBy(view: FleetView, results: FleetResults, change: ChangeFleet) {
   </label>
   ${
     view.groupBy !== "none"
-      ? html`<label class="printers-fleet-select-label">Only show
+      ? html`<label class="text-field printers-fleet-select-label">Only show
     <select aria-label="Only show" class="printers-fleet-select" .value=${live(results.only?.key ?? "")} @change=${(
       event: Event,
     ) => {
@@ -183,7 +185,7 @@ function groupBy(view: FleetView, results: FleetResults, change: ChangeFleet) {
 }
 
 function sort(order: FleetView["printOrder"], change: ChangeFleet) {
-  return html`<label class="printers-fleet-select-label printers-fleet-sort-label">Sort printing jobs
+  return html`<label class="text-field printers-fleet-select-label printers-fleet-sort-label">Sort printing jobs
     <select aria-label="Sort printing jobs" class="printers-fleet-sort printers-fleet-select" .value=${live(order)} @change=${(
       event: Event,
     ) => {

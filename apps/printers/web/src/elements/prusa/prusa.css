@@ -123,8 +123,7 @@ printers-prusa .printers-prusa-dialog-body {
 
 printers-prusa .printers-prusa-title {
   margin: 0;
-  font-size: 1.35rem;
-  font-weight: 620;
+  font: var(--type-headline);
 }
 
 printers-prusa .printers-prusa-hint {

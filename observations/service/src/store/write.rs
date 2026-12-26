@@ -7,30 +7,50 @@ use uuid::Uuid;
 use super::{Journal, Mode, SAMPLES, SERIES, SOURCES, Store, capability, record, totals};
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum Error {
+pub(crate) enum Error<R = WriteError> {
     #[error(transparent)]
     Admission(#[from] super::Failure),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
-    Refused(#[from] WriteError),
+    Refused(R),
 }
 
-impl From<Error> for WriteError {
-    fn from(error: Error) -> Self {
-        match error {
-            Error::Refused(reason) => reason,
-            Error::Admission(_) | Error::Database(_) => {
-                tracing::warn!(%error, "measurement transaction failed");
-                Self::Unavailable
+impl<R> Error<R> {
+    pub(super) fn reason(self, unavailable: R) -> R {
+        match self {
+            Self::Refused(reason) => reason,
+            Self::Admission(error) => {
+                tracing::warn!(%error, "Observations write admission failed");
+                unavailable
+            }
+            Self::Database(error) => {
+                tracing::warn!(%error, "Observations write failed");
+                unavailable
             }
         }
     }
 }
 
+impl From<WriteError> for Error {
+    fn from(reason: WriteError) -> Self {
+        Self::Refused(reason)
+    }
+}
+
+impl From<Error> for WriteError {
+    fn from(error: Error) -> Self {
+        error.reason(Self::Unavailable)
+    }
+}
+
 // Both replacement and submission take the same database write lock. In
 // particular it survives cancellation of the submitting future during COMMIT.
-fn fence(source: SourceId, generation: SourceGeneration, active: bool) -> UpdateStatement {
+pub(super) fn fence(
+    source: SourceId,
+    generation: SourceGeneration,
+    active: bool,
+) -> UpdateStatement {
     Query::update()
         .table(SOURCES)
         .value("active", active)

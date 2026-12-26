@@ -146,7 +146,7 @@ printers-camera .printers-camera-glyph {
 printers-camera .printers-camera-zoom-level {
   min-width: 2.6rem;
   text-align: center;
-  font-size: 0.7rem;
+  font: var(--type-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -164,7 +164,7 @@ printers-camera .printers-camera-status {
   gap: var(--space-12);
   padding: var(--space-24);
   text-align: center;
-  font-size: 0.9rem;
+  font: var(--type-body);
 }
 
 printers-camera .printers-camera-status-message {
@@ -186,8 +186,7 @@ printers-camera .printers-camera-live {
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 0.7rem;
-  font-weight: 600;
+  font: var(--type-label);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -212,12 +211,12 @@ printers-camera .printers-camera-snapshot-age {
   border-radius: var(--radius-pill);
   color: var(--on-scrim);
   background: color-mix(in srgb, var(--scrim) 72%, transparent);
-  font-size: 0.75rem;
+  font: var(--type-secondary);
   pointer-events: none;
 }
 
 printers-camera .printers-camera-footer {
-  font-size: 0.75rem;
+  font: var(--type-secondary);
   color: var(--muted);
 }
 
@@ -255,7 +254,7 @@ printers-camera .printers-camera-play-icon {
   color: var(--ink);
   background: var(--surface);
   border-radius: 50%;
-  font-size: 1.25rem;
+  font: var(--type-headline);
 }
 
 printers-camera .printers-camera-light-action {
@@ -271,7 +270,7 @@ printers-camera .printers-camera-light-hint {
   border-radius: var(--radius-sm);
   background: var(--scrim);
   color: var(--on-scrim);
-  font-size: 0.75rem;
+  font: var(--type-secondary);
   white-space: nowrap;
   visibility: var(--camera-light-hint);
 }

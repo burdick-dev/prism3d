@@ -43,7 +43,7 @@ filament-import .filament-import-step[data-status="current"] {
 }
 
 filament-import .filament-import-step[data-status="current"] {
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 filament-import .filament-import-step-dot {
@@ -54,7 +54,7 @@ filament-import .filament-import-step-dot {
   height: 24px;
   border: 1px solid var(--muted);
   border-radius: var(--radius-pill);
-  font: 500 0.75rem / normal var(--font);
+  font: var(--type-secondary);
 }
 
 filament-import .filament-import-step-dot[data-status="done"],

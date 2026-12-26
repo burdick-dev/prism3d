@@ -225,8 +225,11 @@ fn an_unchanged_pair_is_usable_while_the_commit_guard_is_held() {
     let write = producer.issue(&hold, scope).unwrap();
     let outage = input(scope, 5, PowerReading::Unavailable, None);
     assert_eq!(writer.authorize(&write, &hold, outage), Ok(()));
+    let dispatched = hold.retain_for_commit();
     assert!(!released.load(Ordering::Relaxed));
     drop(hold);
+    assert!(!released.load(Ordering::Relaxed));
+    drop(dispatched);
     assert!(released.load(Ordering::Relaxed));
 }
 

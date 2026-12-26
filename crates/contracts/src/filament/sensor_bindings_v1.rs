@@ -5,6 +5,7 @@ use std::{
     collections::{HashMap, HashSet},
     future::Future,
     pin::Pin,
+    sync::Arc,
 };
 
 use crate::{
@@ -101,10 +102,17 @@ impl SensorBindingSnapshot {
 #[must_use = "retain the hold through the short owner-local publication commit"]
 pub struct SensorBindingHold {
     unchanged: SensorBindingSnapshot,
-    _guard: Box<dyn Send + Sync>,
+    guard: Arc<dyn Send + Sync>,
 }
 
 impl SensorBindingHold {
+    /// Keep the existing fence alive through a dispatched publication even
+    /// if the caller drops its future. This carries no assignment or grant.
+    #[must_use = "drop only after the publication transaction finishes"]
+    pub fn retain_for_commit(&self) -> impl Send + Sync + use<> {
+        self.guard.clone()
+    }
+
     /// Unchanged assignments, not new assignments seen only after the provider read.
     #[must_use]
     pub fn unchanged(&self) -> &SensorBindingSnapshot {
@@ -210,7 +218,7 @@ impl SensorBindingAccess {
                 channels,
                 dryers,
             },
-            _guard: Box::new(guard),
+            guard: Arc::new(guard),
         })
     }
 }

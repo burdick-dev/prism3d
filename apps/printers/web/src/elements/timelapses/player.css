@@ -24,7 +24,7 @@ printers-timelapses .printers-timelapses-field {
 
 printers-timelapses .printers-timelapses-slider {
   color: var(--ink);
-  font-weight: 600;
+  font: var(--type-body-strong);
   grid-template-columns: auto minmax(0, 1fr);
   font-variant-numeric: tabular-nums;
 }
@@ -69,7 +69,7 @@ printers-timelapses .printers-timelapses-print-data {
 }
 
 printers-timelapses .printers-timelapses-print-value {
-  font-weight: 600;
+  font: var(--type-body-strong);
   margin: 0;
 }
 

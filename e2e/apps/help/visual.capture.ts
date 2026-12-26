@@ -5,7 +5,13 @@ import { capture, fixedWorkshop } from "../../visual";
 fixedWorkshop();
 
 const root = "apps/help/web/src/elements/page";
-const navigation = [`${root}/library.ts`, `${root}/catalog.ts`, `${root}/navigation.css`, "shared/web/document.css"];
+const navigation = [
+  `${root}/library.ts`,
+  `${root}/catalog.ts`,
+  `${root}/navigation.css`,
+  "shared/web/document.css",
+  "shared/web/field.css",
+];
 const content = [`${root}/library.ts`, `${root}/catalog.ts`, `${root}/page.css`, "shared/web/document.css"];
 
 // Help text is edited more often than its styles, so only the published page IDs come from the tree.

@@ -34,7 +34,7 @@ filament-label-card .filament-label-card-preview {
   width: 320px;
   max-width: 100%;
   aspect-ratio: 4 / 3;
-  border: 1px solid #bfbfbf;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   /* allow-raw-color: Match the printed label's white stock in either theme. */
   background: white;

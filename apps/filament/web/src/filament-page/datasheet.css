@@ -133,7 +133,7 @@ filament-filament-detail .filament-filament-detail-erratum-tip {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--scrim) 12%, transparent);
   color: var(--muted);
   font: var(--type-secondary);
   text-align: left;

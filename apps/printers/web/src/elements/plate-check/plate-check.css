@@ -69,8 +69,7 @@ printers-plate-check .printers-plate-check-thumb-view {
   border: 0;
   border-radius: var(--radius-lg);
   padding: var(--space-10) var(--space-16);
-  font: inherit;
-  font-weight: 600;
+  font: var(--type-body-strong);
   min-height: 2.5rem;
 }
 
@@ -152,7 +151,7 @@ printers-plate-check .printers-plate-check-result {
 
 printers-plate-check .printers-plate-check-advisory {
   padding-block: var(--space-20);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 printers-plate-check .printers-plate-check-result[data-verdict="change"] {
@@ -173,24 +172,24 @@ printers-plate-check .printers-plate-check-verdict-match {
 
 printers-plate-check .printers-plate-check-metrics {
   margin: var(--space-12) 0 var(--space-4);
-  font-variant-numeric: tabular-nums;
 }
 
 printers-plate-check .printers-plate-check-metric {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-16);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 printers-plate-check .printers-plate-check-metric-reference {
   margin-top: var(--space-8);
   color: var(--muted);
-  font-weight: 400;
+  font: var(--type-body);
 }
 
 printers-plate-check .printers-plate-check-metric-value {
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 printers-plate-check .printers-plate-check-hint {
@@ -198,13 +197,13 @@ printers-plate-check .printers-plate-check-hint {
 }
 
 printers-plate-check .printers-plate-check-detail {
-  font-size: 0.8rem;
+  font: var(--type-secondary);
 }
 
 printers-plate-check .printers-plate-check-field {
   display: grid;
   gap: var(--space-6);
-  font-weight: 600;
+  font: var(--type-body-strong);
 }
 
 printers-plate-check .printers-plate-check-name {
@@ -224,7 +223,7 @@ printers-plate-check .printers-plate-check-checkbox {
   grid-template-columns: auto 1fr;
   gap: var(--space-6);
   align-items: center;
-  font-weight: 600;
+  font: var(--type-checkbox-label);
 }
 
 printers-plate-check .printers-plate-check-checkbox-input {

@@ -19,9 +19,9 @@ export function search({ id, type, query, value, retry, onQuery, onPick }: Searc
   if (error) return html`${banner(error.message)}${retryButton(retry)}`;
   if (value?.status !== "ready") return html`<p role="status">Loading devices…</p>`;
   const devices = searchDevices(value.data.devices, type, query);
-  return html`<div class="field settings-page-ha-field">
-      <label class="settings-page-ha-label" for=${id}>Search devices</label>
-      <input class="settings-page-ha-input" id=${id} type="search" .value=${query} @input=${(event: Event) => onQuery(inputValue(event))}>
+  return html`<div class="text-field">
+      <label for=${id}>Search devices</label>
+      <input id=${id} type="search" .value=${query} @input=${(event: Event) => onQuery(inputValue(event))}>
     </div>
     ${
       devices.length

@@ -74,7 +74,7 @@ function buddyField({ id, printer, draft, busy, patch }: EditView) {
   const entered = draft.camera.state === "address" ? draft.camera.entered : "";
   const invalid = cameraChange(printer, draft) === null;
   return html`
-    <label class="field printers-prusa-field">Buddy3D camera IP (optional)
+    <label class="text-field">Buddy3D camera IP (optional)
       <input .value=${live(entered)} placeholder=${buddyIp(saved ?? "") ?? "192.168.1.72"}
         inputmode="decimal" autocomplete="off" spellcheck="false" ?disabled=${busy}
         aria-invalid=${invalid ? "true" : "false"} aria-describedby=${`${id}-buddy-hint`}
@@ -113,11 +113,11 @@ function snapshotField({ id, printer, draft, busy, patch }: EditView) {
 export function editFields(view: EditView) {
   const { draft, busy, patch } = view;
   return html`
-    <label class="field printers-prusa-field">Name
+    <label class="text-field">Name
       <input .value=${live(draft.name)} required maxlength="256" ?disabled=${busy}
         @input=${(event: Event) => patch({ name: input(event)?.value ?? "" })}>
     </label>
-    <label class="field printers-prusa-field">Location
+    <label class="text-field">Location
       <input .value=${live(draft.location)} maxlength=${locationMaxLength} ?disabled=${busy}
         @input=${(event: Event) => patch({ location: input(event)?.value ?? "" })}>
     </label>

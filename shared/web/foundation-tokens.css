@@ -43,6 +43,9 @@
   --family-black: #111111;
   --family-white: #f4f4f4;
 
+  --accent-hover: #414d60;
+  --accent-pressed: #515f74;
+
   --font: "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif;
   --type-page-title: 700 1.75rem / 2.125rem var(--font);
   --type-headline: 700 1.25rem / 1.625rem var(--font);
@@ -53,6 +56,8 @@
   --type-label: 600 0.6875rem / 0.875rem var(--font);
   --type-reading: 600 1.375rem / 1.625rem var(--font);
   --type-reading-small: 600 1rem / 1.25rem var(--font);
+  --type-checkbox-label: 400 0.875rem / 1.0625rem var(--font);
+  --type-secondary-bold: 700 0.75rem / 1rem var(--font);
 
   --space-2: 0.125rem;
   --space-4: 0.25rem;
@@ -95,4 +100,7 @@
 
   --thermal-heat: #f59a5b;
   --thermal-cool: #62b6e6;
+
+  --accent-hover: #d0d7e1;
+  --accent-pressed: #b6c1d0;
 }

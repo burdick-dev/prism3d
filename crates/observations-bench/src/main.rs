@@ -21,7 +21,7 @@ use workload::Workload;
 #[derive(Debug, Error)]
 enum Error {
     #[error(
-        "usage: observations-bench sqlite [workload [samples|buckets-60s|tiered-24h]] or observations-bench <archive|postgres-sql> [workload]"
+        "usage: observations-bench sqlite [workload [samples|buckets-60s|tiered-24h]] or observations-bench <archive|archive-recovery|postgres-sql> [workload]"
     )]
     Usage,
     #[error(transparent)]
@@ -61,6 +61,9 @@ fn explain(error: &Error, to: &mut impl Write) -> io::Result<()> {
 
 fn run(args: &[String]) -> Result<(), Error> {
     let (mode, args) = args.split_first().ok_or(Error::Usage)?;
+    if let ("archive-child", [workload, format, width, point]) = (mode.as_str(), args) {
+        return Ok(archive::publication::child(workload, format, width, point)?);
+    }
     if let ("crash-child", [name]) = (mode.as_str(), args) {
         let layout = Layout::ALL
             .into_iter()
@@ -90,6 +93,7 @@ fn run(args: &[String]) -> Result<(), Error> {
     match mode.as_str() {
         "sqlite" => sqlite(cases, plan)?,
         "archive" => archives(cases)?,
+        "archive-recovery" => archive::publication::run(cases)?,
         "postgres-sql" => postgres::emit(&mut BufWriter::new(io::stdout().lock()), cases)?,
         _ => return Err(Error::Usage),
     }

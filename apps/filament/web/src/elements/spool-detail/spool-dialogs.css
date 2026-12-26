@@ -6,11 +6,11 @@ filament-spool-detail .filament-spool-detail-dialog {
   border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 
 filament-spool-detail .filament-spool-detail-dialog::backdrop {
-  background: rgb(0 0 0 / 0.35);
+  background: color-mix(in srgb, var(--scrim) 35%, transparent);
 }
 filament-spool-detail .filament-spool-detail-dialog.put-on {
   width: min(560px, calc(100% - 32px));

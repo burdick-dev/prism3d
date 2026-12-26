@@ -151,10 +151,9 @@ printers-camera .printers-camera-notice {
   padding: var(--space-4) var(--space-10);
   border: 0;
   border-radius: var(--radius-pill);
-  color: white;
-  background: #b42318;
-  font-size: 0.75rem;
-  font-weight: 650;
+  color: var(--on-accent);
+  background: var(--danger);
+  font: var(--type-secondary-bold);
 }
 
 printers-camera .printers-camera-feed:has(.printers-camera-notice) {
@@ -179,7 +178,7 @@ printers-camera .printers-camera-feed:has(.printers-camera-notice) {
     z-index: -1;
     inset: 0.625rem 0;
     border-radius: inherit;
-    background: #b42318;
+    background: var(--danger);
     content: "";
   }
 

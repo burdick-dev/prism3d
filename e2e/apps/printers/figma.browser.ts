@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Library } from "../../../apps/printers/web/src/elements/timelapses/library";
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
 import { checkComponent, verifyBudget } from "../figma/check";
-import { checkControls } from "../figma/controls";
+import { compare, components } from "../figma/compare";
+import { checkControls, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
 import { card, printer, workshopApi } from "./workshop-fixture";
@@ -154,11 +155,34 @@ for (const [layout, width] of [
 
 test("fleet search and visibility controls use the workshop styles", async ({ page }) => {
   await openFleet(page);
-  // Hide offline uses the shared checkbox; search supplies the fleet's own field spacing and border.
+  // The toolbar keeps the search label separate from its input and Clear button.
+  const search = page.getByRole("textbox", { name: "Find a printer" });
   await checkControls(page, "printers-fleet", {
     checkbox: page.getByRole("checkbox", { name: "Hide offline" }),
-    field: page.getByRole("textbox", { name: "Find a printer" }),
+    field: search,
   });
+  await search.fill("Atlas");
+  expect(await measure(search, "value", "printers-fleet")).toMatchObject({ color: "--ink" });
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  expect(await measure(search, "value", "printers-fleet")).toMatchObject({ color: "--muted" });
+});
+
+test("pressing the fleet checkbox label gives box feedback without hiding a printer", async ({ page }) => {
+  await openFleet(page);
+  const checkbox = page.getByRole("checkbox", { name: "Hide offline" });
+  const label = page.getByText("Hide offline", { exact: true });
+  const check = async (state: "hover" | "pressed" | "disabled") => {
+    const box = components["Checkbox"]?.[`checked=false, state=${state}`]?.["box"];
+    const facts = await measure(checkbox, "box", "printers-fleet");
+    if (!box || !facts) throw new Error("Missing checkbox");
+    expect(compare(box, facts)).toEqual([]);
+  };
+  await pointerStates(label, check);
+  await checkbox.evaluate((node) => node.setAttribute("disabled", ""));
+  await pointerStates(label, () => check("disabled"));
+  await expect(checkbox).not.toBeChecked();
+  await expect(card(page, "Studio")).toBeVisible();
 });
 
 test("the checkbox comparison rejects a hidden tick", async ({ page }) => {
@@ -230,12 +254,16 @@ test("Prusa Connect edit controls use the shared styles", async ({ page }) => {
   await office.getByRole("button", { name: "Actions for Office" }).click();
   await office.getByRole("button", { name: "Edit printer" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit printer" });
-  // Prusa Connect uses the shared buttons and checkbox.
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await expect(name).toHaveCSS("width", "368px");
+  // Chromium reserves 38px for the modal. Dialog and form insets/borders take another 92px.
+  await page.setViewportSize({ width: 450, height: 900 });
+  await expect(name).toHaveCSS("width", "320px");
   await checkControls(page, "printers-prusa", {
     primary: dialog.getByRole("button", { name: "Save changes" }),
     secondary: dialog.getByRole("button", { name: "Cancel" }),
     text: dialog.getByRole("button", { name: "Add local connection" }),
-    field: dialog.getByRole("textbox", { name: "Name" }),
+    field: name,
     checkbox: dialog.getByRole("checkbox", { name: "Prusa Connect snapshots" }),
   });
 });

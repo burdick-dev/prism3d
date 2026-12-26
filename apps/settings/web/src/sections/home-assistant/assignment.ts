@@ -117,9 +117,9 @@ function roleChoice(
   if (!entities.length && !id)
     return html`<p class="hint settings-page-ha-hint">No ${label.toLowerCase()} entities on this device.</p>`;
   const controlsPlug = kind === "plug_state" && entities.length > 0;
-  return html`<div class="field settings-page-ha-field">
-    <label class="settings-page-ha-label" for=${`${prefix}-${kind}`}>${label} · optional</label>
-    <select class="settings-page-ha-input" id=${`${prefix}-${kind}`} aria-describedby=${controlsPlug ? hint : nothing}
+  return html`<div class="text-field">
+    <label for=${`${prefix}-${kind}`}>${label} · optional</label>
+    <select id=${`${prefix}-${kind}`} aria-describedby=${controlsPlug ? hint : nothing}
       ?disabled=${busy} @change=${(event: Event) => choose(inputValue(event))}>
       <option value="" .selected=${!id}>None</option>
       ${selected ? nothing : unavailableOption(id)}
@@ -156,9 +156,9 @@ function linkedTarget(noun: string, name?: string) {
 function targetPicker(form: AssignmentForm, noun: "printer" | "place", options: ReturnType<typeof targetOptions>) {
   const { id, draft, busy, change } = form;
   if (!options.length) return html`<p>No eligible ${noun}s found.</p>`;
-  return html`<div class="field settings-page-ha-field">
-    <label class="settings-page-ha-label" for=${`${id}-destination`}>Link to ${noun}</label>
-    <select class="settings-page-ha-input" id=${`${id}-destination`} ?disabled=${busy}
+  return html`<div class="text-field">
+    <label for=${`${id}-destination`}>Link to ${noun}</label>
+    <select id=${`${id}-destination`} ?disabled=${busy}
       @change=${(event: Event) => change({ target: inputValue(event) })}>
       <option value="" .selected=${!draft.target}>Choose a ${noun}</option>
       ${options.map((item) => html`<option value=${item.id} .selected=${item.id === draft.target} ?disabled=${item.linked}>${item.name}${item.linked ? " (already linked)" : ""}</option>`)}

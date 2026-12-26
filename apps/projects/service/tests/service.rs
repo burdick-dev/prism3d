@@ -291,7 +291,7 @@ async fn the_binary_restarts_with_its_private_receipt_and_independent_storage_ca
 
     let pool = db.open_existing(storage.path()).await.unwrap();
     let history = owner_database::migration_history(&pool).await;
-    assert_eq!(history.len(), 2);
+    assert_eq!(history.len(), 3);
     assert!(owner_database::table_exists(&pool, "project_artifacts").await);
     assert!(!owner_database::table_exists(&pool, "storage_writes").await);
     let catalog: Pool = open_sqlite(&storage.path().join("catalog.sqlite3"))

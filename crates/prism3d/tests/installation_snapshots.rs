@@ -148,7 +148,7 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
         (Module::Production, 4, 1, machine_group),
         (Module::Filament, 5, 2, other_group),
         (Module::Machines, printers, 5, machine_group),
-        (Module::Projects, projects, 2, machine_group),
+        (Module::Projects, projects, 3, machine_group),
     ];
     assert_eq!(manifest.images().len(), expected.len());
     let mut ids = HashSet::new();

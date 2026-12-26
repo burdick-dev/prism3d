@@ -47,12 +47,16 @@ class Schema(unittest.TestCase):
         self.assertEqual(check_history("prism3d", old), [Problem(Rule.HISTORY, "prism3d")])
         self.assertEqual(check_history("prism3d", old + f"3|t|{checksum}\n"), [])
 
-    def test_filament_and_projects_require_both_migrations_in_order(self) -> None:
+    def test_filament_and_projects_require_all_migrations_in_order(self) -> None:
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
         for owner in ("filament", "projects"):
-            self.assertEqual(check_history(owner, baseline + applied), [])
+            history = baseline + applied
+            if owner == "projects":
+                self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
+                history += f"3|t|{checksum}\n"
+            self.assertEqual(check_history(owner, history), [])
             for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
                 with self.subTest(owner=owner, actual=actual):
                     self.assertEqual(check_history(owner, actual), [Problem(Rule.HISTORY, owner)])

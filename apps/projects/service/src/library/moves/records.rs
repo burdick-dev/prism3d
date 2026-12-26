@@ -1,6 +1,6 @@
 use futures_util::TryStreamExt;
 use futures_util::stream::BoxStream;
-use sea_query::{Expr, ExprTrait, JoinType, LockType, Order, Query};
+use sea_query::{Expr, ExprTrait, JoinType, LockType, Order, Query, SelectStatement};
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -9,12 +9,32 @@ use crate::database::{Engine, Transaction, expressions, query_tx};
 use crate::library::original::Original;
 use crate::three_mf::Manifest;
 
-#[derive(PartialEq, sqlx::FromRow)]
+#[derive(PartialEq, serde::Serialize, sqlx::FromRow)]
 pub(super) struct Key {
     id: Uuid,
     file_id: Uuid,
     manifest_sha256: Option<Vec<u8>>,
     pub(super) original: Option<Json<Original>>,
+}
+
+/// Manual moves take the whole history at copy time. A scheduled move
+/// must never copy an extra revision added after its approved preview.
+#[derive(Clone, Copy)]
+pub(super) struct History<'a> {
+    pub(super) project: Uuid,
+    pub(super) approved: Option<&'a [Key]>,
+}
+
+impl History<'_> {
+    pub(super) fn check(self, position: usize, revision: &Key) -> Result<(), ApiError> {
+        if self
+            .approved
+            .is_some_and(|keys| keys.get(position) != Some(revision))
+        {
+            return Err(changed());
+        }
+        Ok(())
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -37,6 +57,11 @@ pub(super) fn revisions<'a>(
     project: Uuid,
     lock: bool,
 ) -> BoxStream<'a, Result<Revision, sqlx::Error>> {
+    let query = revision_query(tx.engine(), project, lock);
+    query_tx!(tx, query, query_as_with, fetch)
+}
+
+pub(super) fn revision_query(engine: Engine, project: Uuid, lock: bool) -> SelectStatement {
     let mut query = Query::select();
     query
         .columns([
@@ -55,10 +80,10 @@ pub(super) fn revisions<'a>(
         )
         .and_where(Expr::col(("f", "project_id")).eq(project))
         .order_by(("r", "id"), Order::Asc);
-    if lock && tx.engine() == Engine::Postgres {
+    if lock && engine == Engine::Postgres {
         query.lock_with_tables(LockType::Update, ["r"]);
     }
-    query_tx!(tx, query, query_as_with, fetch)
+    query
 }
 
 pub(super) async fn switch(
@@ -87,7 +112,9 @@ pub(super) async fn switch(
         .value("location_revision", expressions::uuid(tx.engine()))
         .and_where(Expr::col("id").eq(project))
         .take();
-    query_tx!(tx, query, query_with, execute)?;
+    if query_tx!(tx, query, query_with, execute)?.rows_affected() != 1 {
+        return Err(changed());
+    }
     Ok(())
 }
 

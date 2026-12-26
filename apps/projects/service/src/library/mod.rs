@@ -48,6 +48,8 @@ pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
 pub(crate) use inbox::Inboxes;
 pub use managed::{BindError as ManagedStorageBindError, ManagedStorage, PROJECTS_OWNER};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use moves::tiering::{ProjectTierOutcome, ProjectTierStatus, ProjectTierStep, ProjectTiering};
 pub(crate) use settings::{StorageKey, register_deployment};
 pub(crate) use storage::Storage;
 use store::Project;

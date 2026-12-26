@@ -185,10 +185,23 @@ pub(super) async fn prepare(
 /// Never hold a project, membership or settings edit lock during a copy.
 pub(super) async fn commit(
     state: &Library,
+    tx: Transaction<'_>,
+    id: Uuid,
+    lease: Option<Lease>,
+    incoming: Incoming,
+) -> Result<(), ApiError> {
+    commit_guarded(state, tx, id, lease, incoming, ()).await
+}
+
+/// Keep short-lived policy protection only through the binding commit,
+/// never over the subsequent working-directory publication.
+pub(super) async fn commit_guarded(
+    state: &Library,
     mut tx: Transaction<'_>,
     id: Uuid,
     lease: Option<Lease>,
     incoming: Incoming,
+    guard: impl Send,
 ) -> Result<(), ApiError> {
     let support_folders = serde_json::to_value(state.support_folders.as_ref())
         .map_err(ApiError::internal_cause("encode working support folders"))?;
@@ -203,6 +216,7 @@ pub(super) async fn commit(
         .take();
     query_tx!(&mut tx, query, query_with, execute)?;
     tx.commit().await?;
+    drop(guard);
     if let Err(error) = refresh(state, id, None, lease, incoming).await {
         tracing::warn!(
             status = error.0.as_u16(),

@@ -9,6 +9,7 @@ listening and fail if a migration fails.
 | --- | --- | --- |
 | `0001` Projects baseline | [SQL](postgres/0001_projects.sql) | [SQL](sqlite/0001_projects.sql) |
 | `0002` Managed object and destination references | [SQL](postgres/0002_managed_library_objects.sql) | [SQL](sqlite/0002_managed_library_objects.sql) |
+| `0003` Whole-project tier approvals and move receipts | [SQL](postgres/0003_project_tiering.sql) | [SQL](sqlite/0003_project_tiering.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -17,7 +18,10 @@ pre-Milestone 1 database. `0001` initializes the Projects storage settings
 and, on SQLite, the Discover check-attempt counter. `0002` adds the local
 references and journals for managed storage. On a fresh release start, Projects
 records the installed Storage catalog's identity and selects its enrolled
-default root. Migrations do not read, move or write file bytes.
+default root. `0003` starts with no approved moves. Each `project_tier_moves`
+row binds a writer's selection to a Storage assignment revision. Its
+`project_tier_inputs` protect resumable copies until switch, replacement or
+withdrawal. Migrations do not read, move or write file bytes.
 
 SQLite connections must enable foreign keys and register the `projects_fold`
 collation used by the case-insensitive location, model and snapshot name

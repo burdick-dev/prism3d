@@ -72,6 +72,10 @@ async fn run(
     let (stop, stopping) = tokio::sync::oneshot::channel();
     let cleanup = staging.cleanup.clone();
     let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));
+    let (stop_tiering, stopping_tiering) = tokio::sync::oneshot::channel();
+    let tiering = staging
+        .tiering()
+        .map(|worker| tokio::spawn(worker.run(stopping_tiering)));
     #[cfg(unix)]
     if let Some(directory) = std::env::var_os("PROJECT_STAGING_DIR").filter(|path| !path.is_empty())
     {
@@ -100,6 +104,12 @@ async fn run(
         .await
         .map_err(|error| format!("server failed: {error}"))?;
     drop(stop);
+    drop(stop_tiering);
+    if let Some(tiering) = tiering {
+        tiering
+            .await
+            .map_err(|error| format!("Projects tiering worker failed: {error}"))?;
+    }
     cleanup
         .await
         .expect("cleanup is never aborted and reports failures instead of panicking");

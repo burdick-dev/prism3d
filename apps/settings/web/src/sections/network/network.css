@@ -1,4 +1,12 @@
+settings-page .settings-page-network-panel,
+settings-page .settings-page-network-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
 settings-page .settings-page-network-title {
+  margin: 0;
   color: var(--ink);
   font: var(--type-card-title);
   text-transform: none;
@@ -7,7 +15,12 @@ settings-page .settings-page-network-title {
 
 settings-page .settings-page-network-divider {
   border-top: 1px solid var(--line);
-  margin-top: var(--space-16);
+  padding-top: var(--space-12);
+}
+
+settings-page .settings-page-network-description {
+  color: var(--muted);
+  font: var(--type-body);
 }
 
 settings-page .settings-page-network-address {
@@ -15,26 +28,10 @@ settings-page .settings-page-network-address {
 }
 
 settings-page .settings-page-network-actions {
-  margin-top: 0.8rem;
-}
-
-settings-page .settings-page-network-form {
-  display: grid;
-  gap: 0.8rem;
-}
-
-settings-page .settings-page-network-fields {
-  margin-top: 0.8rem;
-  display: grid;
-  gap: 0.9rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 0.9rem;
-  padding: 0.9rem var(--space-16);
+  margin: 0;
 }
 
 settings-page .settings-page-network-shown {
-  margin-top: 0.8rem;
   background: var(--sunken);
   border: 1px solid var(--line);
   border-radius: 0.9rem;

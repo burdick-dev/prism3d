@@ -1,10 +1,6 @@
 settings-page .settings-page-ai-panel {
   display: grid;
   gap: var(--space-12);
-  padding: var(--space-16);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
 }
 
 settings-page .settings-page-ai-heading,

@@ -336,26 +336,6 @@ settings-ha-sensors | Chip | selected=false | root.padding | 6px 12px 6px 12px -
 settings-ha-sensors | Chip | selected=true | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
 settings-ha-sensors | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
 settings-ha-sensors | Chip | selected=true | root.padding | 6px 12px 6px 12px -> 8.8px 14.4px 8.8px 14.4px
-settings-home-assistant | Field | state=default | input.fill | --bg -> --surface
-settings-home-assistant | Field | state=default | input.padding | 10px 12px 10px 12px -> 10.4px 12px 10.4px 12px
-settings-home-assistant | Field | state=default | input.radius | 10px -> 10.4px
-settings-home-assistant | Field | state=default | label.color | --ink -> --muted
-settings-home-assistant | Field | state=default | label.text | --type-body-strong -> --type-label
-settings-home-assistant | Field | state=default | value.color | --muted -> --ink
-settings-home-assistant | Field | state=disabled | input.fill | --sunken -> --surface
-settings-home-assistant | Field | state=disabled | input.padding | 10px 12px 10px 12px -> 10.4px 12px 10.4px 12px
-settings-home-assistant | Field | state=disabled | input.radius | 10px -> 10.4px
-settings-home-assistant | Field | state=disabled | label.text | --type-body-strong -> --type-label
-settings-home-assistant | Field | state=disabled | value.color | --muted -> --ink
-settings-home-assistant | Field | state=focus | focus.offset | 2px -> 0px
-settings-home-assistant | Field | state=focus | focus.outline | 2px -> 1px
-settings-home-assistant | Field | state=focus | focus.ring | --accent -> auto
-settings-home-assistant | Field | state=focus | input.fill | --bg -> --surface
-settings-home-assistant | Field | state=focus | input.padding | 10px 12px 10px 12px -> 10.4px 12px 10.4px 12px
-settings-home-assistant | Field | state=focus | input.radius | 10px -> 10.4px
-settings-home-assistant | Field | state=focus | label.color | --ink -> --muted
-settings-home-assistant | Field | state=focus | label.text | --type-body-strong -> --type-label
-settings-home-assistant | Field | state=focus | value.color | --muted -> --ink
 settings-sign-in | Toggle | checked=false, state=default | root.padding | 0px 4px 0px 4px -> 0px 0px 0px 0px
 settings-sign-in | Toggle | checked=false, state=disabled | knob.fill | --muted -> --surface
 settings-sign-in | Toggle | checked=false, state=disabled | root.fill | --sunken -> --muted

@@ -4,7 +4,6 @@ settings-page .settings-page-people-you {
 }
 
 settings-page .settings-page-people-code {
-  margin-top: 0.8rem;
   background: var(--sunken);
   border: 1px solid var(--line);
   border-radius: 0.9rem;
@@ -22,7 +21,7 @@ settings-page .settings-page-people-code-value {
 }
 
 settings-page .settings-page-people-actions {
-  margin-top: 0.8rem;
+  margin: 0;
 }
 
 settings-page .settings-page-people-invite[aria-disabled="true"] {
@@ -60,9 +59,9 @@ settings-page .settings-page-people-editor {
   gap: var(--space-12);
   flex-basis: 100%;
   min-width: 0;
-  padding: var(--space-16);
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  padding: 0;
+  border: 0;
+  margin: 0;
 }
 
 settings-page .settings-page-people-row-actions {
@@ -97,12 +96,12 @@ settings-page .settings-page-people-rename {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 0.6rem;
-  padding: 0;
+  gap: var(--space-12);
 }
 
 settings-page .settings-page-people-rename-label {
   display: grid;
+  min-width: 0;
   gap: 0.3rem;
 }
 

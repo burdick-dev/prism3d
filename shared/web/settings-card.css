@@ -1,0 +1,82 @@
+/* Settings and its published contributions share the same light-DOM card. */
+.settings-page-card,
+.settings-page-card > header:not(.settings-page-heading-row) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  margin: 0;
+}
+
+.settings-page-card {
+  min-width: 0;
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.settings-page-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6) var(--space-12);
+}
+
+.settings-page-card-title,
+.settings-page-card .settings-page-heading-row > :is(h2, h3) {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.settings-page-scope {
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.settings-page-card > header > p,
+.settings-page-card > .quiet {
+  color: var(--muted);
+  font: var(--type-body);
+  margin: 0;
+}
+
+.settings-page-card > .help-learn,
+.settings-page-card > header > .help-learn {
+  margin: 0;
+}
+
+/* The card supplies the surface, even when the editor is nested in a section. */
+.settings-page-card form {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  min-width: 0;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.settings-page-card form > p,
+.settings-page-card form .actions {
+  margin: 0;
+}
+
+.settings-page-card .actions {
+  flex-wrap: wrap;
+}
+
+.settings-page-card form :where(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}

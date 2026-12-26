@@ -1,22 +1,6 @@
 projects-settings .projects-settings-storage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-16);
-  padding: clamp(var(--space-16), 3vw, var(--space-24));
-  font: var(--type-body);
-  overflow-wrap: anywhere;
   container: project-storage / inline-size;
-}
-
-projects-settings .projects-settings-storage-intro {
-  margin-top: var(--space-12);
-}
-
-projects-settings .projects-settings-storage-heading {
-  color: var(--ink);
-  font: var(--type-card-title);
-  text-transform: none;
-  letter-spacing: normal;
+  font: var(--type-body);
 }
 
 projects-settings .projects-settings-storage-actions {

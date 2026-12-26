@@ -81,7 +81,15 @@ In [Settings](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-36
 
 The [Streaming overlays workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1120-27146) is a workshop-level Admin tool under Printers. Use the same artwork in preview and the OBS source, with transparent graphics when camera video is off. Keep the file name off by default. Confirm the scope and expiry before creating the link, show its URL once, and keep revocation available separately under **Overlay tokens**.
 
-All Settings categories use the same card layout. On wide pages, place each card below the shorter of two columns. On narrow pages, stack the cards in reading order. Keep the same reading and keyboard order at either width.
+All Settings categories, including cards contributed by other apps, use the [same card layout](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1294-871).
+Each card has one surface, a 1 px line border and `radius/xl` corners. On wide pages, use 20 px
+insets and place each card below the shorter of two columns. On narrow pages, use 16 px insets
+and stack the cards in reading order. Keep the same reading and keyboard order at either width.
+
+Leave 12 px between groups: title and scope, description, optional **Learn more**, fields with
+hints, then wrapping actions. As in [Home Assistant](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=562-6850),
+keep setup, checking, errors, the saved summary and editing on the same surface. An embedded
+form adds no background, border, shadow or second inset. Keep field outlines, focus and feedback visible.
 
 In General, put [Release updates](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-32508)
 ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-35794)) after Network.

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectSettingsEditor } from "../../settings-card";
 import { openSettings } from "./fixture";
 
 const assistantPath = "/api/settings/home-assistant";
@@ -6,6 +7,56 @@ const assistantUrl = "https://ha.example";
 const assistantRevision = "3bc29d45-203f-4007-af83-60937e6a1753";
 const checkedAt = "2026-01-10T12:00:00Z";
 const connected = { state: "connected", checked_at: checkedAt };
+
+test("Home Assistant keeps one card from setup through a failed save, retry and edit", async ({ page }) => {
+  const checking = Promise.withResolvers<void>();
+  const url = `https://${"workshop".repeat(6)}.example`;
+  let state: "unavailable" | "ready" | "saved" = "unavailable";
+  await page.route(`**${assistantPath}`, async (route) => {
+    if (route.request().method() === "PUT") {
+      await checking.promise;
+      if (state === "unavailable") return route.fulfill({ status: 503, json: { code: "unavailable" } });
+      state = "saved";
+    }
+    return route.fulfill({
+      json:
+        state === "saved"
+          ? { url, token_saved: true, revision: assistantRevision, status: connected }
+          : { url: null, token_saved: false },
+    });
+  });
+  const unexpected = await openSettings(page, "admin", "climate");
+  const card = page.getByRole("region", { name: "Home Assistant" });
+  const address = card.getByRole("textbox", { name: "Home Assistant URL" });
+  const token = card.getByLabel("Access token", { exact: true });
+  const save = card.getByRole("button", { name: "Test and save" });
+  await expectSettingsEditor(card, address, 20);
+  await card.getByRole("button", { name: "Learn more" }).press("Tab");
+  await expect(address).toBeFocused();
+  await expect(address).toHaveCSS("outline-width", "2px");
+  await expect(address).toHaveCSS("outline-offset", "2px");
+  await address.fill(url);
+  await token.fill("fixture");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(card).toHaveCSS("color-scheme", "dark");
+  try {
+    await save.click();
+    await expect(card.getByRole("button", { name: "Checking…" })).toBeDisabled();
+    await expectSettingsEditor(card, token, 16);
+  } finally {
+    checking.resolve();
+  }
+  await expect(card.getByRole("alert")).toHaveAttribute("data-error", "unavailable");
+  await expectSettingsEditor(card, address, 16);
+  state = "ready";
+  await save.click();
+  await card.getByRole("button", { name: "Edit connection" }).click();
+  await expect(address).toHaveValue(url);
+  await expect(token).toHaveCount(0);
+  await expectSettingsEditor(card, address, 16);
+  expect(unexpected).toEqual([]);
+});
 
 test("a saved Home Assistant connection shows neither the URL nor a token field before Edit", async ({ page }) => {
   await page.setViewportSize({ width: 1356, height: 900 });

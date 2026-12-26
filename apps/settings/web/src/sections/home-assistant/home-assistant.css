@@ -1,8 +1,7 @@
 settings-page .settings-page-ha-sensor-section {
-  display: block;
+  display: contents;
 }
 
-settings-page .settings-page-ha-description,
 settings-page .settings-page-ha-status-copy,
 settings-page .settings-page-ha-identity {
   margin: var(--space-8) 0 0;
@@ -14,20 +13,18 @@ settings-page .settings-page-ha-panel {
   display: grid;
   gap: var(--space-12);
   min-width: 0;
-  padding: var(--space-16);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
 }
 
-settings-page .settings-page-ha-field,
-settings-page .settings-page-ha-form {
+settings-page .settings-page-ha-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.65rem;
-  max-width: none;
+  gap: var(--space-6);
   min-width: 0;
-  padding: 0;
+  color: var(--ink);
+}
+
+settings-page .settings-page-ha-field:has(.settings-page-ha-input:disabled) {
+  color: var(--muted);
 }
 
 settings-page .settings-page-ha-input {
@@ -35,25 +32,28 @@ settings-page .settings-page-ha-input {
   min-width: 0;
   box-sizing: border-box;
   border: 1px solid var(--field);
-  border-radius: 0.65rem;
-  padding: 0.65rem var(--space-12);
-  background: var(--surface);
-  color: var(--ink);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
+  background: var(--bg);
+  color: var(--muted);
   font: var(--type-body);
+}
+
+settings-page .settings-page-ha-input:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+settings-page .settings-page-ha-input:disabled {
+  background: var(--sunken);
 }
 
 settings-page .settings-page-ha-token-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.4rem var(--space-12);
+  gap: var(--space-6) var(--space-12);
   min-width: 0;
-}
-
-settings-page .settings-page-ha-token-row:has(.settings-page-ha-saved-secret) {
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.65rem;
 }
 
 settings-page .settings-page-ha-token-field {
@@ -136,12 +136,17 @@ settings-page .settings-page-ha-details {
   margin: 0;
 }
 
-settings-page .settings-page-ha-label,
-settings-page .settings-page-ha-secret-label {
+settings-page .settings-page-ha-label:not(label) {
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+settings-page label.settings-page-ha-label,
+settings-page .settings-page-ha-secret-label {
+  color: inherit;
+  font: var(--type-body-strong);
 }
 
 settings-page .settings-page-ha-value {
@@ -162,16 +167,9 @@ settings-page .settings-page-ha-status {
   min-width: 0;
 }
 
-settings-page .settings-page-ha-saved {
-  gap: 0.875rem;
-}
-
+settings-page .settings-page-ha-saved,
 settings-page .settings-page-ha-summary {
-  gap: 0.65rem;
-  padding: var(--space-12) 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 0.65rem;
-  background: var(--surface);
+  gap: var(--space-12);
 }
 
 settings-page .settings-page-ha-status {
@@ -236,8 +234,7 @@ settings-page .settings-page-ha-link {
 
 settings-page .settings-page-ha-sensors {
   display: grid;
-  gap: var(--space-8);
-  margin-top: 0.8rem;
+  gap: var(--space-12);
 }
 
 settings-page .settings-page-ha-sensor-heading {

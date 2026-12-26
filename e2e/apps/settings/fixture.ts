@@ -21,6 +21,9 @@ export async function openSettings(
           return route.fulfill({ json: { passkeys: true } });
         case "/api/sign-in-policy":
           return route.fulfill({ json: { required: true } });
+        case "/api/settings/release-updates":
+          if (role === "admin") return route.fulfill({ json: { enabled: false, installed: null, result: null } });
+          break;
       }
     }
     unexpected.push(`${method} ${pathname}`);

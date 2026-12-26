@@ -6,7 +6,7 @@ from enum import StrEnum
 from tools.packaging.checks import Findings, Problem
 
 OWNER_TABLES = {
-    "prism3d": {"profiles", "sign_in_policy", "home_assistant_connection"},
+    "prism3d": {"profiles", "sign_in_policy", "home_assistant_connection", "release_updates"},
     "machines": {
         "printers",
         "jobs",
@@ -78,7 +78,7 @@ def check_schema(owner: str, answer: str) -> list[Problem]:
 
 def check_history(owner: str, answer: str) -> list[Problem]:
     found = Findings()
-    count = {"machines": 4, "filament": 2, "projects": 2, "storage": 12}.get(owner, 1)
+    count = {"prism3d": 2, "machines": 4, "filament": 2, "projects": 2, "storage": 12}.get(owner, 1)
     pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in range(1, count + 1))
     found.expect(Rule.HISTORY, re.fullmatch(pattern, answer.strip()), owner)
     return found.problems

@@ -389,6 +389,7 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
     "/api/people",
     "/api/sign-in",
     "/api/sign-in-policy",
+    "/api/settings/release-updates",
     "/api/filament/tailscale",
     "/api/filament/trusted-proxies",
   ]) {

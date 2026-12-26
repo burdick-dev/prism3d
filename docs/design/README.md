@@ -72,6 +72,24 @@ The [Streaming overlays workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJB
 
 All Settings categories use the same card layout. On wide pages, place each card below the shorter of two columns. On narrow pages, stack the cards in reading order. Keep the same reading and keyboard order at either width.
 
+In General, put [Release updates](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-32508)
+([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-35794)) after Network.
+Leave About and the installed-version line unchanged. Only a local Admin can turn on manual
+checks. Show [consent](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-32866)
+inside the card, with the switch still off. Explain that GitHub sees the server's network
+address but receives no workshop data, credentials, installed product, channel or version.
+Turning on does not check. Only **Check now**, **Check again** or **Try again** may request
+public release metadata. A Member sees a disabled control, never the result. In a Home
+Assistant App, defer to Supervisor.
+
+Show a [newer release](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-34338)
+([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-37384)) only for
+the installed product and channel. Link its release notes and show backup, migration and
+fresh-install requirements. Treat the Workshop as one unit. Do not offer software downloads,
+installation or restart actions. Show the last successful check time and mark results stale
+after seven days, without refreshing in the background. A failed check is not evidence of
+being up to date. Keep Help usable offline. Turning off removes the stored result.
+
 Home Assistant and Discover search use the [saved connection pattern](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=873-13794). Test and save a new connection before storing it. Show status and actions, never a form, for a saved connection. While connected, leave out the address and secret details; keep the provider name. In Edit, use an explicit Replace action to open a blank secret field. Cancel and failed draft tests leave the saved connection unchanged. A confirmed removal returns the card to setup.
 
 Home Assistant shows Connected, Disconnected, or Not connected in words beside the status icon. Disconnected means Prism3D is trying again; Try now makes an immediate check. Not connected means the saved check was refused or failed and the operator should check the settings. Show the address and that the token was saved (never the token itself) only when they help diagnose a failure.

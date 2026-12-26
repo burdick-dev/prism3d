@@ -8,7 +8,8 @@
     "settings.home-assistant-devices",
     "settings.ai-providers",
     "settings.connected-accounts",
-    "settings.network"
+    "settings.network",
+    "settings.release-updates"
   ],
   "settingsHelp": {
     "appearance": "settings.appearance",
@@ -19,7 +20,8 @@
     "home-assistant": "settings.home-assistant",
     "ai-providers": "settings.ai-providers",
     "connected-accounts": "settings.connected-accounts",
-    "network": "settings.network"
+    "network": "settings.network",
+    "release-updates": "settings.release-updates"
   },
   "routes": [{ "path": "/settings", "element": "settings-page" }],
   "sidebar": [{ "path": "/settings", "label": "Settings" }],

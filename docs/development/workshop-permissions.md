@@ -27,6 +27,12 @@ In **Settings → People**, Admins can invite Members and change access. `PUT /a
 | Admin | Manage equipment | Enroll, probe, edit or delete printers, change camera sources, device credentials, manual control consent and printer-slot configuration. |
 | Admin | Manage services | Workshop storage, location and workshop revision defaults, shared AI endpoints, Home Assistant connections and bindings, network trust, API clients, shared slicer defaults, notifications and automation. |
 
+Only local Admins may read or change [release check consent](../../apps/settings/help/release-updates.md),
+request a check or see its saved result. The Host checks the session and grant before the
+request and again before recording the answer. Turning off clears the result and invalidates
+outstanding checks, even if another Admin turns checks back on. Supervisor ingress does not
+mount these routes. No role can install software through this feature.
+
 Only Admins can issue, list or revoke [streaming overlay links](README.md#streaming-overlays). A link is not a workshop role. Even with sign-in required, it allows read-only access to the explicitly shared fields and optional camera of one shared printer. It grants no fleet access, personal camera access or commands.
 
 Only Admins can open [plate checks](README.md#advisory-plate-checks), capture or inspect reference photos, edit a detection area, request a manual comparison, opt a printer into automatic checks or see its preparation advisory on the fleet. An authorized submitter's internal Production bed review can return a camera advisory when enabled, never the photos or calibration. No result confers clearance or start permission.

@@ -22,6 +22,7 @@ pub use workspace::{
     publish_new_file,
 };
 pub use writes::{LocalObjects, ReclaimCoordinator, ReclaimFence, ReclaimTarget};
+pub use writes::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
 
 use std::collections::BTreeMap;
 use std::fs::File;

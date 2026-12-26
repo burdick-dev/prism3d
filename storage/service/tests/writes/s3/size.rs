@@ -2,6 +2,9 @@ use prism3d_contracts::storage::objects_v1::{
     ByteStream, Content, LocationId, Operation, WriteRequest,
 };
 use prism3d_storage::registry::LocalRegistry;
+use prism3d_storage::registry::{
+    PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit,
+};
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 
@@ -32,6 +35,81 @@ async fn registry(
         .await
         .unwrap();
     (registry, location.id)
+}
+
+#[tokio::test]
+async fn tiering_preview_checks_bucket_custody_and_budget_without_uploading() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (registry, destination) = registry(&fixture, &bucket, TEST_BUDGET).await;
+        let source = registry
+            .register(super::super::ROOT, "Local")
+            .await
+            .unwrap()
+            .id;
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        let intent = request(source, FULL_BUCKET);
+        objects.reserve(&grant, intent).await.unwrap();
+        objects
+            .stage(&grant, intent.id, &mut Slice(FULL_BUCKET))
+            .await
+            .unwrap();
+        objects.verify(&grant, intent.id).await.unwrap();
+        let reference = objects.publish(&grant, intent.id).await.unwrap();
+        let policy = PlacementPolicy {
+            initial: source,
+            transition: Some(TierTransition {
+                destination,
+                trigger: TierTrigger::Age(Duration::ZERO),
+            }),
+        };
+        let unit = TierUnit::Finalized {
+            reference,
+            finalized_at: UNIX_EPOCH,
+        };
+        let preview = || objects.preview_tiering(&grant, policy, unit, UNIX_EPOCH);
+        assert_eq!(
+            preview().await,
+            Ok(TierPreview::WouldMove {
+                destination,
+                versions: 1,
+                charge_bytes: TEST_BUDGET
+            })
+        );
+        bucket.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            preview().await,
+            Ok(TierPreview::Blocked {
+                location: destination,
+                reason: StorageError::Uncertain
+            })
+        );
+        bucket.custody.0.store(false, Ordering::Release);
+        objects
+            .reserve(&grant, request(destination, b""))
+            .await
+            .unwrap();
+        assert_eq!(
+            preview().await,
+            Ok(TierPreview::Blocked {
+                location: destination,
+                reason: StorageError::Capacity
+            })
+        );
+        let listed = bucket
+            .control
+            .list_objects_v2()
+            .bucket(&bucket.name)
+            .prefix("objects/")
+            .send()
+            .await
+            .unwrap();
+        assert!(listed.contents().is_empty());
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -91,6 +91,31 @@ target cannot admit writes. Keep roots private and stable under one registry.
 This does not coordinate external writers or separate filesystems backed by
 the same thin-provisioned pool.
 
+### Previewing a tier transition
+
+`LocalObjects::preview_tiering` evaluates one owner-selected unit at a
+supplied instant. This internal preview does not save policy, reserve space,
+copy bytes, change a binding or release anything. It is not a scheduler.
+Only supply a policy assigned by the owner, not a browser-provided rule.
+
+- The initial location applies to new allocations. Without an explicit
+  transition, existing data stays put. Active captures always stay put.
+- An age rule starts at the owner's finalization or collection eligibility
+  time, not a file timestamp. A capacity rule compares the source's remaining
+  admission budget with a byte threshold. Both include equality.
+- Supply a whole location-bound project as one collection of exact live
+  references. Repeated references to a version count once. Different versions
+  with identical bytes count separately. An estimate assumes fresh copies;
+  it gives no credit for possible reuse or future cleanup.
+- A blocked preview identifies the affected location and reason, including
+  missing roots, uncertain bucket custody and insufficient destination space.
+  A positive preview checks metadata and capacity, not payload integrity.
+
+The owner remains responsible for a complete selection. A preview is not
+authorization to execute a move. Any transfer must independently reserve,
+copy, verify and recheck the current policy, ownership and bindings before
+switching. Projects must switch the entire project, not individual objects.
+
 ### Staging and publication
 
 Staging claims the reservation before opening an exclusive private file relative

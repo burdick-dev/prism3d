@@ -1,5 +1,7 @@
 //! Writer, concurrent range reader and file-size measurements for disposable SQLite.
 
+mod tier;
+
 use std::fs;
 use std::io;
 use std::ops::Range;
@@ -15,6 +17,34 @@ use crate::layout::{Layout, Point, Window};
 use crate::report;
 use crate::sqlite;
 use crate::workload::{DAY, END, HOUR, Workload};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Plan {
+    Uniform(Layout),
+    Tiered,
+}
+
+impl Plan {
+    pub(crate) const ALL: [Self; 3] = [
+        Self::Uniform(Layout::Samples),
+        Self::Uniform(Layout::Buckets),
+        Self::Tiered,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Uniform(layout) => layout.name(),
+            Self::Tiered => "tiered-24h",
+        }
+    }
+
+    fn incoming(self) -> Layout {
+        match self {
+            Self::Uniform(layout) => layout,
+            Self::Tiered => Layout::Samples,
+        }
+    }
+}
 
 #[derive(Debug, Error)]
 pub(crate) enum Error {
@@ -63,6 +93,9 @@ struct Ingest {
     stored: usize,
     first_day_rows: usize,
     write: Duration,
+    compacted: usize,
+    minutes: usize,
+    compact: Duration,
     peak_disk: Disk,
     batches: Vec<Range<Instant>>,
 }
@@ -74,20 +107,29 @@ struct Probe {
     points: Vec<Point>,
 }
 
-pub(crate) fn run(workload: Workload) -> Result<(), Error> {
-    let samples = variant(workload, Layout::Samples)?;
-    let buckets = variant(workload, Layout::Buckets)?;
-    if samples != buckets {
-        return Err(Error::DifferentResults(workload.name()));
+pub(crate) fn run(workload: Workload, plan: Option<Plan>) -> Result<(), Error> {
+    if let Some(plan) = plan {
+        variant(workload, plan)?;
+        return Ok(());
+    }
+    let [raw, buckets, tiered] = Plan::ALL;
+    let samples = variant(workload, raw)?;
+    for plan in [buckets, tiered] {
+        if samples != variant(workload, plan)? {
+            return Err(Error::DifferentResults(workload.name()));
+        }
     }
     report::line(format_args!("graph_check,{},equal", workload.name()))?;
     Ok(())
 }
 
-fn variant(workload: Workload, layout: Layout) -> Result<Vec<Vec<Point>>, Error> {
+fn variant(workload: Workload, layout: Plan) -> Result<Vec<Vec<Point>>, Error> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("graph.db");
-    let mut db = sqlite::create(&path, layout)?;
+    let mut db = sqlite::create(&path, layout.incoming())?;
+    if let Plan::Tiered = layout {
+        tier::create(&db)?;
+    }
     let (ingest, probes) = thread::scope(|scope| {
         let (send, receive) = sync_channel(0);
         let reader = scope.spawn(|| range_reader(&path, layout, workload, receive));
@@ -95,18 +137,28 @@ fn variant(workload: Workload, layout: Layout) -> Result<Vec<Vec<Point>>, Error>
         let charts = reader.join().map_err(|_panic| Error::ReaderPanic)??;
         Ok::<_, Error>((ingest?, charts))
     })?;
-    checkpoint(&db)?;
+    let before_checkpoint = checkpoint(&db)?;
     let before = Disk::measure(dir.path())?;
-    let (removed, elapsed) = prune(&mut db)?;
+    let (removed, elapsed) = prune(&mut db, layout)?;
     if removed != ingest.first_day_rows {
         return Err(Error::WrongPruneCount(workload.name()));
     }
-    checkpoint(&db)?;
+    let after_checkpoint = checkpoint(&db)?;
     let after = Disk::measure(dir.path())?;
     let free: i64 = db.pragma_query_value(None, "freelist_count", |row| row.get(0))?;
     for probe in &probes {
         probe.print(workload, layout, &ingest.batches)?;
     }
+    report::line(format_args!(
+        "sqlite_maintenance,{},{},{},{},{:.3},{:.3},{:.3}",
+        workload.name(),
+        layout.name(),
+        ingest.compacted,
+        ingest.minutes,
+        ms(ingest.compact),
+        ms(before_checkpoint),
+        ms(after_checkpoint)
+    ))?;
     let peak = ingest.peak_disk;
     report::line(format_args!(
         "sqlite_write,{},{},{},{},{:.3},{},{},{},{},{},{:.3},{},{},{}",
@@ -132,7 +184,7 @@ fn ingest(
     db: &mut rusqlite::Connection,
     dir: &Path,
     workload: Workload,
-    layout: Layout,
+    layout: Plan,
     reader: SyncSender<i64>,
 ) -> Result<Ingest, Error> {
     let mut result = Ingest::default();
@@ -144,7 +196,19 @@ fn ingest(
         }
         let timer = Instant::now();
         let tx = db.transaction()?;
-        let inserted = sqlite::insert(&tx, layout, &rows)?;
+        let inserted = sqlite::insert(&tx, layout.incoming(), &rows)?;
+        // Advance the raw horizon and publish the new hour in the same commit.
+        if matches!(layout, Plan::Tiered) && start >= DAY {
+            let compact_start = Instant::now();
+            let (samples, minutes) = tier::compact(&tx, start - DAY)?;
+            result.compact += compact_start.elapsed();
+            result.compacted += samples;
+            result.minutes += minutes;
+            result.stored -= samples - minutes;
+            if start - DAY < DAY {
+                result.first_day_rows -= samples - minutes;
+            }
+        }
         tx.commit()?;
         let finish = Instant::now();
         result.write += finish - timer;
@@ -164,7 +228,7 @@ fn ingest(
 
 fn range_reader(
     path: &Path,
-    layout: Layout,
+    layout: Plan,
     workload: Workload,
     probes: Receiver<i64>,
 ) -> Result<Vec<Probe>, Error> {
@@ -174,7 +238,10 @@ fn range_reader(
         // Rotate first read so the long range is not always warmed by the short one.
         for window in [Window::ALL[index % 2], Window::ALL[(index + 1) % 2]] {
             let start = Instant::now();
-            let points = sqlite::read(&db, layout, workload, window, end)?;
+            let points = match layout {
+                Plan::Uniform(table) => sqlite::read(&db, table, workload, window, end)?,
+                Plan::Tiered => sqlite::read_chart(&db, tier::READ, workload, window, end)?,
+            };
             results.push(Probe {
                 end,
                 window,
@@ -190,7 +257,7 @@ impl Probe {
     fn print(
         &self,
         workload: Workload,
-        layout: Layout,
+        layout: Plan,
         writes: &[Range<Instant>],
     ) -> Result<(), report::Error> {
         let overlap = writes
@@ -209,26 +276,28 @@ impl Probe {
     }
 }
 
-fn prune(db: &mut rusqlite::Connection) -> rusqlite::Result<(usize, Duration)> {
+fn prune(db: &mut rusqlite::Connection, layout: Plan) -> rusqlite::Result<(usize, Duration)> {
     let started = Instant::now();
     let mut removed = 0;
     for hour in 0..DAY / HOUR {
         let tx = db.transaction()?;
-        removed += tx.execute(
-            "DELETE FROM graph WHERE t >= ?1 AND t < ?2",
-            [hour * HOUR, (hour + 1) * HOUR],
-        )?;
+        let bounds = [hour * HOUR, (hour + 1) * HOUR];
+        removed += tx.execute("DELETE FROM graph WHERE t >= ?1 AND t < ?2", bounds)?;
+        if let Plan::Tiered = layout {
+            removed += tx.execute("DELETE FROM minutes WHERE t >= ?1 AND t < ?2", bounds)?;
+        }
         tx.commit()?;
     }
     Ok((removed, started.elapsed()))
 }
 
-fn checkpoint(db: &rusqlite::Connection) -> Result<(), Error> {
+fn checkpoint(db: &rusqlite::Connection) -> Result<Duration, Error> {
+    let started = Instant::now();
     let busy: i32 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     if busy != 0 {
         return Err(Error::CheckpointBusy);
     }
-    Ok(())
+    Ok(started.elapsed())
 }
 
 fn file_size(path: &Path) -> io::Result<u64> {

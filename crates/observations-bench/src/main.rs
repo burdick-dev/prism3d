@@ -20,7 +20,9 @@ use workload::Workload;
 
 #[derive(Debug, Error)]
 enum Error {
-    #[error("usage: observations-bench <sqlite|archive|postgres-sql> [workload]")]
+    #[error(
+        "usage: observations-bench sqlite [workload [samples|buckets-60s|tiered-24h]] or observations-bench <archive|postgres-sql> [workload]"
+    )]
     Usage,
     #[error(transparent)]
     Graph(#[from] graph::Error),
@@ -66,6 +68,16 @@ fn run(args: &[String]) -> Result<(), Error> {
             .ok_or(Error::Usage)?;
         return Ok(recovery::crash_child(layout)?);
     }
+    let (args, plan) = match (mode.as_str(), args) {
+        ("sqlite", [workload, name]) => {
+            let plan = graph::Plan::ALL
+                .into_iter()
+                .find(|plan| plan.name() == name)
+                .ok_or(Error::Usage)?;
+            (std::slice::from_ref(workload), Some(plan))
+        }
+        _ => (args, None),
+    };
     let cases = match args {
         [] => &Workload::ALL[..],
         [name] => Workload::ALL
@@ -76,7 +88,7 @@ fn run(args: &[String]) -> Result<(), Error> {
         _ => return Err(Error::Usage),
     };
     match mode.as_str() {
-        "sqlite" => sqlite(cases)?,
+        "sqlite" => sqlite(cases, plan)?,
         "archive" => archives(cases)?,
         "postgres-sql" => postgres::emit(&mut BufWriter::new(io::stdout().lock()), cases)?,
         _ => return Err(Error::Usage),
@@ -84,22 +96,26 @@ fn run(args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-fn sqlite(cases: &[Workload]) -> Result<(), Error> {
+fn sqlite(cases: &[Workload], plan: Option<graph::Plan>) -> Result<(), Error> {
     report::line(format_args!("sqlite_version,{}", rusqlite::version()))?;
-    report::line(format_args!(
-        "columns,sqlite_write,workload,layout,received,stored,write_ms,peak_db_bytes,peak_wal_bytes,peak_shm_bytes,db_bytes_before_prune,removed,prune_ms,db_bytes_after_prune,free_pages,probe_count"
-    ))?;
-    report::line(format_args!(
-        "columns,sqlite_read,workload,layout,end_hour,window_hours,points,elapsed_ms,overlapped_write"
-    ))?;
-    report::line(format_args!(
-        "columns,sqlite_recovery,layout,reopen_and_catch_up_ms,committed_graph_rows,valid_graph_rows,unavailable_after_cursor,expired_cursor_detected"
-    ))?;
-    for &workload in cases {
-        graph::run(workload)?;
+    for fields in [
+        "sqlite_write,workload,layout,received,stored,write_ms,peak_db_bytes,peak_wal_bytes,peak_shm_bytes,db_bytes_before_prune,removed,prune_ms,db_bytes_after_prune,free_pages,probe_count",
+        "sqlite_read,workload,layout,end_hour,window_hours,points,elapsed_ms,overlapped_write",
+        "sqlite_maintenance,workload,layout,samples_compacted,minutes_created,compact_ms,checkpoint_before_prune_ms,checkpoint_after_prune_ms",
+    ] {
+        report::line(format_args!("columns,{fields}"))?;
     }
-    for layout in Layout::ALL {
-        recovery::run(layout)?;
+    for &workload in cases {
+        graph::run(workload, plan)?;
+    }
+    // A single-layout process is for measuring the graph's peak RSS in isolation.
+    if plan.is_none() {
+        report::line(format_args!(
+            "columns,sqlite_recovery,layout,reopen_and_catch_up_ms,committed_graph_rows,valid_graph_rows,unavailable_after_cursor,expired_cursor_detected"
+        ))?;
+        for layout in Layout::ALL {
+            recovery::run(layout)?;
+        }
     }
     Ok(())
 }

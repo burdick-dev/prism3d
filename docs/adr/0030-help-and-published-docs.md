@@ -119,7 +119,8 @@ The site does not parse the pages itself. It lays out the converter's HTML with 
 - **Generator:** Astro, building static pages only, with Pagefind for search. It ships no client framework. The release's frontends stay Lit ([ADR 0008](0008-frontend-composition.md)); Astro is build tooling for the site and is not used in an app.
 - **Addresses:** `prism3d.app/` is the product page, `/docs/` the user docs and `/developers/` the developer site. Paths, not subdomains.
 - **Hosting:** Cloudflare Pages, where the domain is.
-- **Publishing:** on every release, including prereleases, and not on each merge to `main`. There is one copy and it is not versioned. Help in the app is the version-accurate copy.
+- **Publishing:** on every release, including prereleases, and not on each merge to `main`. There is one public copy and it is not versioned. Help in the app is the version-accurate copy.
+- **Review:** `preview.prism3d.app` follows site changes on `main`, not pull requests. This separate [Access-protected build](../development/ci.md#private-development-preview) identifies its commit and date. It never receives release credentials. Access restricts the hosted preview, not the public repository.
 - **API reference:** generated at build time from the OpenAPI descriptions of the [public filament API](0021-public-filament-api.md) and the [Spoolman-compatible API](0014-spoolman-compatible-api.md). None of it is written by hand.
 - **Install guides:** the commands and the sample Compose file on the page are read from the release's own files when the site is built.
 - **Screenshots:** captures of the running app, on the site and in Help. Never a design frame or a mock-up.

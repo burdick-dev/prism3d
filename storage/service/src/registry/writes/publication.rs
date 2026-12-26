@@ -129,7 +129,11 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         }
     }
 
-    async fn live(&self, owner: OwnerId, reference: ObjectRef) -> Result<Write, StorageError> {
+    pub(super) async fn live(
+        &self,
+        owner: OwnerId,
+        reference: ObjectRef,
+    ) -> Result<Write, StorageError> {
         let write = self.lookup(owner, reference).await?;
         if !write.is_live() {
             return Err(StorageError::Missing);

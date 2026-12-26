@@ -7,10 +7,12 @@ mod publication;
 mod reader;
 mod reclaim;
 mod remote;
+mod tiering;
 mod verifier;
 
 pub(super) use reader::Readers;
 pub use reclaim::{ReclaimCoordinator, ReclaimFence, ReclaimTarget};
+pub use tiering::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
 
 use std::fmt::Display;
 use std::ops::Deref;

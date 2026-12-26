@@ -37,6 +37,5 @@ filament-filament-detail .filament-filament-detail-tile.unusual {
 filament-filament-detail .filament-filament-detail-tile-warning {
   margin: 0;
   color: var(--status-paused);
-  font: var(--type-secondary);
-  font-weight: 600;
+  font: var(--type-secondary-bold);
 }

@@ -138,14 +138,12 @@ printers-readings .printers-readings-caution {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 0.75rem;
-  height: 0.75rem;
+  width: 1lh;
+  height: 1lh;
   border-radius: 50%;
   background: var(--tone);
   color: var(--on-accent);
   font: var(--type-label);
-  font-size: 0.55rem;
-  line-height: 1;
 }
 
 @container card (width < 420px) {

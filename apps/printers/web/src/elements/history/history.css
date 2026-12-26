@@ -69,7 +69,7 @@ printers-history .printers-history-svg {
 }
 
 printers-history .printers-history-tick {
-  font: 400 0.6875rem / 1rem var(--font);
+  font: var(--type-label);
   fill: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -102,10 +102,6 @@ printers-history .printers-history-lone {
 
 printers-history .printers-history-gap {
   fill: var(--sunken);
-}
-
-printers-history .printers-history-gap-label {
-  font-size: 0.625rem;
 }
 
 printers-history .printers-history-crosshair {

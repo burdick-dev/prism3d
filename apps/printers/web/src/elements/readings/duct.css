@@ -24,8 +24,7 @@ printers-readings .printers-readings-duct-option {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
-  font: var(--type-secondary);
-  font-weight: 600;
+  font: var(--type-secondary-bold);
   white-space: nowrap;
 }
 

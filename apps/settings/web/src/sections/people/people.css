@@ -1,6 +1,6 @@
 settings-page .settings-page-people-you {
   color: var(--muted);
-  font-weight: 400;
+  font: var(--type-body);
 }
 
 settings-page .settings-page-people-code {
@@ -14,8 +14,7 @@ settings-page .settings-page-people-code {
 
 settings-page .settings-page-people-code-value {
   overflow-wrap: anywhere;
-  font-size: 1.3rem;
-  font-weight: 650;
+  font: var(--type-headline);
   letter-spacing: 0.08em;
   user-select: all;
 }
@@ -51,7 +50,7 @@ settings-page .settings-page-people-role {
   border-radius: var(--radius-pill);
   background: var(--sunken);
   padding: var(--space-2) var(--space-8);
-  font-size: 0.8rem;
+  font: var(--type-secondary);
 }
 
 settings-page .settings-page-people-editor {
@@ -130,14 +129,13 @@ settings-page .settings-page-network-confirm-body {
 
 settings-page .settings-page-people-confirm-title,
 settings-page .settings-page-network-confirm-title {
-  font-size: 1.35rem;
-  font-weight: 620;
+  font: var(--type-headline);
 }
 
 settings-page .settings-page-people-confirm-detail,
 settings-page .settings-page-network-confirm-detail {
   color: var(--muted);
-  line-height: 1.5;
+  font: var(--type-body);
 }
 
 settings-page .settings-page-people-confirm-actions,

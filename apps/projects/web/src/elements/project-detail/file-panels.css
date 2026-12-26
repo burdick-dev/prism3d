@@ -78,6 +78,8 @@ projects-project-detail .projects-project-detail-preview-canvas {
 projects-project-detail .projects-project-detail-preview-text {
   width: 100%;
   resize: vertical;
+  font: var(--type-body);
+  /* allow-raw-type: Preformatted revision files need equal character widths to preserve column alignment. */
   font-family: monospace;
   white-space: pre;
 }

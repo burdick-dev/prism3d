@@ -31,8 +31,7 @@
 }
 
 .sidebar-about-title {
-  font-size: 1rem;
-  font-weight: 600;
+  font: var(--type-reading-small);
 }
 
 .sidebar-about-build,

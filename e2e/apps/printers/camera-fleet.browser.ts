@@ -1,27 +1,24 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Camera } from "../../../apps/printers/web/src/fleet-data/camera";
+import type { PrinterError } from "../../../apps/printers/web/src/fleet-data/errors";
 import { card, printer, workshopApi } from "./workshop-fixture";
 
 const frame =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
 const camera: Camera = { kind: "mjpeg", shown: "http://printer.invalid/camera" };
+const warning: PrinterError = {
+  message: "fixture.notice",
+  category: "camera",
+  level: "check",
+  place: "camera",
+  title: "Camera notice",
+  detail: "Check the camera",
+};
 
 for (const width of [1280, 390]) {
   test(`camera notices keep a contrasting label on the danger fill across themes at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const atlas = printer("atlas", "Atlas", {
-      camera,
-      errors: [
-        {
-          message: "fixture.notice",
-          category: "camera",
-          level: "check",
-          place: "camera",
-          title: "Camera notice",
-          detail: "Check the camera",
-        },
-      ],
-    });
+    const atlas = printer("atlas", "Atlas", { camera, errors: [warning] });
     await workshopApi(page, () => [atlas], { layout: "cameras", liveFeeds: "paused" });
     await page.goto("/");
     const notice = page.getByRole("button", { name: "1 notice, Atlas" });
@@ -38,7 +35,14 @@ for (const width of [1280, 390]) {
 
 async function openCameras(page: Page, liveFeeds: "limited" | "paused" = "limited", rotateLab = false) {
   const fleet = [
-    printer("atlas", "Atlas", { camera, job_state: "printing", job_progress: 0.62, light_on: false }),
+    printer("atlas", "Atlas", {
+      camera,
+      job_state: "printing",
+      job_progress: 0.62,
+      job_name: "bracket.3mf",
+      light_on: false,
+      errors: [warning],
+    }),
     printer("lab", "Lab", {
       camera,
       ...(rotateLab && { camera_rotation: 90 }),
@@ -53,6 +57,33 @@ async function openCameras(page: Page, liveFeeds: "limited" | "paused" = "limite
   );
   await page.goto("/");
   await page.getByRole("button", { name: "Cameras", exact: true }).click();
+}
+
+for (const width of [390, 1280]) {
+  test(`enlarged camera labels stay clear of the controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openCameras(page);
+    const atlas = card(page, "Atlas");
+    const firstControl = atlas.getByRole("button", { name: /^(Full screen|Float camera), Atlas$/ });
+    await expect(firstControl).toBeVisible();
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = "24px";
+      await document.fonts.ready;
+    });
+    const name = atlas.getByRole("heading", { name: "Atlas" });
+    const state = atlas.getByText("Printing", { exact: true });
+    // Body strong and Secondary at 150% text size.
+    await expect(name).toHaveCSS("font-size", "21px");
+    await expect(state).toHaveCSS("font-size", "18px");
+    expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    const statusEnd = await state.evaluate((node) => node.getBoundingClientRect().right);
+    expect(statusEnd).toBeLessThan(await firstControl.evaluate((node) => node.getBoundingClientRect().left));
+    const notice = atlas.getByRole("button", { name: "1 notice, Atlas" });
+    const progress = atlas.getByText("62%", { exact: true });
+    const noticeBottom = await notice.evaluate((node) => node.getBoundingClientRect().bottom);
+    expect(noticeBottom).toBeLessThanOrEqual(await progress.evaluate((node) => node.getBoundingClientRect().top));
+    await expect(atlas.getByTitle("bracket.3mf")).toBeVisible();
+  });
 }
 
 test("a floating feed uses the live budget and its replacement resets geometry and docks in display order", async ({

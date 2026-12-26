@@ -20,6 +20,7 @@ printers-streaming-overlays .printers-streaming-overlays-art {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* allow-raw-type: OBS text scales with the video frame and the chosen artwork size, not the page. */
   font: 600 calc(var(--overlay-unit) * var(--overlay-scale)) / 1.2 var(--font);
   font-variant-numeric: tabular-nums;
   color: var(--on-scrim);
@@ -59,7 +60,9 @@ printers-streaming-overlays .printers-streaming-overlays-identity {
 
 printers-streaming-overlays .printers-streaming-overlays-printer {
   min-width: 0;
+  /* allow-raw-type: Scale the printer name with the identity plate. */
   font-size: 1.06em;
+  /* allow-raw-type: The name is bold against the lighter model in the scaled plate. */
   font-weight: 700;
 }
 
@@ -71,11 +74,14 @@ printers-streaming-overlays .printers-streaming-overlays-ellipsis {
 }
 
 printers-streaming-overlays .printers-streaming-overlays-model {
+  /* allow-raw-type: The second line stays proportional to the printer name. */
   font-size: 0.82em;
+  /* allow-raw-type: The model uses medium weight under the bold name. */
   font-weight: 500;
 }
 
 printers-streaming-overlays .printers-streaming-overlays-status {
+  /* allow-raw-type: The status scales with its dot inside the identity plate. */
   font-size: 0.95em;
 }
 
@@ -110,6 +116,7 @@ printers-streaming-overlays .printers-streaming-overlays-logo {
   color: var(--scrim);
   background: var(--on-scrim);
   text-shadow: none;
+  /* allow-raw-type: Keep the wordmark proportional to the logo mark. */
   font-size: 0.96em;
 }
 
@@ -153,7 +160,9 @@ printers-streaming-overlays .printers-streaming-overlays-job {
   /* allow-raw-spacing: Job line spacing follows the selected OBS text size. */
   gap: 0.25em;
   min-width: 0;
+  /* allow-raw-type: Fit the file and layer lines to the scaled lower third. */
   font-size: 0.95em;
+  /* allow-raw-type: The layer and file use regular weight below the time remaining. */
   font-weight: 400;
 }
 
@@ -169,17 +178,23 @@ printers-streaming-overlays .printers-streaming-overlays-headline {
   align-items: center;
   /* allow-raw-spacing: Scale both wrapped and inline headline gaps with its enlarged text. */
   gap: 0.1em 1em;
+  /* allow-raw-type: Enlarge time remaining relative to the other job lines. */
   font-size: 1.26em;
+  /* allow-raw-type: Semibold time separates the regular layer from bold progress. */
   font-weight: 600;
 }
 
 printers-streaming-overlays .printers-streaming-overlays-percent {
+  /* allow-raw-type: Progress is the largest figure in the scaled lower third. */
   font-size: 1.82em;
+  /* allow-raw-type: Keep the oversized digits close to the layer line as they scale. */
   line-height: 1.07;
+  /* allow-raw-type: Progress uses bold digits alongside the semibold time. */
   font-weight: 700;
 }
 
 printers-streaming-overlays .printers-streaming-overlays-percent[data-style="minimal"] {
+  /* allow-raw-type: Minimal fits both progress and time into a single scaled pill. */
   font-size: 1.15em;
 }
 

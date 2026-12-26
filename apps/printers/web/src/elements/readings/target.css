@@ -47,7 +47,7 @@ printers-readings .printers-readings-target-input {
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font: 600 1.375rem / 1.625rem var(--font);
+  font: var(--type-reading);
   font-variant-numeric: tabular-nums;
   text-align: right;
   appearance: textfield;

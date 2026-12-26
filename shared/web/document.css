@@ -60,8 +60,7 @@ p {
 }
 
 h1 {
-  font-size: 2rem;
-  font-weight: 620;
+  font: var(--type-page-title);
 }
 
 .heading p,
@@ -81,8 +80,7 @@ form {
 
 h3 {
   color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 600;
+  font: var(--type-label);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -150,7 +148,7 @@ form label {
   display: grid;
   gap: var(--space-6);
   color: var(--muted);
-  font-size: 0.9rem;
+  font: var(--type-body);
 }
 
 .banner {
@@ -167,7 +165,7 @@ form label {
 
 .hint {
   color: var(--muted);
-  font-size: 0.8rem;
+  font: var(--type-secondary);
 }
 
 .section-head {
@@ -175,8 +173,7 @@ form label {
 }
 
 .section-head h2 {
-  font-size: 1.15rem;
-  font-weight: 620;
+  font: var(--type-card-title);
 }
 
 .section-head p,
@@ -203,7 +200,7 @@ form label {
 
 .provider-name {
   color: var(--ink);
-  font-weight: 620;
+  font: var(--type-reading-small);
 }
 
 .chips {
@@ -239,6 +236,6 @@ button.danger:not(.link) {
 }
 
 .forget {
-  font-size: 0.85rem;
+  font: var(--type-body);
   margin: 0;
 }

@@ -153,8 +153,7 @@ printers-camera .printers-camera-notice {
   border-radius: var(--radius-pill);
   color: var(--on-accent);
   background: var(--danger);
-  font-size: 0.75rem;
-  font-weight: 650;
+  font: var(--type-secondary-bold);
 }
 
 printers-camera .printers-camera-feed:has(.printers-camera-notice) {

@@ -211,7 +211,10 @@ printers-filament .printers-filament-tile-meter-fill {
 
 @container card (width < 420px) {
   printers-filament .printers-filament-remaining {
-    font-size: 0;
+    /* Show just the meter without removing the percentage from the accessible name. */
+    grid-template-rows: auto 0;
+    gap: 0;
+    overflow: hidden;
   }
 }
 
@@ -240,7 +243,6 @@ printers-filament .printers-filament-caution {
   background: var(--tone);
   color: var(--on-accent);
   font: var(--type-label);
-  line-height: 1;
 }
 
 printers-filament .printers-filament-caution.slot {

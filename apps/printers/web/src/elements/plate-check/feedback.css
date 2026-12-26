@@ -32,8 +32,7 @@ printers-plate-check .printers-plate-check-dialog-body {
 
 printers-plate-check .printers-plate-check-dialog-title {
   margin: 0;
-  font-size: 1.35rem;
-  font-weight: 620;
+  font: var(--type-headline);
 }
 
 printers-plate-check .printers-plate-check-dialog-actions {

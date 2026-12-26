@@ -78,7 +78,7 @@ printers-streaming-overlays .printers-streaming-overlays-input {
 
 printers-streaming-overlays .printers-streaming-overlays-input[readonly] {
   text-align: start;
-  font-weight: 400;
+  font: var(--type-body);
 }
 
 printers-streaming-overlays .printers-streaming-overlays-stack,

@@ -38,7 +38,7 @@ settings-page .settings-page-ha-dialog-heading {
 
 settings-page .settings-page-ha-dialog-copy {
   color: var(--muted);
-  line-height: 1.5;
+  font: var(--type-body);
 }
 
 settings-page .settings-page-ha-chips {

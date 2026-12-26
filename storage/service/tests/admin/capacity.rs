@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 
-fn empty(location: LocationId) -> WriteRequest {
+pub(super) fn empty(location: LocationId) -> WriteRequest {
     WriteRequest {
         id: Uuid::new_v4().into(),
         location,
@@ -18,7 +18,7 @@ fn empty(location: LocationId) -> WriteRequest {
     }
 }
 
-struct Empty;
+pub(super) struct Empty;
 
 impl ByteStream for Empty {
     fn read<'a>(&'a mut self, _: &'a mut [u8]) -> Operation<'a, usize> {

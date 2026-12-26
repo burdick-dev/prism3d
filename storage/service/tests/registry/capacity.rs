@@ -68,6 +68,16 @@ macro_rules! check_upgrade {
         .await
         .unwrap();
         assert_eq!(retained, 1);
+        let policies: i64 = sqlx::query_scalar("select count(*) from storage_policies")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let assignments: i64 =
+            sqlx::query_scalar("select count(*) from storage_policy_assignments")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!((policies, assignments), (0, 0));
     }};
 }
 

@@ -1,7 +1,7 @@
 projects-page {
   display: grid;
   min-width: 0;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 projects-page > .projects-page-title {
@@ -12,14 +12,14 @@ projects-page > .projects-page-title {
 projects-page > .project-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-8);
   align-items: center;
 }
 
 projects-page .projects-page-chip {
   padding: 6px 12px;
   border: 1px solid var(--field);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--ink);
   background: var(--surface);
   font: var(--type-body);

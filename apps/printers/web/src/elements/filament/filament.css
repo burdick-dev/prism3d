@@ -3,11 +3,11 @@ printers-filament {
 }
 
 printers-filament .printers-filament-section {
-  margin-top: 1rem;
+  margin-top: var(--space-16);
 }
 
 printers-filament .printers-filament-heading {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-8);
   font: var(--type-label);
   letter-spacing: 0.06em;
 }
@@ -15,7 +15,7 @@ printers-filament .printers-filament-heading {
 printers-filament .printers-filament-slots {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 printers-filament .printers-filament-anchor,
@@ -32,9 +32,9 @@ printers-filament .printers-filament-tile {
   position: relative;
   gap: 0.1rem;
   margin: 0;
-  padding: 0.625rem 0.625rem 0.625rem 0.75rem;
+  padding: var(--space-10) var(--space-10) var(--space-10) var(--space-12);
   border: 1px solid transparent;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 
@@ -99,8 +99,8 @@ printers-filament .printers-filament-runout-dot {
 }
 
 printers-filament .printers-filament-unit {
-  margin-top: 0.5rem;
-  padding: 0.625rem 0.75rem 0.75rem;
+  margin-top: var(--space-8);
+  padding: var(--space-10) var(--space-12) var(--space-12);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
 }
@@ -121,14 +121,14 @@ printers-filament .printers-filament-unit-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
 }
 
 printers-filament .printers-filament-unit-name {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: var(--space-6);
   margin: 0;
   color: var(--ink);
   font: var(--type-body);
@@ -147,8 +147,8 @@ printers-filament .printers-filament-external {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 
 printers-filament .printers-filament-slots.single-external {
@@ -161,7 +161,7 @@ printers-filament .printers-filament-external.many {
 
 printers-filament .printers-filament-external-caption {
   margin: 0;
-  padding-left: 0.5rem;
+  padding-left: var(--space-8);
   color: var(--muted);
   font: var(--type-secondary);
 }
@@ -173,7 +173,7 @@ printers-filament .printers-filament-external-caption.many {
 printers-filament .printers-filament-standalone {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-12);
 }
 
 printers-filament .printers-filament-label.holder {
@@ -191,7 +191,7 @@ printers-filament .printers-filament-holder-status {
 
 printers-filament .printers-filament-remaining {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
   margin-top: 0.2rem;
   color: var(--muted);
   font: var(--type-secondary);
@@ -201,7 +201,7 @@ printers-filament .printers-filament-tile-meter {
   display: block;
   height: 0.25rem;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -209,7 +209,7 @@ printers-filament .printers-filament-tile-meter {
 printers-filament .printers-filament-tile-meter-fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--ink);
 }
 
@@ -253,17 +253,17 @@ printers-filament .printers-filament-caution.slot {
 
 printers-filament .printers-filament-place-message {
   display: grid;
-  gap: 0.25rem;
-  margin: 0.75rem 0.9rem 0;
-  padding: 0.625rem 0.75rem;
-  border-radius: 0.625rem;
+  gap: var(--space-4);
+  margin: var(--space-12) 0.9rem 0;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   color: var(--muted);
   font: var(--type-secondary);
 }
 
 printers-filament .printers-filament-place-message.unit {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-8);
 }
 
 printers-filament .printers-filament-place-title,
@@ -274,7 +274,7 @@ printers-filament .printers-filament-place-copy {
 printers-filament .printers-filament-place-title {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 printers-filament .printers-filament-place-dot {

@@ -22,12 +22,12 @@ projects-settings .projects-settings-shortcut-link {
 }
 
 projects-settings .projects-settings-edit-status {
-  margin-block: 0 0.75rem;
+  margin-block: 0 var(--space-12);
 }
 
 projects-settings .projects-settings-field {
   display: grid;
-  gap: 0.375rem;
+  gap: var(--space-6);
   font: var(--type-body);
 }
 

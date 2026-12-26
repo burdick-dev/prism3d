@@ -4,7 +4,7 @@ prism3d-sign-in,
   min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 1.5rem;
+  padding: var(--space-24);
   color: var(--ink);
   font: 1rem var(--font);
 }
@@ -22,7 +22,7 @@ prism3d-sign-in > .gate-card,
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 1rem;
-  padding: 2rem;
+  padding: var(--space-32);
   display: grid;
   gap: 0.9rem;
 }
@@ -62,7 +62,7 @@ prism3d-sign-in .continue {
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 0.7rem;
-  padding: 0.75rem 1rem;
+  padding: var(--space-12) var(--space-16);
   font-weight: 600;
 }
 
@@ -88,7 +88,7 @@ prism3d-sign-in .join-form {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 1rem;
-  padding: 1rem;
+  padding: var(--space-16);
 }
 
 prism3d-sign-in .join-form label {
@@ -103,7 +103,7 @@ prism3d-sign-in .join-form input:not([type="hidden"]) {
   border: 1px solid var(--line);
   background: var(--bg);
   border-radius: 0.7rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   font: inherit;
 }
 

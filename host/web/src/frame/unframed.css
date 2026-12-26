@@ -1,17 +1,17 @@
 /* Access status can render without a release frame. */
 main:where(:not(prism3d-frame > main)) {
   min-width: 0;
-  padding: 2.5rem 2.5rem 3rem;
+  padding: var(--space-40) var(--space-40) var(--space-48);
 }
 
 @media (width < 900px) {
   main:where(:not(prism3d-frame > main)) {
-    padding: 1.5rem;
+    padding: var(--space-24);
   }
 }
 
 @media (max-width: 719px) {
   main:where(:not(prism3d-frame > main)) {
-    padding: 1rem;
+    padding: var(--space-16);
   }
 }

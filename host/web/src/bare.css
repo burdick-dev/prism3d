@@ -1,7 +1,7 @@
 body {
   max-inline-size: 48rem;
-  margin: 2rem auto;
-  padding-inline: 1rem;
+  margin: var(--space-32) auto;
+  padding-inline: var(--space-16);
   color: var(--ink);
   font: var(--type-body);
 }
@@ -11,7 +11,7 @@ h1 {
 }
 
 #placements {
-  margin-block-start: 1rem;
+  margin-block-start: var(--space-16);
 }
 
 /* App controls use the shared document styles; the bare host's controls do not. */

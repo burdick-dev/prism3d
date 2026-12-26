@@ -48,7 +48,7 @@ printers-readings .printers-readings-nozzle-size {
 printers-readings .printers-readings-nozzle-color {
   width: 1.6rem;
   height: 0.35rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--line);
 }
 
@@ -63,14 +63,14 @@ printers-readings .printers-readings-nozzle-popover {
   bottom: 100%;
   left: 50%;
   width: min(17rem, 80vw);
-  padding-bottom: 0.5rem;
+  padding-bottom: var(--space-8);
   transform: translateX(calc(-50% + var(--shift, 0px)));
 }
 
 printers-readings .printers-readings-nozzle-below {
   top: 100%;
   bottom: auto;
-  padding-top: 0.5rem;
+  padding-top: var(--space-8);
   padding-bottom: 0;
 }
 
@@ -88,9 +88,9 @@ printers-readings .printers-readings-nozzle-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.15rem 0.5rem;
+  gap: 0.15rem var(--space-8);
   margin: 0;
-  padding: 0.75rem 0.9rem;
+  padding: var(--space-12) 0.9rem;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -110,7 +110,7 @@ printers-readings .printers-readings-nozzle-title.in-use {
 printers-readings .printers-readings-nozzle-badge {
   display: inline-block;
   padding: 0.1rem 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
   color: var(--muted);
   font-size: 0.72rem;
@@ -127,14 +127,14 @@ printers-readings .printers-readings-nozzle-facts {
   display: grid;
   gap: 0.55rem;
   margin: 0;
-  padding: 0.75rem 0.9rem 0.9rem;
+  padding: var(--space-12) 0.9rem 0.9rem;
 }
 
 printers-readings .printers-readings-nozzle-fact {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--space-8);
   font-size: 0.8rem;
 }
 
@@ -167,7 +167,7 @@ printers-readings .printers-readings-nozzle-swatch {
 
 printers-readings .printers-readings-nozzle-empty {
   margin: 0;
-  padding: 0.75rem 0.9rem;
+  padding: var(--space-12) 0.9rem;
   font-size: 0.8rem;
   color: var(--muted);
 }
@@ -175,7 +175,7 @@ printers-readings .printers-readings-nozzle-empty {
 printers-readings .printers-readings-u1-nozzles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-8);
   padding: 0;
   margin: 0;
   list-style: none;
@@ -186,7 +186,7 @@ printers-readings .printers-readings-u1-size {
   align-content: start;
   gap: 0.2rem;
   padding: 0.55rem;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   overflow-wrap: anywhere;
 }

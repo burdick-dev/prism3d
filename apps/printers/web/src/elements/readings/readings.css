@@ -8,11 +8,11 @@ printers-readings {
 }
 
 printers-readings .printers-readings-section {
-  margin-top: 1rem;
+  margin-top: var(--space-16);
 }
 
 printers-readings .printers-readings-section-title {
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--space-8);
   font: var(--type-label);
   letter-spacing: 0.06em;
 }
@@ -20,7 +20,7 @@ printers-readings .printers-readings-section-title {
 printers-readings .printers-readings-grid {
   display: grid;
   grid-template-columns: repeat(var(--tiles, 4), minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 printers-readings .printers-readings-grid.fans {
@@ -41,9 +41,9 @@ printers-readings .printers-readings-tile {
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: calc(0.625rem - 1px);
+  padding: calc(var(--space-10) - 1px);
   border: 1px solid transparent;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   color: inherit;
   font: inherit;
@@ -111,7 +111,7 @@ printers-readings .printers-readings-caption:is(.heat, .cool)::before {
 }
 
 printers-readings .printers-readings-tile-label.active {
-  padding-right: 0.75rem;
+  padding-right: var(--space-12);
 }
 
 printers-readings .printers-readings-active-dot {
@@ -164,7 +164,7 @@ printers-readings .printers-readings-caution {
   }
 
   printers-readings .printers-readings-tile {
-    padding: calc(0.5rem - 1px);
+    padding: calc(var(--space-8) - 1px);
   }
 
   printers-readings .printers-readings-tile-value {
@@ -180,15 +180,15 @@ printers-readings .printers-readings-caution {
   printers-readings .printers-readings-grid.fans {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.375rem;
+    gap: var(--space-6);
   }
 
   printers-readings .printers-readings-tile.fan {
     display: inline-flex;
     align-items: baseline;
-    gap: 0.375rem;
-    padding: calc(0.25rem - 1px) calc(0.625rem - 1px);
-    border-radius: 999px;
+    gap: var(--space-6);
+    padding: calc(var(--space-4) - 1px) calc(var(--space-10) - 1px);
+    border-radius: var(--radius-pill);
   }
 
   printers-readings .printers-readings-tile-label.fan {

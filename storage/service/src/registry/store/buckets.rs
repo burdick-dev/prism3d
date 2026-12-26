@@ -1,5 +1,5 @@
 use super::{
-    BINDING_COLUMNS, BUCKET_COLUMNS, Binding, LOCATIONS, Store, binding_insert, edit_error,
+    BINDING_COLUMNS, Binding, DETAIL_COLUMNS, LOCATIONS, Store, binding_insert, edit_error,
 };
 use super::{
     Expr, ExprTrait, Location, PostgresQueryBuilder, Query, RegistryError, SqliteQueryBuilder,
@@ -58,7 +58,7 @@ impl Store {
             .and_where(Expr::col("revision").eq(binding.revision))
             .and_where(Expr::col("bucket_ready").eq(false))
             .returning(
-                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS)),
+                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS)),
             );
         self.fetch(&update)
             .await?
@@ -80,7 +80,7 @@ impl Store {
             .and_where(Expr::col("revision").eq(binding.revision))
             .and_where(Expr::col("bucket_ready").eq(true))
             .returning(
-                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS)),
+                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS)),
             );
         self.fetch(&update)
             .await?

@@ -123,11 +123,21 @@ impl Store {
     }
 
     pub(in crate::registry) async fn policies(&self) -> Result<Vec<SavedPolicy>, StorageError> {
-        let query = Query::select()
+        self.choices(None).await
+    }
+
+    pub(in crate::registry) async fn choices(
+        &self,
+        source: Option<Uuid>,
+    ) -> Result<Vec<SavedPolicy>, StorageError> {
+        let mut query = Query::select();
+        query
             .columns(COLUMNS)
             .from(POLICIES)
-            .order_by("name", Order::Asc)
-            .take();
+            .order_by("name", Order::Asc);
+        if let Some(id) = source {
+            query.and_where(Expr::col("initial_id").eq(id));
+        }
         with_pool!(self, query, |pool, sql, args| {
             let rows: Vec<PolicyRow> = sqlx::query_as_with(sql, args)
                 .fetch_all(pool)

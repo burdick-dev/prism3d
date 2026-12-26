@@ -27,6 +27,8 @@ Choose **Test and save**. Check for **Connected**, then choose **Make default** 
 
 ## Change or move storage
 
+Use **Manage quotas and storage policies** to open [Storage settings](help:settings.storage). The suggested destination for a new policy is separate from the default for new Library projects. Saving a policy does not authorize moving any project.
+
 **Manage** lets you rename a location or, for a private bucket, replace both keys without changing the destination. If another Admin changed the settings, **Reload storage settings** discards your edits so you can review the current list.
 
 Changing the default affects new projects only. To move an existing project, open it with write access, choose **Move project** and confirm the source and destination. If verification fails, the original stays active. Fix the storage problem and choose **Retry move**.

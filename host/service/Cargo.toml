@@ -30,10 +30,12 @@ tower-http = { version = "0.7", features = ["fs", "set-header"] }
 urlencoding = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+prism3d-storage = { path = "../../storage/service" }
+
 [dev-dependencies]
 futures-util = "0.3"
 prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }
-prism3d-storage = { path = "../../storage/service" }
 rusqlite = { version = "0.43", features = ["bundled", "backup", "serialize"] }
 tempfile = "3"
 test-support = { path = "../../crates/test-support" }

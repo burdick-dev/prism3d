@@ -134,7 +134,7 @@ const save: Mutation<StorageWrite, SaveOutcome> = {
   effects(outcome, _, cache) {
     if (outcome.status !== "saved") return;
     cache.replace(storageSettings, outcome.data);
-    cache.invalidate(["storage", "destinations"]);
+    cache.invalidate(["storage", "destinations"], ["storage", "admin"]);
   },
 };
 

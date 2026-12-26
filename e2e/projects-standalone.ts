@@ -72,7 +72,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
 
   await page.goto(settings);
   const sections = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(sections.getByRole("link")).toHaveCount(2);
+  await expect(sections.getByRole("link")).toHaveText(["General", "Library", "Storage"]);
   await expect(sections.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
   await checkStorageHelp(page);

@@ -1,4 +1,4 @@
-# Omit Projects and the workflow that depends on it, including storage and search.
+# Omit Projects, its Storage database and search, and the dependent workflow.
 services:
   production-postgres: !reset null
   workshop-schema:
@@ -19,6 +19,8 @@ services:
       production_database: !reset null
     environment:
       PROJECTS_PROFILE: &projects_profile without_projects
+      # The managed-clips overlay uses its existing catalog instead.
+      PRISM3D_STORAGE_DIR: /var/lib/prism3d/database/prism3d-storage
       WORKFLOW_PROFILE: without_workflow
       PRISM3D_PRODUCTION_DATABASE_URL: ""
       PRISM3D_HOST_GRANT_HISTORY: ""

@@ -87,7 +87,7 @@ class ProjectsSettings extends LitElement {
       <h2 id=${this.libraryTitle} class="settings-page-sr-only projects-settings-title">Library</h2>
       ${this.discover.status()}
       <div class="settings-page-columns projects-settings-cards">
-        ${admin ? this.storage.render() : nothing}
+        ${admin ? this.storage.render(settings.ingressPath) : nothing}
         ${this.discover.render()}
         ${this.shortcut(settings)}
         ${this.projectConfiguration(admin)}

@@ -130,6 +130,24 @@ test.each([
   });
 });
 
+test.each([
+  { installed: ["settings", "projects"], path: "/api/projects/storage/admin" },
+  { installed: ["settings", "printers"], path: "/api/storage/admin" },
+])("Storage uses $path with the verified profile, independent of Library settings", async ({ installed, path }) => {
+  const api = fakeApi({
+    ...settings,
+    [permissions]: { body: admin },
+    [`GET ${path}`]: { body: { roots: [], can_add_s3: false, locations: [], policies: [] } },
+  });
+  await inComposition(releaseFixture(installed), async () => {
+    await open("/settings?category=storage");
+    await screen.findByRole("button", { name: "Check all" });
+    expect(screen.getByRole("link", { name: "Storage", current: "page" })).toBeTruthy();
+    expect(api.sent("GET", path)[0]?.headers.get("X-Filament-If-Profile")).toBe("ada");
+    expect(api.sent("GET", "/api/projects/storage/settings")).toEqual([]);
+  });
+});
+
 test("a Settings refusal returns to the exact bookmark only if the Host confirms the session expired", async () => {
   const path = "/api/filament/api-clients";
   const api = fakeApi({ ...settings, [permissions]: { body: admin }, [`POST ${path}`]: { status: 401 } });

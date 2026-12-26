@@ -194,10 +194,7 @@ async fn assert_sqlite(path: &Path) {
     assert_eq!(&signature, b"SQLite format 3\0", "{path:?}");
 }
 
-#[tokio::test]
-async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart() {
-    let directory = tempfile::tempdir().unwrap();
-    let directory = directory.path();
+async fn installation(directory: &Path) -> (Issuer, String, String) {
     let catalog = directory.join("catalog");
     tokio::task::spawn_blocking(move || {
         test_support::write_catalog(
@@ -208,7 +205,7 @@ async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart()
     })
     .await
     .unwrap();
-    let _issuer = local_issuer(directory).await;
+    let issuer = local_issuer(directory).await;
     tokio::fs::write(directory.join("standalone.html"), super::web::INDEX)
         .await
         .unwrap();
@@ -217,8 +214,15 @@ async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart()
     // Passkeys are available at localhost, so this origin can require sign-in.
     let base = format!("http://localhost:{}", address.port());
     let bind = address.to_string();
+    (issuer, bind, base)
+}
+
+#[tokio::test]
+async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let (_issuer, bind, base) = installation(directory).await;
     let client = browser();
-    drop(reserved);
     let mut first = Running::start(directory, &bind, &base, &client).await;
     let session = join(&client, &base, &first.setup_code().await).await;
     let code = save_spool(&client, &base, &session).await;
@@ -260,6 +264,88 @@ async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart()
         permissions(directory, Some(INVENTORY)).await.status.code(),
         Some(1)
     );
+}
+
+async fn storage_overview(client: &Client, url: &str, session: &str) -> Value {
+    client
+        .get(url)
+        .header(header::COOKIE, session)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn storage_preserves_quota_across_restart_and_never_recreates_a_lost_root() {
+    use std::os::unix::fs::MetadataExt;
+
+    let disk = tempfile::tempdir().unwrap();
+    let directory = disk.path();
+    let (_issuer, bind, base) = installation(directory).await;
+    let client = browser();
+    let mut first = Running::start(directory, &bind, &base, &client).await;
+    let url = format!("{base}/api/storage/admin");
+    for request in [client.get(&url), client.put(&url)] {
+        let response = request
+            .header("x-prism3d-role", "admin")
+            .header("x-prism3d-profile", uuid::Uuid::from_u128(1).to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+    }
+    let session = join(&client, &base, &first.setup_code().await).await;
+    let overview = storage_overview(&client, &url, &session).await;
+    assert_eq!(overview["roots"], json!([]));
+    assert_eq!(overview["can_add_s3"], false);
+    assert!(overview.get("projects").is_none());
+    let local = &overview["locations"][0];
+    assert_eq!(local["health"], "available");
+    let edit =
+        json!({"action":"quota","id":local["id"],"revision":local["revision"],"bytes":"8192"});
+    let save = client
+        .put(&url)
+        .header(header::COOKIE, &session)
+        .json(&edit)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(save.status(), 204);
+    assert_eq!(save.content_length(), Some(0));
+    first.stop().await;
+
+    let storage = directory.join("prism3d-storage");
+    assert_eq!(
+        tokio::fs::metadata(&storage).await.unwrap().mode() & 0o777,
+        0o700
+    );
+    assert_sqlite(&storage.join("catalog.sqlite3")).await;
+    let root = storage.join("local");
+    let offline = storage.join("offline");
+    tokio::fs::rename(&root, &offline).await.unwrap();
+    let client = browser();
+    let restarted = Running::start(directory, &bind, &base, &client).await;
+    let missing = storage_overview(&client, &url, &session).await;
+    assert_eq!(missing["locations"][0]["health"], "unavailable");
+    assert_eq!(missing["locations"][0]["capacity"], Value::Null);
+    assert!(!root.exists());
+    tokio::fs::rename(&offline, &root).await.unwrap();
+    let restored = storage_overview(&client, &url, &session).await;
+    let saved = &restored["locations"][0];
+    assert_eq!(saved["id"], local["id"]);
+    assert_eq!(saved["health"], "available");
+    assert_eq!(saved["capacity"]["admin_quota_bytes"], "8192");
+    restarted.stop().await;
 }
 
 #[tokio::test]

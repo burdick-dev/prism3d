@@ -74,7 +74,7 @@ export class StoragePanel implements ReactiveController {
     this.keepHidden = false;
   }
 
-  render() {
+  render(ingressPath: string) {
     if (this.runtime && !this.visible) return this.keepHidden ? noChange : nothing;
     this.keepHidden = !!this.runtime;
     const value = this.resource.value;
@@ -92,6 +92,7 @@ export class StoragePanel implements ReactiveController {
               : nothing
           }
           ${cardHelp("storage-locations")}
+          <a class="link-chip" href=${`${ingressPath}/settings?category=storage`}>Manage quotas and storage policies</a>
         </header>
         ${this.readStatus(value, data)}
         ${data ? this.renderAnswer(data) : nothing}

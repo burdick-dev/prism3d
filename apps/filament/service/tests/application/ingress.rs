@@ -20,6 +20,7 @@ mod assisted;
 mod automatic;
 mod climate;
 mod revocation;
+mod storage;
 
 use super::migrations::relation_exists;
 use crate::{sensors::Sensors, support::OwnerDatabase};
@@ -355,9 +356,12 @@ async fn integrations_never_use_supervisor_or_user_headers_as_client_authority()
     .await;
     let register = admin
         .post(format!("{}{CLIENTS}", app.url))
+        // End the human connection before reopening the exclusive Storage catalog.
+        .header(header::CONNECTION, "close")
         .json(&json!({"name":"Scale","scopes":["spools:read"]}));
     let client = body(register, 201).await;
     tokio::join!(stop(proxy_server), stop(direct_server), stop(app.server));
+    drop(app.router);
     let app = app_on(app.db, app.host).await;
     let direct = listen(app.machines).await;
     let spools = format!("{direct}/api/filament/v1/spools");

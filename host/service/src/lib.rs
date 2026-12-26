@@ -23,6 +23,8 @@ mod release;
 pub mod snapshots;
 /// Database-backed implementation of the Host's configured source contract.
 pub mod source_configuration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod storage;
 mod store;
 mod updates;
 

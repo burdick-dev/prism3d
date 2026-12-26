@@ -2,14 +2,14 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-fn storage() -> tempfile::TempDir {
+pub(super) fn storage() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::create_dir(dir.path().join("clips")).unwrap();
     dir
 }
 
-fn managed(folder: &Path, storage: &Path) -> Command {
+pub(super) fn managed(folder: &Path, storage: &Path) -> Command {
     let mut command = standalone_machines_command(folder);
     command
         .env("PROJECTS_PROFILE", "without_projects")

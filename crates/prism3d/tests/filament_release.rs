@@ -12,6 +12,8 @@ use tokio::process::{Child, ChildStdout, Command};
 #[path = "filament_release/clips.rs"]
 mod clips;
 mod common;
+#[path = "filament_release/storage.rs"]
+mod storage;
 
 use common::MachinesDatabase;
 

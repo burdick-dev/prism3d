@@ -284,6 +284,33 @@ synthetic proxy, printer service and Filament checks over HTTPS to
 Compose proxy network, not the Tailscale network-mode overlay, with
 telemetry. Neither the collector nor its destination is a sign-in service.
 
+### Storage in releases without Projects
+
+When Projects is installed it hosts the installation’s Storage registry, as
+described under [Database selection](#database-selection). Do not point another
+process at that registry or its roots.
+
+Standalone Filament and a Workshop without Projects can host the registry
+themselves. Keep `PRISM3D_STORAGE_DIR` on private persistent **local** disk.
+Preserve `catalog.sqlite3` and the `local/` directory together, including
+hidden marker files. The default directory beside a local owner database is
+`prism3d-storage/`. If every owner uses PostgreSQL and the release has no
+local volume, mount one and set the directory explicitly. Do not use an
+ephemeral container directory. A release using managed clips shares the
+[clip registry](#managed-timelapses), not a second catalog.
+
+Optional settings for the process hosting Storage without Projects:
+
+- `PRISM3D_STORAGE_ARCHIVE_DIR`: an existing, empty, dedicated directory
+  outside the registry directory, offered as `archive`. For managed clips
+  use `PRISM3D_CLIP_ARCHIVE_DIR` instead. Verify the mount before enrollment.
+- `PRISM3D_STORAGE_S3_DIR`: a private mount with the same `key` and
+  [approved bucket definitions](projects-library.md#connect-a-trusted-s3-compatible-bucket)
+  as `PROJECT_STORAGE_S3_DIR` on Projects. Preserve the key outside the catalog.
+
+Include all registered destinations and the catalog in stopped backups.
+Changing the selected root or replacing a bucket is not a recovery procedure.
+
 ### Managed timelapses
 
 The Workshop without Projects can keep new recordings and edits in local
@@ -307,8 +334,8 @@ map the `archive` root key to an existing dedicated absolute directory
 outside the Storage directory. Supply the mount and the variable together
 in your deployment override. Include every enrolled root in stopped backups.
 The mapping never creates or enrolls a directory, selects a policy, or
-moves recordings. The alpha does not yet ship the Storage Settings controls
-for enrollment and approval.
+moves recordings. Use Settings → Storage to enroll a destination. Saving a
+reusable storage policy is not approval to move existing recordings.
 
 1. Stop the Workshop and back up its databases before enabling the option.
    Include the entire Storage volume in every subsequent stopped backup.

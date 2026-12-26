@@ -1,6 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
-import { LibraryReadError, type Project } from "../../screen/library";
+import type { Project } from "../../screen/library";
 import {
   ADD_DESIGN,
   LIBRARY,
@@ -17,8 +17,9 @@ import { detailCover } from "./cover";
 import { initialCredit } from "./credit";
 import { type DetailContext, DetailDialogs } from "./dialogs";
 import { DetailFiles } from "./files";
+import { Placement } from "./placement/placement";
 import { Publication } from "./publication";
-import { banner, detailId, focusId, readFeedback } from "./ui";
+import { banner, denied, detailId, focusId, readFeedback, signedOut } from "./ui";
 import { DetailVisit } from "./visit";
 import "../../intake/file-actions.css";
 import "./project-detail.css";
@@ -40,6 +41,7 @@ class ProjectDetail extends LitElement {
   private readonly dialogs: DetailDialogs = new DetailDialogs(this);
   private readonly details: DetailFiles = new DetailFiles(this, this.visit, this.dialogs);
   private readonly publication: Publication = new Publication(this);
+  private readonly placement = new Placement(this, this.visit);
   private readonly headingId = detailId("title");
   private readonly aboutId = detailId("about");
   private readonly failedCovers = new Set<string>();
@@ -70,6 +72,7 @@ class ProjectDetail extends LitElement {
     this.dialogs.reset();
     this.details.reset();
     this.publication.reset();
+    this.placement.reset();
     this.failedCovers.clear();
     this.restored = undefined;
     this.focusHeading = this.arrived && !this.details.fragment;
@@ -79,22 +82,23 @@ class ProjectDetail extends LitElement {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
     if (this.visit.use(this.projectId ?? "", runtime)) this.reset();
     if (changed.has("arrived") && this.arrived && !this.details.fragment) this.focusHeading = true;
+    this.syncAccess(runtime);
+  }
+
+  private syncAccess(runtime: BrowserRuntime) {
     const project = this.visit.record;
     if (!project) {
       if (this.access !== "hidden") this.reset();
       return;
     }
-    this.updatePermission(project);
-    this.publication.sync(project, runtime);
-    this.details.sync(project);
-  }
-
-  private updatePermission(project: Project) {
     if (this.access === "write" && !project.can_move) {
+      this.placement.reset();
       this.dialogs.restrictWrites();
       this.details.restrictWrites();
     }
     this.access = project.can_move ? "write" : "read";
+    this.publication.sync(project, runtime);
+    this.details.sync(project);
   }
 
   protected override updated() {
@@ -112,11 +116,9 @@ class ProjectDetail extends LitElement {
   protected override render() {
     const { project, record } = this.visit;
     const value = project.value;
-    if (value?.status === "signed-out" || this.projectError(401)) return this.signIn();
-    if (this.projectError(403) || this.projectError(404))
-      return html`
-      ${this.heading("Project not found", this.backLink())}
-      ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}`;
+    if (signedOut(value)) return this.signIn();
+    if (denied(value)) return this.notFound();
+    if (this.placement.active) return this.placement.render();
     return html`
       ${this.jumps(record)}
       ${!record && value?.status === "failed" ? this.heading("Project") : nothing}
@@ -130,9 +132,10 @@ class ProjectDetail extends LitElement {
       ${record ? this.record(record) : nothing}`;
   }
 
-  private projectError(status: number) {
-    const value = this.visit.project.value;
-    return value?.status === "failed" && value.error instanceof LibraryReadError && value.error.status === status;
+  private notFound() {
+    return html`
+      ${this.heading("Project not found", this.backLink())}
+      ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}`;
   }
 
   private signIn() {
@@ -143,9 +146,7 @@ class ProjectDetail extends LitElement {
   }
 
   private backLink() {
-    return projectLink(LIBRARY, html`<span aria-hidden="true">←</span> Back to Library`, {
-      page: this.ownerDocument,
-    });
+    return projectLink(LIBRARY, html`<span aria-hidden="true">←</span> Back to Library`, { page: this.ownerDocument });
   }
 
   private jumps(project: Project | undefined) {
@@ -153,6 +154,7 @@ class ProjectDetail extends LitElement {
       ${this.backLink()}
       ${project ? html`<a href="#files" class="link-chip">Browse files</a>` : nothing}
       ${project && projectDescription(project) ? html`<a href="#about" class="link-chip">About</a>` : nothing}
+      ${project?.can_move ? this.placement.trigger() : nothing}
     </nav>`;
   }
 

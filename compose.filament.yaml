@@ -13,6 +13,8 @@ services:
       FILAMENT_BIND: 0.0.0.0:8080
       PRISM3D_HOST_SQLITE_PATH: /var/lib/filament/database/host.sqlite3
       PRISM3D_FILAMENT_SQLITE_PATH: /var/lib/filament/database/filament.sqlite3
+      # Keep Storage on the persistent local disk even with PostgreSQL owners.
+      PRISM3D_STORAGE_DIR: /var/lib/filament/database/prism3d-storage
       PRISM3D_PUBLIC_URL: ${FILAMENT_STANDALONE_PUBLIC_URL:-http://localhost:${FILAMENT_STANDALONE_PORT:-18080}}
       PRISM3D_SESSION_KEY: ${FILAMENT_STANDALONE_SESSION_KEY:?Generate a separate session key for standalone Filament}
       # Set PRISM3D_SETTINGS_KEY_FILE only alongside the optional secret mount

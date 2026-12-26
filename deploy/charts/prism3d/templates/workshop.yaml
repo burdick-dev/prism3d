@@ -125,6 +125,9 @@ spec:
             {{- if $clips }}
             - name: PRISM3D_CLIP_STORAGE_DIR
               value: /var/lib/prism3d/storage
+            {{- else if and (not .Values.projects.enabled) $sqlite }}
+            - name: PRISM3D_STORAGE_DIR
+              value: /var/lib/prism3d/database/prism3d-storage
             {{- end }}
             - name: PRISM3D_FILAMENT_PROXY_SOCKET
               value: /run/prism3d/ingress/workshop.sock

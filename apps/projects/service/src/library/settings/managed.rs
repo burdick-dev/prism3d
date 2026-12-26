@@ -22,7 +22,7 @@ use crate::library::StorageSettingsAdmin;
 // The private release proxy checks the session before forwarding the request.
 // Only the Admin middleware can construct this request-local role evidence.
 // This is point-in-time Settings admission, never execution/session authority.
-struct ProxyIdentity(CallerAudience);
+pub(super) struct ProxyIdentity(pub(super) CallerAudience);
 
 type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
 
@@ -48,6 +48,15 @@ pub(super) async fn put(
     admission: StorageSettingsAdmin,
     update: Update,
 ) -> Result<Json<Settings>, ApiError> {
+    save(state, admission, update).await?;
+    super::get(State(state.clone()), admission.0).await
+}
+
+pub(super) async fn save(
+    state: &Library,
+    admission: StorageSettingsAdmin,
+    update: Update,
+) -> Result<(), ApiError> {
     let locations = state
         .managed_storage
         .as_ref()
@@ -80,7 +89,7 @@ pub(super) async fn put(
     snapshot.revision = Uuid::new_v4();
     store::replace(&mut tx, &snapshot).await?;
     tx.commit().await?;
-    super::get(State(state.clone()), admission.0).await
+    Ok(())
 }
 
 pub(super) async fn sync(state: &Library, locations: &Locations) -> Result<(), ApiError> {
@@ -93,7 +102,7 @@ pub(super) async fn sync(state: &Library, locations: &Locations) -> Result<(), A
 
 /// Reconcile interrupted edits before publishing or accepting a Settings
 /// revision. Use this same Storage snapshot as the precondition for edits.
-async fn reconcile(
+pub(super) async fn reconcile(
     state: &Library,
     locations: &Locations,
     tx: &mut Transaction<'_>,

@@ -24,6 +24,8 @@ pub(super) struct Binding {
     pub bucket_binding: Option<Vec<u8>>,
     pub bucket_credentials: Option<Vec<u8>>,
     pub bucket_ready: bool,
+    #[sqlx(flatten)]
+    pub limits: capacity::Limits,
 }
 
 impl Binding {
@@ -37,6 +39,7 @@ impl Binding {
             bucket_binding: None,
             bucket_credentials: None,
             bucket_ready: false,
+            limits: Default::default(),
         }
     }
 
@@ -52,7 +55,14 @@ impl Binding {
 const LOCATIONS: &str = "storage_locations";
 const LOCAL_ENROLLMENTS: &str = "storage_local_enrollments";
 const BINDING_COLUMNS: [&str; 5] = ["id", "name", "revision", "root_key", "marker"];
-const BUCKET_COLUMNS: [&str; 3] = ["bucket_binding", "bucket_credentials", "bucket_ready"];
+const DETAIL_COLUMNS: [&str; 6] = [
+    "bucket_binding",
+    "bucket_credentials",
+    "bucket_ready",
+    "quota_bytes",
+    "warning_bytes",
+    "warning_percent",
+];
 
 // SQLx keeps native UUID/row codecs and transactions on both engines. Dispatch
 // only the builder and executor; the statement and its execution stay shared.
@@ -83,11 +93,53 @@ mod buckets;
 mod capacity;
 mod policies;
 pub(super) mod snapshots;
+mod suggestion;
 mod writes;
-pub(super) use capacity::Usage;
+pub(super) use capacity::{Limits, Usage};
 pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Transfer, Write};
 
+/// Only the metadata needed for the destination list, never credentials.
+#[derive(sqlx::FromRow)]
+pub(super) struct CatalogEntry {
+    pub id: Uuid,
+    pub name: String,
+    pub revision: Uuid,
+    pub root_key: String,
+    pub bucket: bool,
+    pub initial: bool,
+    pub retained: bool,
+}
+
 impl Store {
+    pub(super) async fn catalog(&self) -> Result<Vec<CatalogEntry>, RegistryError> {
+        let initial = Query::select()
+            .expr(1)
+            .from("storage_installation")
+            .and_where(Expr::col("initial_location").equals((LOCATIONS, "id")))
+            .take();
+        let writes = Query::select()
+            .expr(1)
+            .from("storage_writes")
+            .and_where(Expr::col("location_id").equals((LOCATIONS, "id")))
+            .take();
+        let query = Query::select()
+            .columns(["id", "name", "revision", "root_key"])
+            .expr_as(Expr::col("bucket_binding").is_not_null(), "bucket")
+            .expr_as(Expr::exists(initial), "initial")
+            .expr_as(Expr::exists(writes), "retained")
+            .from(LOCATIONS)
+            .and_where(
+                Expr::col("bucket_binding")
+                    .is_null()
+                    .or(Expr::col("bucket_ready").eq(true)),
+            )
+            .order_by("name", sea_query::Order::Asc)
+            .take();
+        with_pool!(self, query, |pool, sql, args| {
+            Ok(sqlx::query_as_with(sql, args).fetch_all(pool).await?)
+        })
+    }
+
     // Reclamation must never bootstrap a missing history.
     pub(super) async fn lineage(&self) -> Result<Uuid, sqlx::Error> {
         let query = Query::select()
@@ -171,7 +223,7 @@ impl Store {
     pub(super) async fn enrolled_locations(&self) -> Result<Vec<Location>, RegistryError> {
         let mut select = Query::select();
         select
-            .columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS))
+            .columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS))
             .from(LOCATIONS)
             .and_where(
                 Expr::col("bucket_binding")
@@ -226,7 +278,7 @@ impl Store {
     pub(super) async fn binding(&self, id: LocationId) -> Result<Binding, RegistryError> {
         let mut select = Query::select();
         select
-            .columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS))
+            .columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS))
             .from(LOCATIONS)
             .and_where(Expr::col("id").eq(Uuid::from(id)));
         self.fetch(&select).await?.ok_or(RegistryError::Missing)
@@ -252,7 +304,7 @@ impl Store {
                     .or(Expr::col("bucket_ready").eq(true)),
             )
             .returning(
-                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS)),
+                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS)),
             );
         self.fetch(&update)
             .await?

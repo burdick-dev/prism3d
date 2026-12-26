@@ -1,5 +1,5 @@
 use prism3d_contracts::storage::objects_v1::{LocationId, OwnerId, StorageError};
-use sea_query::{InsertStatement, LockType, SelectStatement};
+use sea_query::{Func, InsertStatement, LockType, SelectStatement};
 
 use super::{
     Disposition, Expr, ExprTrait, OnConflict, Query, Reclaim, State, Store, Uuid, WRITES, Write,
@@ -131,6 +131,28 @@ impl Transfer {
 }
 
 impl Store {
+    /// Aggregate live single-object transfers on the authoritative publication,
+    /// not the candidate's verification status. No object IDs leave the store.
+    pub(in crate::registry) async fn transfer_totals(&self) -> Result<(i64, i64), StorageError> {
+        let query = Query::select()
+            .expr(Func::count(Expr::col("source_object_id")))
+            .expr(Func::count(Expr::col("backing_object_id")))
+            .from(TRANSFERS)
+            .inner_join(
+                WRITES,
+                Expr::col("source_object_id").equals((WRITES, "object_id")),
+            )
+            .and_where(Disposition::Published.predicate())
+            .and_where(Expr::col("release_id").is_null())
+            .take();
+        with_pool!(self, query, |pool, sql, args| {
+            sqlx::query_as_with(sql, args)
+                .fetch_one(pool)
+                .await
+                .map_err(uncertain)
+        })
+    }
+
     pub(in crate::registry) async fn transfer(
         &self,
         owner: OwnerId,

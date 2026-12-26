@@ -1,5 +1,7 @@
 #[path = "s3/processes.rs"]
 mod processes;
+#[path = "s3/settings.rs"]
+mod settings;
 #[path = "s3/size.rs"]
 mod size;
 #[path = "s3/workspace.rs"]

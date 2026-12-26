@@ -81,6 +81,15 @@ In [Settings](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-36
 
 The [Streaming overlays workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1120-27146) is a workshop-level Admin tool under Printers. Use the same artwork in preview and the OBS source, with transparent graphics when camera video is off. Keep the file name off by default. Confirm the scope and expiry before creating the link, show its URL once, and keep revocation available separately under **Overlay tokens**.
 
+**Storage** (`/settings?category=storage`) is the [installation-wide catalog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1150-4794)
+([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1150-4963)).
+Only Admins can see destinations, check access or edit quotas, warnings and policies.
+Keep the [new-content suggestion](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1309-49667)
+distinct from the default for new projects. Show unavailable storage separately from low space.
+Review a reusable rule without private content. A writer reviews and approves a
+whole project in Library ([desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1311-15842)
+and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1311-19836)).
+
 All Settings categories, including cards contributed by other apps, use the [same card layout](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1294-871).
 Each card has one surface, a 1 px line border and `radius/xl` corners. On wide pages, use 20 px
 insets and place each card below the shorter of two columns. On narrow pages, use 16 px insets

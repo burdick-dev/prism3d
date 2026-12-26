@@ -36,6 +36,7 @@ impl Admin<'_> {
             bucket_binding: Some(configured.fingerprint().to_vec()),
             bucket_credentials: None,
             bucket_ready: false,
+            limits: Default::default(),
         };
         let bucket = configured.bind(&binding, &credentials)?;
         binding.bucket_credentials = Some(deployment.seal(&binding, &credentials)?);

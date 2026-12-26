@@ -13,7 +13,7 @@ test("Settings preloads Projects account availability on a Library bookmark with
     (reply) => new URL(reply.url()).pathname === `${path}/api/projects/community-accounts/myminifactory`,
   );
   await host.openSettings("projects");
-  await expect(categories(page).getByRole("link")).toHaveText(["General", "Library"]);
+  await expect(categories(page).getByRole("link")).toHaveText(["General", "Library", "Storage"]);
   const config = page.getByRole("heading", { name: "Project configuration", ...exact });
   await expect(config).toBeVisible();
   expect((await account).status()).toBe(200);

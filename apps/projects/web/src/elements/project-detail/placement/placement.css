@@ -1,0 +1,54 @@
+projects-project-detail .projects-project-detail-placement {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  max-width: 40rem;
+  padding: var(--space-20);
+  font: var(--type-body);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-placement-heading {
+  font: var(--type-headline);
+  color: var(--ink);
+}
+
+projects-project-detail .projects-project-detail-placement-tile {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  font: var(--type-body);
+  color: var(--muted);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-placement-label {
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+projects-project-detail button.projects-project-detail-placement-tile:enabled:hover {
+  background: var(--bg);
+}
+
+projects-project-detail button.projects-project-detail-placement-tile:focus-visible,
+projects-project-detail .projects-project-detail-placement-heading:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+projects-project-detail .projects-project-detail-placement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+@media (max-width: 40rem) {
+  projects-project-detail .projects-project-detail-placement {
+    padding: var(--space-16);
+  }
+}

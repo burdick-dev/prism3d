@@ -1,5 +1,44 @@
 use super::*;
 
+#[tokio::test]
+async fn admin_totals_track_the_switch_not_copy_completion_and_include_admitted_readers() {
+    on_both_engines(async |fixture| {
+        let registry = Arc::new(single_slot(&fixture).await);
+        let case = prepared(&registry).await;
+        let (grant, access) = bind_owner(case.owner);
+        let objects = registry.objects(access);
+        let reader = objects
+            .open_range(&grant, case.transfer.reference, range(4, 5))
+            .await
+            .unwrap();
+        let (issuer, audience) = bind_caller_audience();
+        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+        let identity = Host(audience);
+        let locations = registry.locations();
+        let counts = async || {
+            let report = prism3d_storage::registry::settings::read(&locations, &identity, &caller)
+                .await
+                .unwrap();
+            serde_json::to_value(report).unwrap()["transfers"].clone()
+        };
+        assert_eq!(
+            counts().await,
+            serde_json::json!({"readers":1,"pending":1,"switched":0})
+        );
+        objects
+            .switch_transfer(&grant, case.transfer)
+            .await
+            .unwrap();
+        assert_eq!(
+            counts().await,
+            serde_json::json!({"readers":1,"pending":0,"switched":1})
+        );
+        drop(reader);
+        assert_eq!(counts().await["readers"], 0);
+    })
+    .await;
+}
+
 async fn prepared(registry: &LocalRegistry) -> CopyCase {
     let case = setup(registry).await;
     let (grant, access) = bind_owner(case.owner);

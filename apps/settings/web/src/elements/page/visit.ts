@@ -23,6 +23,7 @@ import { observeColumns } from "./columns";
 import { categoryUnavailable, general, settingsHeader } from "./general";
 import { VisitHelp } from "./help";
 import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
+import "../../sections/storage/section";
 
 export type VisitContext = SettingsContext & { readonly session: SettingsSession };
 
@@ -79,6 +80,7 @@ export class SettingsVisit extends LitElement {
   protected override render() {
     const enabled = new Set<Category>([
       "general",
+      "storage",
       ...ownerCategories.filter((item) => this.offered(item)).map(({ id }) => id),
     ]);
     const active = enabled.has(this.address.category) ? this.address.category : "general";
@@ -97,6 +99,8 @@ export class SettingsVisit extends LitElement {
       ${categoryUnavailable(this.unavailableLabel(active))}
       <div ?hidden=${!context.visible}>${general(context, this.personalAccounts(context))}</div>
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay))}
+      <settings-storage ?hidden=${active !== "storage"}
+        .settings=${this.sectionContext(active === "storage" && !overlay, "storage")}></settings-storage>
     </div>`;
   }
 
@@ -118,11 +122,8 @@ export class SettingsVisit extends LitElement {
 
   private ownerPane(category: OwnerCategory, visible: boolean) {
     if (!this.admitted(category)) return nothing;
-    return html`<div ?hidden=${!visible}>${placement(
-      this.sectionContext(visible, category.id),
-      category.id,
-      category.section,
-    )}</div>`;
+    const context = this.sectionContext(visible, category.id);
+    return html`<div ?hidden=${!visible}>${placement(context, category.id, category.section)}</div>`;
   }
 
   private personalAccounts(context: SectionContext) {

@@ -213,13 +213,14 @@ pub async fn start_standalone(
             (name == "DATABASE_URL").then(|| host_database_url.to_owned())
         })
     };
-    start_local(settings, database, config).await
+    start_local(settings, database, config, |_| None).await
 }
 
 async fn start_local(
     settings: &Settings,
     database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
     config: LocalConfig,
+    lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<(TcpListener, Router), StartError> {
     if settings.mode != Mode::Standalone {
         return Err("bundled Filament uses Prism3D sign-in".into());
@@ -240,7 +241,7 @@ async fn start_local(
         .map_err(crate::start_error::unread(
             "Cannot load Home Assistant settings",
         ))?;
-    let host = standalone::host(settings, host_pool, config, monitor).await?;
+    let host = standalone::host(settings, host_pool, config, monitor, lookup).await?;
     tokio::spawn(automatic::watch(state.pool.clone(), sources.clone()));
     Ok((
         listener,
@@ -345,7 +346,7 @@ async fn run_with(
     let (listener, router) = match settings.mode {
         Mode::Standalone => {
             let config = LocalConfig::read(&lookup)?;
-            start_local(&settings, host, config).await?
+            start_local(&settings, host, config, lookup).await?
         }
         Mode::HomeAssistant => return ingress::run(&settings, lookup, host).await,
         Mode::Bundled => return Err("bundled Filament must mount in the workshop".into()),

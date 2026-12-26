@@ -1,0 +1,73 @@
+settings-page .settings-page-storage-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+settings-page .settings-page-storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+settings-page .settings-page-storage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-6) var(--space-12);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-align: start;
+}
+
+settings-page .settings-page-storage-row:enabled:hover {
+  background: var(--bg);
+}
+
+settings-page .settings-page-storage-detail {
+  grid-column: 1;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+settings-page .settings-page-storage-arrow {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+settings-page .settings-page-storage-option {
+  position: relative;
+}
+
+settings-page .settings-page-storage-option:has(:disabled) {
+  background: var(--sunken);
+  border-color: var(--line);
+}
+
+settings-page .settings-page-storage-radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+settings-page .settings-page-storage-radio:disabled {
+  cursor: default;
+}
+
+settings-page .settings-page-storage-remove:focus-visible,
+settings-page .settings-page-storage-option:focus-within,
+settings-page .settings-page-storage-row:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}

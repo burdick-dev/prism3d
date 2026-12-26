@@ -206,6 +206,33 @@ async fn a_deployment_outage_or_revocation_blocks_even_a_previously_admitted_str
     assert_eq!(reader.read(&mut [0; 1]).await, Ok(1));
 }
 
+async fn rollback_after_unlink(w: &Workshop, module: Module) {
+    let storage = w.installation.storage();
+    let target = retirement::target(w).await;
+    w.archive.unlink(storage).await;
+    let (owner_grant, access) = bind_owner(target.owner);
+    let objects = storage.objects(access);
+    let mut record = w.supervisor.record.write().await;
+    record.decision = Some((
+        target.release.reference.object,
+        point().history,
+        Decision::Released(target),
+    ));
+    let owner = record
+        .proof
+        .generations
+        .iter_mut()
+        .find(|g| g.owner.module == module)
+        .unwrap();
+    owner.mounted = Uuid::new_v4();
+    drop(record);
+    assert_eq!(
+        objects.reclaim_local(&owner_grant, target.release).await,
+        Err(StorageError::Uncertain)
+    );
+    assert_eq!(charge(w, target.location).await, 4096);
+}
+
 #[tokio::test]
 async fn an_older_owner_or_catalog_requires_rotation_and_every_review_before_replay() {
     for module in [Module::Machines, Module::Storage] {
@@ -213,30 +240,7 @@ async fn an_older_owner_or_catalog_requires_rotation_and_every_review_before_rep
         let client = w.connect();
         let old = point().history;
         let grant = client.grant(HandoffAction::Request);
-        let storage = w.installation.storage();
-        let target = retirement::target(&w).await;
-        w.archive.unlink(storage).await;
-        let (owner_grant, access) = bind_owner(target.owner);
-        let objects = storage.objects(access);
-        let mut record = w.supervisor.record.write().await;
-        record.decision = Some((
-            target.release.reference.object,
-            old,
-            Decision::Released(target),
-        ));
-        let owner = record
-            .proof
-            .generations
-            .iter_mut()
-            .find(|g| g.owner.module == module)
-            .unwrap();
-        owner.mounted = Uuid::new_v4();
-        drop(record);
-        assert_eq!(
-            objects.reclaim_local(&owner_grant, target.release).await,
-            Err(StorageError::Uncertain)
-        );
-        assert_eq!(charge(&w, target.location).await, 4096);
+        rollback_after_unlink(&w, module).await;
         assert_eq!(
             client.port.request(&grant, point()).await,
             Err(SnapshotError::Diverged)

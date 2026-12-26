@@ -58,6 +58,19 @@ pub struct Evidence {
     pub reconciled: Reconciliation,
 }
 
+impl Evidence {
+    fn complete_for(&self, roster: &[RegisteredOwner]) -> bool {
+        let review = self.reconciled;
+        self.generations.len() == roster.len()
+            && roster
+                .iter()
+                .all(|owner| self.generations.iter().any(|g| g.owner == *owner))
+            && [review.links, review.holds, review.transfers, review.pins]
+                .iter()
+                .all(|stamp| *stamp == Some(self.history.timeline))
+    }
+}
+
 pub struct Inspection<G> {
     pub guard: G,
     pub evidence: Evidence,
@@ -115,16 +128,7 @@ impl<W: Witness> Session<W> {
             *quarantine = Some(self.history);
             return Err(SnapshotError::Diverged);
         }
-        let review = proof.reconciled;
-        if proof.generations.len() != self.roster.len()
-            || self
-                .roster
-                .iter()
-                .any(|owner| !proof.generations.iter().any(|g| g.owner == *owner))
-            || [review.links, review.holds, review.transfers, review.pins]
-                .iter()
-                .any(|stamp| *stamp != Some(self.history.timeline))
-        {
+        if !proof.complete_for(&self.roster) {
             return Err(SnapshotError::Uncertain);
         }
         Ok(())

@@ -23,6 +23,7 @@ mod release;
 /// Database-backed implementation of the Host's configured source contract.
 pub mod source_configuration;
 mod store;
+mod updates;
 
 use store::register_supervisor;
 
@@ -84,16 +85,19 @@ where
         .with_state(host)
 }
 
-/// Mount the local Host's shared AI and Home Assistant settings routes.
+/// Mount local settings, including opt-in release checks. Supervisor manages its own updates.
 pub fn settings_routes(
     host: &Host,
     settings_key: Option<Arc<SettingsKey>>,
     ai_reach: Reach,
     home_assistant: HomeAssistantMonitor,
 ) -> Router {
-    prism3d_ai::routes(host.clone(), settings_key, ai_reach).merge(
-        prism3d_home_assistant::manual_routes(host.clone(), home_assistant),
-    )
+    prism3d_ai::routes(host.clone(), settings_key, ai_reach)
+        .merge(prism3d_home_assistant::manual_routes(
+            host.clone(),
+            home_assistant,
+        ))
+        .merge(updates::routes(host.clone()))
 }
 
 /// Mount settings for the Supervisor listener, behind its verified ingress gate.

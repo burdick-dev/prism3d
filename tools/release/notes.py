@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -128,4 +129,8 @@ def render(approved: Plan, record: dict[str, Any]) -> str:
         section("postgres", "Optional Postgres chart", record["support"]["postgres"], changes),
         unavailable(record),
     ]
+    # One common GitHub request for every installation. The host verifies these
+    # exact bytes against GitHub's release.json asset digest before comparing.
+    inventory = base64.b64encode(manifest.encoded(record).encode()).decode("ascii")
+    sections.append(f"<!-- prism3d-release-v1:{inventory} -->")
     return "\n\n".join(sections)

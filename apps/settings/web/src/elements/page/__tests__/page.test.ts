@@ -56,7 +56,10 @@ const runtime = new BrowserRuntime({
     },
     ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
-  fetch: async () => new Response(null, { status: 404 }),
+  fetch: async (path) =>
+    path === "/api/settings/release-updates"
+      ? Response.json({ enabled: false, installed: null, result: null })
+      : new Response(null, { status: 404 }),
   placeElement: async (owner, tag) => {
     if (tag === failedTag) throw new Error("Section module unavailable");
     const element = new DraftSection();
@@ -136,6 +139,7 @@ test.each([
   { name: "Home Assistant", card: "home-assistant", session: admin },
   { name: "AI providers", card: "ai-providers", session: member },
   { name: "Connected accounts", card: "connected-accounts", session: member },
+  { name: "Release updates", card: "release-updates", session: admin },
 ])("$name opens its own help and receives focus on return from Help", async ({ name, card, session }) => {
   open(`/settings#${card}`, [printers, filament], { climate: true, session });
   const region = await screen.findByRole("region", { name });

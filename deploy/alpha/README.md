@@ -100,7 +100,13 @@ docker buildx imagetools inspect "$image@$digest" --format '{{json .Provenance}}
 ## Compare an installation with its published release
 
 About shows the installed build. It makes no requests to check for updates.
-An operator with a repository checkout, current Git tags and `gh` read access
+In published builds with **Settings → General → Release updates**, a local Admin
+can turn on manual checks and choose **Check now**. This is off by default.
+GitHub sees the server's address but not which product or version is installed.
+The server compares releases locally, notifies you only about your product and
+channel, and never installs or restarts anything. Turn off checks to clear the result.
+
+For older builds, an operator with a repository checkout, current Git tags and `gh` read access
 can explicitly compare that version on a separate machine. For example:
 
 ```sh

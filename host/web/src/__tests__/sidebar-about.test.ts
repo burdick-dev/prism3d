@@ -20,16 +20,6 @@ async function openAbout(build: Build) {
   return { mounted, about, links: about.getAllByRole("link") };
 }
 
-test("Escape on a GitHub link closes About without leaving the workshop", async () => {
-  const { mounted, about } = await openAbout({ published: true });
-  const notes = about.getByRole("link", { name: /Release notes/ });
-  notes.focus();
-  notes.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await mounted.updateComplete;
-  expect(screen.queryByRole("region", { name: "About Prism3D" })).toBeNull();
-  expect(screen.getByRole("button", { name: "About Prism3D" }).getAttribute("aria-expanded")).toBe("false");
-});
-
 test("a build without metadata shows only the issue chooser and license", async () => {
   const { about, links } = await openAbout({});
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
@@ -65,10 +55,14 @@ test("a tagged published build directs release notes to its installed release", 
   expect(notes?.getAttribute("href")).toBe("https://github.com/prism3d-app/prism3d/releases/tag/stable%2Fv1.0.0");
 });
 
-test("a published build without a tag links to the list of releases", async () => {
-  const { about, links } = await openAbout({ version: "1.0.0", published: true });
+test("an untagged published build links to the release list and Escape dismisses About from that link", async () => {
+  const { mounted, about } = await openAbout({ version: "1.0.0", published: true });
   expect(about.getByText("Version 1.0.0")).toBeTruthy();
-  expect(links.find((link) => link.getAttribute("aria-label")?.startsWith("Release notes"))?.getAttribute("href")).toBe(
-    "https://github.com/prism3d-app/prism3d/releases",
-  );
+  const notes = about.getByRole("link", { name: "Release notes, opens GitHub in a new tab" });
+  expect(notes.getAttribute("href")).toBe("https://github.com/prism3d-app/prism3d/releases");
+  notes.focus();
+  notes.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await mounted.updateComplete;
+  expect(screen.queryByRole("region", { name: "About Prism3D" })).toBeNull();
+  expect(screen.getByRole("button", { name: "About Prism3D" }).getAttribute("aria-expanded")).toBe("false");
 });

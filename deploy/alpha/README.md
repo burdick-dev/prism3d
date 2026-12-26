@@ -113,20 +113,33 @@ GitHub sees the server's address but not which product or version is installed.
 The server compares releases locally, notifies you only about your product and
 channel, and never installs or restarts anything. Turn off checks to clear the result.
 
-For older builds, an operator with a repository checkout, current Git tags and `gh` read access
-can explicitly compare that version on a separate machine. For example:
+### Checking an alpha installed before the repository move
+
+Workshop and standalone Filament `2026.12.0-alpha.1` cannot reliably use
+**Check now** after the move. They reject GitHub's redirect and expect the
+old package locations even if they receive a newer release list. A failed
+check can leave an earlier result on screen. Retrying does not update the
+checker.
+
+Read the installed version in **About**. On a separate machine, use a
+current checkout of [Prism3D](https://github.com/prism3d-app/prism3d) with
+the migration included, up-to-date Git tags and `gh` read access. From
+the repository root, substitute your installed version without the `v`:
 
 ```sh
-python3 -m tools.release.updates --github --channel alpha --product workshop --installed 0.1.0-alpha.1
+python3 -m tools.release.updates --github --channel alpha --product workshop --installed 2026.12.0-alpha.1
 ```
 
-Use `filament` for standalone Filament. The command reads published GitHub release
+Use `--product filament` for standalone Filament. The command reads published GitHub release
 metadata using your GitHub CLI session; it never connects to the workshop. The
 product and installed version stay local. It does not run on a schedule. An
 `update` of `null` means no newer verified version for that product. An error
 means the check could not be completed, **not** that you are up to date.
-Review the linked notes and backup and recovery requirements before taking
-action. A newer alpha is not permission to upgrade an old database in place.
+This comparison does not repair Settings or install anything. To restore
+in-app checks, choose a build of **your product** that includes the new
+checker. Review its release notes, back up your data and keys, and follow
+[the installation instructions](#install-a-specific-version) using fresh
+databases. Keep the old installation and its matching backup for recovery.
 
 ## Maintainers: enable publishing only after approval
 

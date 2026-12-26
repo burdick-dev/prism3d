@@ -9,6 +9,8 @@ test.each([
   "//www.github.com/prism3d-app/prism3d/tree/main/docs",
   "https://github.com:443/PRISM3D-APP/prism3d/%62lob/main/LICENSE",
   "https://raw.githubusercontent.com/prism3d-app/prism3d/main/compose.yaml",
+  "//www.github.com/burdick-dev/prism3d/%62lob/main/README.md",
+  "https://raw.githubusercontent.com/burdick-dev/prism3d/main/compose.yaml",
 ])("a site-only page cannot rely on %s", (link) => {
   const root = repository({ "developers/index.html": `<a href='${link}'>File</a>` });
   expect(checkLinks(root)).toEqual([{ page: "/developers/", code: "repository", link }]);

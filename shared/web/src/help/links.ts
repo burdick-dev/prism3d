@@ -8,9 +8,12 @@ export type LinkTarget =
   | { readonly kind: "repository" }
   | { readonly kind: "unknown" };
 
-// A file in this repository is never a page's content. The repository itself and its issues are fine.
-const repositoryFile =
-  /^https?:\/\/(?:(?:www\.)?github\.com(?::443)?\/prism3d-app\/prism3d\/(?:blob|raw|tree)\/|raw\.githubusercontent\.com(?::443)?\/prism3d-app\/prism3d\/)/i;
+// GitHub redirects the former owner. Reject files under either name, not the repository or its issues.
+const repositoryPath = "(?:prism3d-app|burdick-dev)/prism3d/";
+const repositoryFile = new RegExp(
+  String.raw`^https?://(?:(?:www\.)?github\.com(?::443)?/${repositoryPath}(?:blob|raw|tree)/|raw\.githubusercontent\.com(?::443)?/${repositoryPath})`,
+  "i",
+);
 const sitePath = /^[a-z0-9-]+(?:\/[a-z0-9-]+)*(?:#[\p{L}\p{N}-]+)?$/u;
 
 function helpTarget(address: string, line: number): LinkTarget {

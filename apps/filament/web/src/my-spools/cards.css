@@ -58,6 +58,9 @@ filament-my-spools .filament-my-spools-spool-group-title,
 filament-my-spools .filament-my-spools-past-title {
   font: var(--type-card-title);
 }
+filament-my-spools .filament-my-spools-spool-group-title {
+  color: var(--muted);
+}
 filament-my-spools .filament-my-spools-spool-note {
   color: var(--muted);
   font: var(--type-secondary);

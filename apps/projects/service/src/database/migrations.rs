@@ -42,6 +42,8 @@ pub(super) const SQLITE_TABLES: &[&str] = &[
     "project_storage_cleanup",
     "project_storage_locations",
     "project_storage_settings",
+    "project_tier_inputs",
+    "project_tier_moves",
     "project_usage_reviews",
     "project_working_directories",
     "project_working_paths",

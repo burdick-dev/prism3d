@@ -1,4 +1,8 @@
 mod records;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod selection;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) mod tiering;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -103,53 +107,70 @@ impl Move {
         id: Uuid,
         lease: Lease,
     ) -> Result<(), ApiError> {
-        let backends = transfer::within(
-            STORAGE_TIMEOUT,
-            "reserve move locations",
-            self.prepare(tx, state, profile, id),
-        )
-        .await?;
-        let Some((source, destination)) = backends else {
+        let history = records::History {
+            project: id,
+            approved: None,
+        };
+        let Some(prepared) = self.copy(tx, state, profile, history, lease).await? else {
             return Ok(());
         };
-        let copied = if tx.engine() == Engine::Sqlite {
-            // Managed copies durably journal each object through the owner
-            // pool. Allow project changes during the transfer and stream the
-            // original history from a read snapshot while those writes run.
-            // The S3 copy future carries both the reader and writer. Keep it
-            // off the request stack, including the suspended SQLite branch.
-            tx.during_io(Box::pin(async {
-                let mut read = state.pool.read().await?;
-                copy_history(&mut read, id, &source, &destination, state.limits, &lease).await
-            }))
-            .await?
-        } else {
-            Box::pin(copy_history(
-                tx,
-                id,
-                &source,
-                &destination,
-                state.limits,
-                &lease,
-            ))
-            .await?
-        };
-        // Lock only for the final comparison and switch. Never give the
-        // project writer lock the long, bytes-dependent copy window.
         transfer::within(STORAGE_TIMEOUT, "switch project location", async {
             let (current, revision) = store::writer_location(&mut *tx, profile, id, true).await?;
-            if !self.needed(current, revision)? {
-                return Ok(());
+            if self.needed(current, revision)? {
+                self.switch(tx, id, prepared).await?;
             }
-            records::switch(tx, id, self.location_id, &copied.revisions).await?;
-            if state.managed_storage.is_some() {
-                cleanup::moved(tx, self.source_id, &copied.contents).await?;
-            }
-            source.confirm_binding().await?;
-            destination.confirm_binding().await?;
             Ok(())
         })
         .await
+    }
+
+    async fn copy(
+        &self,
+        tx: &mut Transaction<'_>,
+        state: &Library,
+        profile: Uuid,
+        history: records::History<'_>,
+        lease: Lease,
+    ) -> Result<Option<(Backend, Backend, Copied)>, ApiError> {
+        let backends = transfer::within(
+            STORAGE_TIMEOUT,
+            "reserve move locations",
+            self.prepare(tx, state, profile, history.project),
+        )
+        .await?;
+        let Some((source, destination)) = backends else {
+            return Ok(None);
+        };
+        let copy = async |view: &mut Transaction<'_>| {
+            copy_history(view, history, &source, &destination, state.limits, &lease).await
+        };
+        let copied = if tx.engine() == Engine::Sqlite {
+            // Allow journal writes through the pool while streaming from
+            // a read snapshot. Keep the large S3 future off the stack.
+            tx.during_io(Box::pin(async {
+                let mut read = state.pool.read().await?;
+                copy(&mut read).await
+            }))
+            .await?
+        } else {
+            Box::pin(copy(tx)).await?
+        };
+        Ok(Some((source, destination, copied)))
+    }
+
+    // Both paths lock the writer and compare their original binding first.
+    async fn switch(
+        &self,
+        tx: &mut Transaction<'_>,
+        id: Uuid,
+        (source, destination, copied): (Backend, Backend, Copied),
+    ) -> Result<(), ApiError> {
+        records::switch(tx, id, self.location_id, &copied.revisions).await?;
+        if matches!(source, Backend::Managed(_)) {
+            cleanup::moved(tx, self.source_id, &copied.contents).await?;
+        }
+        source.confirm_binding().await?;
+        destination.confirm_binding().await
     }
 
     async fn prepare(
@@ -184,13 +205,13 @@ struct Copied {
 
 async fn copy_history(
     tx: &mut Transaction<'_>,
-    id: Uuid,
+    history: records::History<'_>,
     source: &Backend,
     destination: &Backend,
     limits: Limits,
     lease: &Lease,
 ) -> Result<Copied, ApiError> {
-    let mut revisions = records::revisions(tx, id, false);
+    let mut revisions = records::revisions(tx, history.project, false);
     let mut copied = Copied::default();
     let managed = matches!(
         (source, destination),
@@ -202,6 +223,7 @@ async fn copy_history(
     .await?
     {
         let (key, manifest) = revision.checked()?;
+        history.check(copied.revisions.len(), &key)?;
         if let Some(manifest) = manifest {
             transfer::package_bytes(Some(&manifest), limits)?;
             copied

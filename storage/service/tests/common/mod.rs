@@ -15,14 +15,14 @@ enum Engine {
     Postgres,
 }
 
-enum Database {
+pub(super) enum Database {
     Sqlite(PathBuf),
     Postgres(test_support::Postgres),
 }
 
 pub struct Fixture {
     _temp: tempfile::TempDir,
-    database: Database,
+    pub(super) database: Database,
     pub roots: BTreeMap<String, PathBuf>,
 }
 

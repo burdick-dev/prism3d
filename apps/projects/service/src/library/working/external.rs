@@ -83,7 +83,10 @@ pub(in crate::library) async fn scan(
 ) -> Result<Json<Scan>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let Json(_) = body.map_err(|_rejection| ApiError::invalid("Send an empty JSON object."))?;
-    timeout(STORAGE_TIMEOUT, inspect(&state, profile.0, id, None))
+    // The remote inventory and capture futures must not be embedded in
+    // the handler's timeout and subsequent publication state.
+    let review = Box::pin(inspect(&state, profile.0, id, None));
+    timeout(STORAGE_TIMEOUT, review)
         .await
         .map_err(ApiError::storage_cause(TIMED_OUT))?
         .map(|review| Json(review.scan))
@@ -97,13 +100,13 @@ pub(in crate::library) async fn apply(
 ) -> Result<Json<Saved>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let Json(request) = body.map_err(|_rejection| ApiError::invalid("Choose a scanned change."))?;
-    let review = timeout(
-        STORAGE_TIMEOUT,
-        inspect(&state, profile.0, id, Some(&request)),
-    )
-    .await
-    .map_err(ApiError::storage_cause(TIMED_OUT))??;
-    review.accept(&state, profile.0, request).await.map(Json)
+    let inspection = Box::pin(inspect(&state, profile.0, id, Some(&request)));
+    let review = timeout(STORAGE_TIMEOUT, inspection)
+        .await
+        .map_err(ApiError::storage_cause(TIMED_OUT))??;
+    Box::pin(review.accept(&state, profile.0, request))
+        .await
+        .map(Json)
 }
 
 struct Review {
@@ -160,10 +163,10 @@ async fn inspect(
     let scan = inventory(&mut tx, &publication, &document).await?;
     let staged = if let Some(request) = request {
         let quiet = scan.validate(request)?;
-        request
+        let capture = request
             .change
-            .prepare(&mut tx, &mut publication, &document, quiet)
-            .await?
+            .prepare(&mut tx, &mut publication, &document, quiet);
+        Box::pin(capture).await?
     } else {
         Prepared::Unchanged
     };
@@ -248,7 +251,7 @@ impl Change {
         }
         let limits = publication.limits;
         let file = tx
-            .during_io(async {
+            .during_io(Box::pin(async {
                 let file = with_codec(publication.lease.clone(), move || {
                     StagedFile::stage(input, name, limits)
                 })
@@ -258,7 +261,7 @@ impl Change {
                 }
                 file.store(publication.backend, &publication.lease).await?;
                 Ok::<_, ApiError>(file)
-            })
+            }))
             .await?;
         Ok(Prepared::Import(Box::new(file)))
     }

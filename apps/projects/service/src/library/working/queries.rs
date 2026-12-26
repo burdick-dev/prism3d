@@ -7,6 +7,18 @@ use super::{DIRECTORIES, REVISIONS, WORKING_PATHS, Working};
 use crate::database::{Engine, expressions};
 use crate::library::store;
 
+pub(super) fn mark(id: Uuid, support_folders: serde_json::Value) -> sea_query::UpdateStatement {
+    let generation = Expr::col("working_generation");
+    let folders = Expr::case(generation.clone().eq(0_i64), support_folders)
+        .finally(Expr::col("support_folders"));
+    Query::update()
+        .table("projects")
+        .value("working_generation", generation.add(1_i64))
+        .value("support_folders", folders)
+        .and_where(Expr::col("id").eq(id))
+        .take()
+}
+
 pub(super) fn working_record(engine: Engine, id: Uuid) -> SelectStatement {
     let presented = |field| {
         Expr::col(("r", field)).if_null(expressions::json_text(

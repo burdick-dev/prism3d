@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism3d_contracts::storage::objects_v1::{
     Content, LocationId, ObjectId, ObjectRef, ReleaseRequest, VERSION, WriteRequest,
@@ -244,6 +244,37 @@ pub(super) async fn queue_release(
 
 fn requested_digests(keys: &[BlobKey]) -> Expr {
     Expr::col("digest").is_in(keys.iter().map(|key| key.bytes().to_vec()))
+}
+
+pub(in crate::library) async fn pending_inputs(
+    tx: &mut Transaction<'_>,
+    location: Uuid,
+    unused: &BTreeSet<BlobKey>,
+) -> sqlx::Result<BTreeSet<BlobKey>> {
+    let mut protected = BTreeSet::new();
+    let keys: Vec<_> = unused.iter().copied().collect();
+    for batch in keys.chunks(DIGEST_BATCH) {
+        let operations = Query::select()
+            .column("operation_id")
+            .from("project_tier_moves")
+            .and_where(Expr::col("destination_id").eq(location))
+            .take();
+        let query = Query::select()
+            .distinct()
+            .column("digest")
+            .from("project_tier_inputs")
+            .and_where(Expr::col("operation_id").in_subquery(operations))
+            .and_where(requested_digests(batch))
+            .take();
+        let rows: Vec<Vec<u8>> = query_tx!(tx, query, query_scalar_with, fetch_all)?;
+        let held: BTreeSet<_> = rows.into_iter().collect();
+        protected.extend(
+            batch
+                .iter()
+                .filter(|key| held.contains(key.bytes().as_slice())),
+        );
+    }
+    Ok(protected)
 }
 
 pub(in crate::library) fn published(location: LocationId, keys: &[BlobKey]) -> SelectStatement {

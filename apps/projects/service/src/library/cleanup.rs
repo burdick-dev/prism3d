@@ -212,7 +212,7 @@ impl Cleanup {
             return Ok(());
         };
         let (entries, blobs) = due(&mut tx, location).await?;
-        let unused = accounting::unreferenced(&mut tx, &[location], blobs).await?;
+        let mut unused = accounting::unreferenced(&mut tx, &[location], blobs).await?;
         if let Some(backend) = backend {
             let removed = accounting::unreferenced(&mut tx, &locations, unused.clone()).await?;
             // Legacy S3 addresses may be aliases for one bucket. Keep those
@@ -223,6 +223,13 @@ impl Cleanup {
                 moved(&mut tx, location, &deferred).await?;
             }
         } else {
+            // A move may have filled the destination, then stopped before
+            // switching. Do not abandon its exact copies on the grace timer.
+            let pending = super::managed::pending_inputs(&mut tx, location, &unused).await?;
+            if !pending.is_empty() {
+                moved(&mut tx, location, &pending).await?;
+                unused = &unused - &pending;
+            }
             // Storage releases the exact object at this location. Another
             // location retaining the same digest cannot keep this reference alive.
             ManagedStorage::queue_release(&mut tx, location, unused)

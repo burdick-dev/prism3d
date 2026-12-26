@@ -1,5 +1,7 @@
 #[path = "managed_s3/administration.rs"]
 mod administration;
+#[path = "managed_s3/tiering.rs"]
+mod tiering;
 
 use prism3d_contracts::storage::objects_v1::StorageError;
 use prism3d_storage::registry::{
@@ -30,7 +32,8 @@ pub(super) struct Fixture {
     pub writer: Uuid,
     pub(super) local: Uuid,
     pub storage: Rustfs,
-    _root: tempfile::TempDir,
+    registry: Arc<LocalRegistry>,
+    root: tempfile::TempDir,
     _db: test_support::Postgres,
 }
 
@@ -39,15 +42,16 @@ impl Fixture {
         let storage = Rustfs::start().await;
         let root = tempfile::tempdir().unwrap();
         let db = test_support::postgres().await;
-        let registry = Self::registry(&storage, &root, &db).await;
-        let local = registry
-            .register("Library", "Local Library")
+        let registry = Arc::new(Self::registry(&storage, &root, &db).await);
+        let installation = registry.installation().await.unwrap();
+        let local = installation.initial;
+        registry
+            .initialize_fresh_local(local, "Library", "Local Library")
             .await
-            .unwrap()
-            .id;
+            .unwrap();
         let managed = project_service::ManagedStorage::from_registry(
-            Uuid::new_v4(),
-            Arc::new(registry),
+            installation.lineage,
+            registry.clone(),
             local,
         );
         let mut api = Api::start(Config::default().with_managed_storage(managed)).await;
@@ -92,7 +96,8 @@ impl Fixture {
             writer,
             local: local.into(),
             storage,
-            _root: root,
+            registry,
+            root,
             _db: db,
         }
     }
@@ -207,10 +212,14 @@ async fn a_complete_project_moves_between_fresh_local_and_rustfs_without_changin
             None,
         )
         .await;
+    assert_parts(rebuilt, PARTS).await;
+}
+
+async fn assert_parts(rebuilt: Response, parts: &[(&str, &str)]) {
     assert_eq!(rebuilt.status(), 200);
     let mut zip = ZipArchive::new(Cursor::new(rebuilt.bytes().await.unwrap())).unwrap();
-    assert_eq!(zip.len(), PARTS.len());
-    for (path, expected) in PARTS {
+    assert_eq!(zip.len(), parts.len());
+    for (path, expected) in parts {
         let mut contents = String::new();
         zip.by_name(path)
             .unwrap()

@@ -139,7 +139,7 @@ guard, original cut and release journal.
 | [Projects](../../apps/projects/service/src/library/accounting/snapshot.rs) | Every committed revision and retained private upload, including originals and decoded package parts. Resolve each digest once per location and verify the recorded size. Exclude unlinked writes and pending releases. |
 | [Filament](../../apps/filament/service/src/migrations/snapshot.rs) | Inventory, integration state, pending notices, history and identity counters. Identify the separate versioned catalog through recovery configuration. |
 | [Production](../../apps/production/service/src/store/snapshot.rs) | Queue, reservations, ordering and input preparation. Projects owns the bytes and reports them once; a queue reference does not authorize another copy. |
-| [Observations](../../observations/service/src/store/start.rs) | Installation history, source generations, series and ordered measurements. The captured view must match the admitted history. No managed archives exist in this schema; #620 adds their committed references. |
+| [Observations](../../observations/service/src/store/start.rs) | Installation history, source generations, series, ordered measurements and, in schema 2, exact dryer assignments and paired inputs. The captured view must match the admitted history. No managed archives exist in this schema; #620 adds their committed references. |
 
 Use `Config` (also exposed as `HostImage`) to declare the private staging
 directory, namespace and non-secret prerequisites. Machines and Projects use
@@ -183,10 +183,11 @@ the coordinator's independent deployment guard.
 
 `cargo test --locked -p prism3d-observations --test snapshots` exercises this
 participant on both engines. It reopens the SQLite backup and loads the
-PostgreSQL records into an isolated matching schema, verifies replay at the
-cut, refuses both copies under a rotated timeline and tests cleanup after an
-interrupted handoff. This is not a deployed restore tool or a replacement for
-the installed archive and recovery drill.
+PostgreSQL records into an isolated matching schema, verifies measurement
+and paired dryer replay at the same cut, refuses both copies under a rotated
+timeline and tests cleanup after an interrupted handoff. This is not a
+deployed restore tool or a replacement for the installed archive and
+recovery drill.
 
 Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots`
 and repeat with `MACHINES_TEST_ENGINE=postgres`. The [Workshop test](../../crates/prism3d/tests/installation_snapshots.rs)

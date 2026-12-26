@@ -9,10 +9,18 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{ConnectOptions, Connection, migrate::Migrator};
 use uuid::Uuid;
 
-use super::{Pool, SAMPLES, SERIES, SOURCES, Store};
+use super::{INPUTS, Pool, SAMPLES, SERIES, SOURCES, STREAMS, Store};
 
 const OWNER: &str = "observation_owner";
-const TABLES: &[&str] = &["_sqlx_migrations", OWNER, SOURCES, SERIES, SAMPLES];
+const TABLES: &[&str] = &[
+    "_sqlx_migrations",
+    OWNER,
+    SOURCES,
+    SERIES,
+    SAMPLES,
+    STREAMS,
+    INPUTS,
+];
 static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
 // Match the other owner pools: a busy store is not an empty workshop.
@@ -33,17 +41,31 @@ pub enum StartError {
     DifferentHistory,
 }
 
-fn fresh(names: Vec<(String,)>) -> Result<bool, StartError> {
+#[derive(PartialEq, Eq)]
+enum Layout {
+    Empty,
+    Measurements,
+    Current,
+}
+
+fn layout(names: Vec<(String,)>) -> Result<Layout, StartError> {
     if names.is_empty() {
-        return Ok(true);
+        return Ok(Layout::Empty);
     }
     if names.iter().any(|(name,)| !TABLES.contains(&name.as_str())) {
         return Err(StartError::NotDedicated);
     }
-    if names.len() != TABLES.len() {
-        return Err(StartError::DifferentHistory);
+    if names.len() == TABLES.len() {
+        return Ok(Layout::Current);
     }
-    Ok(false)
+    if names.len() == TABLES.len() - 2
+        && !names
+            .iter()
+            .any(|(name,)| [STREAMS, INPUTS].contains(&name.as_str()))
+    {
+        return Ok(Layout::Measurements);
+    }
+    Err(StartError::DifferentHistory)
 }
 
 pub(super) fn lineage() -> SelectStatement {
@@ -64,6 +86,15 @@ async fn inventory(mut view: View<'_>, history: History) -> Result<Vec<ObjectRef
         return Err(SnapshotError::Diverged);
     }
     Ok(Vec::new())
+}
+
+impl Pool {
+    fn migrations(&self) -> &'static Migrator {
+        match self {
+            Self::Sqlite(_) => &SQLITE,
+            Self::Postgres(_) => &POSTGRES,
+        }
+    }
 }
 
 impl Store {
@@ -87,13 +118,13 @@ impl Store {
             ]))
             .take();
         let dialect = || sea_query::SqliteQueryBuilder;
-        let fresh = fresh(fetch!(&mut conn, dialect, objects, fetch_all))?;
+        let existing = layout(fetch!(&mut conn, dialect, objects, fetch_all))?;
         drop(conn);
         let pool = SqlitePoolOptions::new()
             .acquire_timeout(WAIT)
             .connect_with(options.journal_mode(SqliteJournalMode::Wal))
             .await?;
-        Self::admit(Pool::Sqlite(pool), history, fresh).await
+        Self::admit(Pool::Sqlite(pool), history, existing).await
     }
 
     pub(crate) async fn postgres(url: &str, history: History) -> Result<Self, StartError> {
@@ -124,17 +155,14 @@ impl Store {
             .and_where(Expr::cust("relnamespace <> 'information_schema'::regnamespace and not starts_with(relnamespace::regnamespace::text, 'pg_')"))
             .and_where(Expr::cust("relkind in ('r','p','f','m','v','S')"))
             .take();
-        let fresh = fresh(fetch!(conn, dialect, objects, fetch_all))?;
+        let existing = layout(fetch!(conn, dialect, objects, fetch_all))?;
         drop(conn);
-        Self::admit(Pool::Postgres(pool), history, fresh).await
+        Self::admit(Pool::Postgres(pool), history, existing).await
     }
 
-    async fn admit(pool: Pool, history: History, fresh: bool) -> Result<Self, StartError> {
+    async fn admit(pool: Pool, history: History, existing: Layout) -> Result<Self, StartError> {
         let (installation, timeline) = identity(history);
-        let migrations = match pool {
-            Pool::Sqlite(_) => &SQLITE,
-            Pool::Postgres(_) => &POSTGRES,
-        };
+        let migrations = pool.migrations();
         with_backend!(&pool, |pool, builder| {
             let mut conn = pool.acquire().await?;
             // SQLx takes a session lock on Postgres. Close the connection
@@ -143,8 +171,20 @@ impl Store {
             // SQLx's per-migration transactions are savepoints here. A first
             // start must commit both the schema and the verified owner or neither.
             let mut tx = conn.begin().await?;
+            // Losing both dryer tables must not make an upgraded store look
+            // like an intact version-one database awaiting its first upgrade.
+            if existing == Layout::Measurements {
+                let version = Query::select()
+                    .expr(Expr::col("version").max())
+                    .from("_sqlx_migrations")
+                    .take();
+                let (last,): (Option<i64>,) = fetch!(tx, builder, version, fetch_one);
+                if last != Some(1) {
+                    return Err(StartError::DifferentHistory);
+                }
+            }
             migrations.run(&mut *tx).await?;
-            if fresh {
+            if existing == Layout::Empty {
                 let add = Query::insert()
                     .into_table(OWNER)
                     .columns(["singleton", "installation", "timeline"])
@@ -196,7 +236,7 @@ mod tests {
         // Withhold the first owner insert to force refusal after the migration
         // has run, at the point where an interruption used to strand the schema.
         assert!(matches!(
-            Store::admit(pool, history(), false).await,
+            Store::admit(pool, history(), Layout::Current).await,
             Err(StartError::DifferentHistory)
         ));
     }

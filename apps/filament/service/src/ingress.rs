@@ -97,6 +97,10 @@ async fn start_with_database(
     )
     .await
     .map_err(unread("Cannot load Home Assistant App sensor source"))?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let shared = shared.merge(prism3d_host::storage::ingress_routes(
+        crate::standalone::storage(&host, settings, lookup).await?,
+    ));
     let router = human(
         state.clone(),
         Human {

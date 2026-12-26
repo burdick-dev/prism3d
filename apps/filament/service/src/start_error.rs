@@ -8,6 +8,9 @@ use sqlx::migrate::MigrateError;
 pub enum StartError {
     #[error(transparent)]
     Host(#[from] prism3d_host::StartupError),
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[error(transparent)]
+    Storage(#[from] prism3d_host::storage::MountError),
     #[error(transparent)]
     DatabaseSetting(#[from] crate::DatabaseSettingError),
     #[error("database connection failed: {0}")]

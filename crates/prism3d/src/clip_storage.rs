@@ -1,7 +1,7 @@
 //! The current split-process package can host Storage in the Workshop
 //! executable only when Projects (and its registry) is absent.
 
-use std::{env, fs::File, path::PathBuf, sync::Arc};
+use std::{env, path::PathBuf, sync::Arc};
 
 use printer_service::ClipStorage;
 use prism3d_host::WorkshopProfile;
@@ -14,27 +14,20 @@ const QUOTA: &str = "PRISM3D_CLIP_QUOTA_BYTES";
 
 pub(super) struct Mount {
     pub storage: Arc<ClipStorage>,
-    // Held through server shutdown, or the entire offline conversion.
-    _lock: File,
+    // Share the catalog and hold its lock through server shutdown or conversion.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    mount: prism3d_host::storage::Mount,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Error {
     #[error("managed clips require an absolute {DIRECTORY} and PROJECTS_PROFILE=without_projects")]
     Configuration,
-    #[error("{ARCHIVE} must be an absolute dedicated directory outside {DIRECTORY}")]
-    Archive,
     #[error("{QUOTA} must be a nonnegative byte count within the Storage accounting range")]
     Quota,
-    #[error("cannot lock a private local Storage directory")]
-    Directory(#[source] std::io::Error),
-    #[error("could not open the clip Storage catalog")]
-    Catalog(#[from] sqlx::Error),
-    #[error("could not migrate the clip Storage catalog")]
-    Migration(#[from] sqlx::migrate::MigrateError),
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[error("could not verify the clip Storage destination: {0}")]
-    Registry(#[from] prism3d_storage::registry::RegistryError),
+    #[error(transparent)]
+    Storage(#[from] prism3d_host::storage::MountError),
     #[error(transparent)]
     Transition(#[from] printer_service::ClipStorageError),
 }
@@ -94,15 +87,9 @@ async fn configured(_: WorkshopProfile, _: PathBuf) -> Result<Mount, Error> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn configured(profile: WorkshopProfile, directory: PathBuf) -> Result<Mount, Error> {
-    use std::time::Duration;
-
-    use prism3d_storage::registry::{LocalRegistry, RegistryError};
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-
     if !matches!(profile, WorkshopProfile::WithoutProjects) || !directory.is_absolute() {
         return Err(Error::Configuration);
     }
-    let roots = deployment_roots(&directory)?;
     let quota = env::var_os(QUOTA)
         .map(|value| {
             value
@@ -111,78 +98,42 @@ async fn configured(profile: WorkshopProfile, directory: PathBuf) -> Result<Moun
                 .ok_or(Error::Quota)
         })
         .transpose()?;
-    let (directory, lock) = tokio::task::spawn_blocking(move || lock_directory(directory))
-        .await
-        .map_err(|error| Error::Directory(std::io::Error::other(error)))?
-        .map_err(Error::Directory)?;
-    let options = SqliteConnectOptions::new()
-        .filename(directory.join("catalog.sqlite3"))
-        .create_if_missing(true)
-        .busy_timeout(Duration::from_secs(5));
-    let pool = SqlitePoolOptions::new().connect_with(options).await?;
-    let mut registry = LocalRegistry::sqlite(pool, roots).await?;
-    if let Some(bytes) = quota {
-        registry = registry
-            .with_local_quota("clips", bytes)
-            .map_err(|_invalid| Error::Quota)?;
-    }
-    let registry = Arc::new(registry);
-    let installation = registry.installation().await?;
-    // Never initialize a missing/replaced root on restart. Existing bindings
-    // are verified at use so an offline disk doesn't stop machine control.
-    match registry.location(installation.initial).await {
-        Ok(_) => (),
-        Err(RegistryError::Missing) => {
-            registry
-                .initialize_fresh_local(installation.initial, "clips", "Timelapses")
-                .await?;
-        }
-        Err(error) => return Err(error.into()),
-    }
-    let storage = ClipStorage::from_registry(installation, &registry);
+    let mount = prism3d_host::storage::Mount::clips(
+        directory,
+        env::var_os(ARCHIVE).map(PathBuf::from),
+        quota,
+        env::var_os("PRISM3D_STORAGE_S3_DIR").map(PathBuf::from),
+    )
+    .await?;
+    let storage = ClipStorage::from_registry(mount.installation, &mount.registry);
     Ok(Mount {
         storage: Arc::new(storage),
-        _lock: lock,
+        mount,
     })
 }
 
+/// The Projects process owns Storage whenever it is installed. Without it,
+/// Settings can administer a registry without opting Machines into managed clips.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn deployment_roots(
-    directory: &std::path::Path,
-) -> Result<std::collections::BTreeMap<String, PathBuf>, Error> {
-    let mut roots = std::collections::BTreeMap::from([("clips".into(), directory.join("clips"))]);
-    if let Some(archive) = env::var_os(ARCHIVE).map(PathBuf::from) {
-        if !archive.is_absolute()
-            || archive.starts_with(directory)
-            || directory.starts_with(&archive)
-            || archive
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-        {
-            return Err(Error::Archive);
+pub(super) async fn settings(
+    profile: WorkshopProfile,
+    clips: Option<&Mount>,
+    identity: Arc<prism3d_host::LocalIdentity>,
+    sqlite: Option<&sqlx::SqlitePool>,
+) -> Result<axum::Router, Error> {
+    if !matches!(profile, WorkshopProfile::WithoutProjects) {
+        return Ok(axum::Router::new());
+    }
+    let mount = match clips {
+        Some(clips) => Some(clips.mount.clone()),
+        None => {
+            let options = sqlite.map(sqlx::SqlitePool::connect_options);
+            let file = options.as_ref().map(|db| db.get_filename());
+            prism3d_host::storage::Mount::standalone(file, |key| {
+                env::var_os(key).map(PathBuf::from)
+            })
+            .await?
         }
-        // A deployment mapping is not enrollment or a move decision. In
-        // particular never create a local directory under a missing mount.
-        roots.insert("archive".into(), archive);
-    }
-    Ok(roots)
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn lock_directory(directory: PathBuf) -> std::io::Result<(PathBuf, File)> {
-    use std::os::unix::fs::MetadataExt;
-
-    let lock = prism3d_storage::directory(&directory)?;
-    if lock.metadata()?.mode() & 0o077 != 0 {
-        return Err(std::io::ErrorKind::PermissionDenied.into());
-    }
-    lock.try_lock()?;
-    match directory.join("catalog.sqlite3").symlink_metadata() {
-        Ok(meta) if meta.is_file() && meta.nlink() == 1 => (),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            prism3d_storage::directory(&directory.join("clips"))?;
-        }
-        _ => return Err(std::io::ErrorKind::InvalidInput.into()),
-    }
-    Ok((directory, lock))
+    };
+    Ok(prism3d_host::storage::local_routes(identity, mount))
 }

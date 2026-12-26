@@ -116,6 +116,14 @@ async fn run() -> Result<(), RunError> {
         .into_host(host_pool, &web_root, workshop.document())
         .map_err(host_diagnostic)?;
     let identity = Arc::new(LocalIdentity::new(host.clone()));
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let storage = clip_storage::settings(
+        workshop,
+        clips.as_ref(),
+        identity.clone(),
+        host.pool.sqlite().or_else(|| machines.sqlite()),
+    )
+    .await?;
     let printer = initialize_printers(&machines, &host, &identity, clips.as_ref()).await?;
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
@@ -126,6 +134,8 @@ async fn run() -> Result<(), RunError> {
         prism3d::AiReach::default(),
         home_assistant,
     );
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let settings = settings.merge(storage);
     let state = AppState {
         pool: machines,
         printer,

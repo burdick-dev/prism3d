@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "host_routes/storage.rs"]
+mod storage;
 mod support;
 
 use std::path::Path;

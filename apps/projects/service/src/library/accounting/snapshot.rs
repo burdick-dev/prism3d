@@ -152,6 +152,22 @@ struct TierInput {
     object_id: Option<Uuid>,
 }
 
+impl TierInput {
+    fn published(self) -> Result<Option<ObjectRef>, SnapshotError> {
+        if self.pending != Some(true) || self.digest.len() != 32 {
+            return Err(SnapshotError::Unverified);
+        }
+        // Admission protects the digest before a copy or even an intent exists.
+        let Some(object) = self.object_id else {
+            return Ok(None);
+        };
+        let size = self.size.ok_or(SnapshotError::Unverified)?;
+        managed::publication((self.digest, size, object))
+            .map(Some)
+            .map_err(unverified)
+    }
+}
+
 fn tier_inputs() -> SelectStatement {
     // A destination need not have any committed records yet. Start at the
     // holds and keep broken links visible, even before the first write.
@@ -193,30 +209,24 @@ async fn tier_copies(
     lineage: Option<Uuid>,
     references: &mut Vec<ObjectRef>,
 ) -> Result<(), SnapshotError> {
-    let committed = references.len();
-    for input in view.all::<TierInput>(tier_inputs()).await? {
-        if lineage.is_none() || input.pending != Some(true) || input.digest.len() != 32 {
-            return Err(SnapshotError::Unverified);
-        }
-        // Admission protects the digest before a copy or even an intent exists.
-        if let Some(object) = input.object_id {
-            let size = input.size.ok_or(SnapshotError::Unverified)?;
-            let reference =
-                managed::publication((input.digest, size, object)).map_err(unverified)?;
-            references.push(reference);
-        }
+    let inputs = view.all::<TierInput>(tier_inputs()).await?;
+    if inputs.is_empty() {
+        return Ok(());
     }
-    if references.len() != committed {
-        // The same digest can name distinct publications at different locations,
-        // but a copy must agree in size with the original and all other copies.
-        references.sort_unstable_by_key(|r| (r.content.sha256, Uuid::from(r.object)));
-        if references.array_windows().any(|[a, b]| {
-            a.content.sha256 == b.content.sha256 && a.content.bytes != b.content.bytes
-        }) {
-            return Err(SnapshotError::Unverified);
-        }
-        references.dedup();
+    lineage.ok_or(SnapshotError::Unverified)?;
+    for input in inputs {
+        references.extend(input.published()?);
     }
+    // The same digest can name distinct publications at different locations,
+    // but a copy must agree in size with the original and all other copies.
+    references.sort_unstable_by_key(|r| (r.content.sha256, Uuid::from(r.object)));
+    if references
+        .array_windows()
+        .any(|[a, b]| a.content.sha256 == b.content.sha256 && a.content.bytes != b.content.bytes)
+    {
+        return Err(SnapshotError::Unverified);
+    }
+    references.dedup();
     Ok(())
 }
 

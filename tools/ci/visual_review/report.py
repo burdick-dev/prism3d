@@ -3,13 +3,14 @@
 import hashlib
 import json
 import tarfile
+from dataclasses import asdict
 from itertools import product
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from typing import Any
 
 from tools.ci.visual_review.rules import Change
 from tools.e2e.visual import SCREENS
-from tools.e2e.visual_report import read_elements, write_report
+from tools.e2e.visual_report import Element, differences, read_element
 
 CAPTURES = tuple(product(SCREENS.values(), ("desktop-light", "phone-dark")))
 SIDES = ("before", "after")
@@ -30,8 +31,6 @@ def member(bundle: tarfile.TarFile, entry: tarfile.TarInfo) -> bytes:
 
 
 def archive(path: Path) -> dict[str, bytes]:
-    if path.stat().st_size > MAX_ARCHIVE:
-        raise ValueError
     expected = {f"{side}/{s}/{p}.{ext}" for s, p in CAPTURES for side, ext in product(SIDES, ("png", "json"))}
     expected.add("report.json")
     files = {}
@@ -47,63 +46,63 @@ def archive(path: Path) -> dict[str, bytes]:
     return files
 
 
-def validate(path: Path) -> None:
-    entries = read_elements(path)
-    if len(entries) > 16:
+def elements(data: bytes) -> dict[str, Element]:
+    record = json.loads(data)
+    if not record or len(record) > 16:
         raise ValueError
+    entries = {name: read_element(entry, name, Path("capture.json")) for name, entry in record.items()}
     for name, element in entries.items():
-        properties = element.properties or {}
-        if not name or len(properties) > 32 or len(element.sources) > 16:
-            raise ValueError
-        fields = [name, *properties, *properties.values(), *element.sources]
-        if any(len(field) > 512 for field in fields):
-            raise ValueError
+        validate(name, element)
+    return entries
 
 
-def image_change(root: Path, screen: str, profile: str) -> Change:
-    elements = read_elements(root / f"before/{screen}/{profile}.json")
-    sources = frozenset(path for element in elements.values() for path in element.sources)
-    hashes = [hashlib.sha256((root / f"{side}/{screen}/{profile}.png").read_bytes()).hexdigest() for side in SIDES]
-    return Change(screen, profile, "", "image", hashes[0], hashes[1], sources)
-
-
-def verified(root: Path, base: str) -> list[Change]:
-    report = json.loads((root / "report.json").read_bytes())
-    write_report(root, root / "expected", base, SCREENS.values())
-    expected = json.loads((root / "expected/report.json").read_bytes())
-    if json.dumps(report, sort_keys=True) != json.dumps(expected, sort_keys=True):
+def validate(name: str, element: Element) -> None:
+    properties = element.properties or {}
+    if not name or len(properties) > 32 or len(element.sources) > 16:
         raise ValueError
-    changes = []
-    for item in expected["changes"]:
-        screen, profile = item["screen"], item["profile"]
-        if not item["properties"]:
-            changes.append(image_change(root, screen, profile))
-        for row in item["properties"]:
-            changes.append(
-                Change(
-                    screen,
-                    profile,
-                    row["element"],
-                    row["property"],
-                    row["before"],
-                    row["after"],
-                    frozenset(row["sources"]),
-                )
-            )
-    return changes
+    fields = [name, *properties, *properties.values(), *element.sources]
+    if any(len(field) > 512 for field in fields):
+        raise ValueError
+
+
+def capture(files: dict[str, bytes], screen: str, profile: str) -> tuple[dict[str, object], list[Change]]:
+    paths = [f"{side}/{screen}/{profile}" for side in SIDES]
+    left, right = (elements(files[f"{path}.json"]) for path in paths)
+    before, after = (files[f"{path}.png"] for path in paths)
+    measured = differences(left, right)
+    changes = [
+        Change(screen, profile, d.element, d.property, d.before, d.after, frozenset(d.sources)) for d in measured
+    ]
+    if before != after and not measured:
+        sources = frozenset(path for element in left.values() for path in element.sources)
+        hashes = [hashlib.sha256(image).hexdigest() for image in (before, after)]
+        changes.append(Change(screen, profile, "", "image", hashes[0], hashes[1], sources))
+    return {
+        "screen": screen,
+        "profile": profile,
+        "before": f"{paths[0]}.png",
+        "after": f"{paths[1]}.png",
+        "imageChanged": before != after,
+        "properties": [asdict(d) for d in measured],
+    }, changes
 
 
 def read_report(path: Path, base: str) -> list[Change]:
     """Cross-check even an empty report against all four pairs. Never trust descriptions."""
-    with TemporaryDirectory() as directory:
-        root = Path(directory)
-        for name, data in archive(path).items():
-            file = root / name
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_bytes(data)
-            if file.suffix == ".json" and name != "report.json":
-                validate(file)
-        changes = verified(root, base)
-        if len(changes) > MAX_CHANGES:
-            raise ValueError
-        return changes
+    if path.stat().st_size > MAX_ARCHIVE:
+        raise ValueError
+    files = archive(path)
+    report = json.loads(files["report.json"])
+    return verified(files, report, base)
+
+
+def verified(files: dict[str, bytes], report: dict[str, Any], base: str) -> list[Change]:
+    for item in report["changes"]:
+        for measurement in item["properties"]:
+            measurement.pop("description", None)
+    pairs = [capture(files, *key) for key in CAPTURES]
+    expected = {"version": 1, "base": base, "changes": [item for item, changes in pairs if changes]}
+    changes = [change for _, group in pairs for change in group]
+    if len(changes) > MAX_CHANGES or json.dumps(report, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError
+    return changes

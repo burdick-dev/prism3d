@@ -17,7 +17,7 @@ from tools.ci.visual_review.figma import TokenDiff
 from tools.ci.visual_review.github import Target
 from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Design, Note, Review, classify
-from tools.design.figma_tokens import TokenFormatError, Tokens, from_text
+from tools.design.figma_tokens import TokenFormatError, Tokens, from_text, to_text
 from tools.design.token_outputs import EXPORT
 from tools.process import ToolError, run
 
@@ -88,9 +88,8 @@ def merge_files(pr: Target, merge: str, base: str) -> set[str]:
         commit = github.request(f"commits/{merge}?per_page=100&page={page}")
         if [p["sha"] for p in commit["parents"]] != [base, pr.head]:
             raise ValueError
-        for entry in commit["files"]:
-            files.add(entry["filename"])
-            files.add(entry.get("previous_filename", entry["filename"]))
+        files.update(entry["filename"] for entry in commit["files"])
+        files.update(entry["previous_filename"] for entry in commit["files"] if "previous_filename" in entry)
         if len(commit["files"]) < 100:
             return files
     raise ValueError  # GitHub truncates at 3,000. Never rely on a partial file list.
@@ -111,7 +110,14 @@ def tokens(sha: str) -> Tokens:
     content = github.request(f"contents/{EXPORT}?ref={sha}")
     if content["encoding"] != "base64" or content["size"] > 128 * 1024:
         raise ValueError
-    return from_text(base64.b64decode(content["content"]).decode())
+    raw = base64.b64decode(content["content"]).decode()
+    parsed = from_text(raw)
+    # from_text assumes generated units (px, not e.g. rem). Do not silently
+    # substitute them for a different unit supplied in a PR.
+    actual, canonical = json.loads(raw), json.loads(to_text(parsed))
+    if any(actual[key] != canonical[key] for key in ("color", "type")):
+        raise ValueError
+    return parsed
 
 
 def design(merge: str, base: str, files: set[str]) -> Design:

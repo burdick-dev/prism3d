@@ -11,8 +11,8 @@ jobs:
   discover:
     if: >-
       github.repository == 'burdick-dev/prism3d' &&
-      ((github.event_name == 'status' && github.event.context == 'RWX: Prism3D' && github.event.state != 'pending') ||
-      (github.event.issue.pull_request && startsWith(github.event.comment.body, '/visual intended ')))
+      github.event.state != 'pending' &&
+      (github.event.context == 'RWX: Prism3D' || startsWith(github.event.comment.body, '/visual intended '))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

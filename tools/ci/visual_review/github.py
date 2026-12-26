@@ -18,7 +18,7 @@ CHECK = "Visual review"
 MARKER = "<!-- prism3d-visual-review -->"
 
 
-def request(path: str, method: str = "GET", payload: Document | None = None) -> Any:  # noqa: ANN401
+def send(path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
     """Fixed host, no redirects. Neither response bodies nor headers belong in job logs."""
     connection = HTTPSConnection("api.github.com", timeout=20)
     headers = {
@@ -32,9 +32,24 @@ def request(path: str, method: str = "GET", payload: Document | None = None) -> 
         data = response.read(MAX_RESPONSE + 1)
         if response.status not in (200, 201) or len(data) > MAX_RESPONSE:
             raise ToolError(f"Visual review: GitHub {method} failed or exceeded size limit ({response.status})")
-        return json.loads(data)
+        result: Document | list[Document] = json.loads(data)
+        return result
     finally:
         connection.close()
+
+
+def request(path: str) -> Document:
+    result = send(path)
+    if not isinstance(result, dict):
+        raise ValueError
+    return result
+
+
+def listing(path: str) -> list[Document]:
+    result = send(path)
+    if not isinstance(result, list):
+        raise ValueError
+    return result
 
 
 def eligible(pr: Document) -> bool:
@@ -48,7 +63,7 @@ def eligible(pr: Document) -> bool:
 def for_head(head: str) -> int | None:
     if not re.fullmatch("[0-9a-f]{40}", head):
         return None
-    pulls = request(f"commits/{head}/pulls?per_page=100")
+    pulls = listing(f"commits/{head}/pulls?per_page=100")
     numbers = [int(pr["number"]) for pr in pulls if eligible(pr) and pr["head"]["sha"] == head]
     return numbers[0] if len(numbers) == 1 else None
 
@@ -65,7 +80,7 @@ def target(number: int) -> Target | None:
     if not eligible(pr):
         return None
     head = pr["head"]["sha"]
-    statuses = request(f"commits/{head}/statuses?per_page=100")
+    statuses = listing(f"commits/{head}/statuses?per_page=100")
     for status in statuses:  # Newest first: never fall back past an in-progress retry.
         if status["context"] == "RWX: Prism3D" and status["creator"]["login"] == "rwx-integration[bot]":
             return completed(number, head, status)
@@ -82,7 +97,7 @@ def completed(number: int, head: str, status: Document) -> Target | None:
 def comments(number: int) -> list[Document]:
     entries: list[Document] = []
     for page in range(1, 11):
-        batch = request(f"issues/{number}/comments?per_page=100&page={page}")
+        batch = listing(f"issues/{number}/comments?per_page=100&page={page}")
         entries.extend(batch)
         if len(batch) < 100:
             return entries
@@ -108,9 +123,9 @@ def publish_check(pr: Target, review: Review, body: str) -> None:
     }
     for check in runs["check_runs"]:
         if check["app"]["slug"] == "github-actions" and check["external_id"] == check_id:
-            request(f"check-runs/{int(check['id'])}", "PATCH", payload)
+            send(f"check-runs/{int(check['id'])}", "PATCH", payload)
             return
-    request("check-runs", "POST", payload | {"head_sha": pr.head})
+    send("check-runs", "POST", payload | {"head_sha": pr.head})
 
 
 def publish(pr: Target, review: Review, body: str, comment: int | None) -> None:
@@ -119,6 +134,6 @@ def publish(pr: Target, review: Review, body: str, comment: int | None) -> None:
     publish_check(pr, review, body)
     message = {"body": f"{MARKER}\n{body}"}
     if comment:
-        request(f"issues/comments/{comment}", "PATCH", message)
+        send(f"issues/comments/{comment}", "PATCH", message)
     else:
-        request(f"issues/{pr.number}/comments", "POST", message)
+        send(f"issues/{pr.number}/comments", "POST", message)

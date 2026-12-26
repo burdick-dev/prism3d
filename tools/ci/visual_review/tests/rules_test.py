@@ -1,0 +1,85 @@
+import unittest
+from dataclasses import replace
+
+from tools.ci.visual_review.figma import TokenDiff
+from tools.ci.visual_review.rules import Advice, Change, Finding, Note, Reason, Review, Verdict, classify
+from tools.design.figma_tokens import Color, TextStyle, from_text
+from tools.design.token_outputs import EXPORT
+from tools.process import ROOT
+
+CARD = "apps/printers/web/src/elements/card/card.css"
+COLOR = Change(
+    "fleet", "desktop-light", "printer-name", "color", "rgb(35, 38, 45)", "rgb(95, 100, 110)", frozenset({CARD})
+)
+INK = Color("ink", "#23262d", "#eceef1", "Text")
+STYLE = TextStyle("title", "Figtree", 600, 18, 24, 0, "ORIGINAL", "Heading")
+OLD = replace(from_text((ROOT / EXPORT).read_text()), colors=(INK,), text_styles=(STYLE,))
+NEW = replace(
+    OLD, colors=(replace(INK, light="#5f646e"),), text_styles=(replace(STYLE, weight=700, size=20, line_height=26),)
+)
+MATCH = TokenDiff(OLD, NEW).match
+UNCHANGED = TokenDiff(OLD, OLD).match
+
+
+class Explanations(unittest.TestCase):
+    def test_same_token_transition_in_the_capture_mode_beats_code(self) -> None:
+        for name in ("color", "border-color", "background-color"):
+            change = replace(COLOR, name=name)
+            self.assertEqual(classify(change, MATCH, {CARD}, {}), Finding(change, Reason.FIGMA, "ink"))
+        self.assertIsNone(MATCH(replace(COLOR, profile="phone-dark")))
+        self.assertIsNone(MATCH(replace(COLOR, name="box-shadow")))
+
+    def test_dark_only_change_uses_the_dark_values(self) -> None:
+        phone = replace(COLOR, profile="phone-dark", before="rgb(236, 238, 241)")
+        dark = replace(OLD, colors=(replace(INK, dark="#5f646e"),))
+        self.assertEqual(TokenDiff(OLD, dark).match(phone), Finding(phone, Reason.FIGMA, "ink"))
+
+    def test_type_matches_only_the_changed_property_with_its_unit(self) -> None:
+        for name, before, after in (
+            ("font-size", "18px", "20px"),
+            ("line-height", "24px", "26px"),
+            ("font-weight", "600", "700"),
+        ):
+            change = replace(COLOR, name=name, before=before, after=after)
+            self.assertEqual(MATCH(change), Finding(change, Reason.FIGMA, "title"))
+        self.assertIsNone(MATCH(replace(COLOR, name="width", before="18px", after="20px")))
+
+    def test_token_renames_and_ambiguous_old_values_cannot_prove_contradictions(self) -> None:
+        renamed = replace(NEW, colors=(replace(NEW.colors[0], name="muted"),))
+        self.assertIsNone(TokenDiff(OLD, renamed).match(COLOR))
+        old = replace(OLD, colors=(INK, replace(INK, name="other")))
+        self.assertIsNone(TokenDiff(old, NEW).match(replace(COLOR, after="red")))
+
+    def test_a_contradiction_beats_both_touched_source_and_writer_intent(self) -> None:
+        wrong = replace(COLOR, after="rgb(1, 2, 3)")
+        item = classify(wrong, MATCH, {CARD}, {wrong.key: "writer"})
+        self.assertEqual((item.reason, item.verdict), (Reason.CONTRADICTION, Verdict.FAIL))
+
+    def test_only_an_exact_source_match_is_code_and_default_advice_is_unavailable(self) -> None:
+        code = classify(COLOR, UNCHANGED, {CARD}, {})
+        self.assertEqual(code, Finding(COLOR, Reason.CODE, CARD, Advice.UNAVAILABLE))
+        self.assertEqual(Review((code,)).verdict, Verdict.NEUTRAL)
+        other = classify(COLOR, UNCHANGED, {"card.css", CARD + ".bak"}, {})
+        self.assertEqual(other, Finding(COLOR, Reason.UNEXPLAINED))
+        self.assertEqual(Review((other,)).verdict, Verdict.FAIL)
+
+    def test_only_code_reaches_judge_and_consistent_advice_cannot_improve_a_failure(self) -> None:
+        seen = []
+
+        def judge(change: Change) -> Advice:
+            seen.append(change)
+            return Advice.CONSISTENT
+
+        code = classify(COLOR, UNCHANGED, {CARD}, {}, judge)
+        unexplained = classify(COLOR, UNCHANGED, set(), {}, judge)
+        figma = classify(COLOR, MATCH, {CARD}, {}, judge)
+        self.assertEqual(seen, [COLOR])
+        self.assertEqual(Review((code,)).verdict, Verdict.NEUTRAL)
+        self.assertEqual(Review((unexplained, code, figma)).verdict, Verdict.FAIL)
+        self.assertEqual(classify(COLOR, UNCHANGED, {CARD}, {}, lambda _: Advice.SIDE_EFFECT).verdict, Verdict.FAIL)
+
+    def test_no_changes_no_render_and_all_design_changes_pass_but_missing_evidence_never_does(self) -> None:
+        self.assertEqual(Review().verdict, Verdict.PASS)
+        self.assertEqual(Review(note=Note.SKIPPED).verdict, Verdict.PASS)
+        self.assertEqual(Review((classify(COLOR, MATCH, set(), {}),)).verdict, Verdict.PASS)
+        self.assertEqual(Review(note=Note.REPORT).verdict, Verdict.NEUTRAL)

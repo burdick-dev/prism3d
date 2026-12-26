@@ -74,19 +74,29 @@ def summary(review: Review) -> str:
 def body(pr: Target, review: Review) -> str:
     link = RWX_URL + pr.run_id
     text = f"## Visual review: {review.verdict.name.lower()}\n\nHead `{pr.head}`. Advisory only.\n\n{summary(review)}\n"
-    if review.findings:
-        text += (
-            f"\nImage links open the [RWX run]({link}). Download `visual-report` while retained:\n"
-            f"\n`rwx artifacts download {pr.run_id} --task visual-report visual-report "
-            "--auto-extract --output visual-report`\n"
-        )
+    if not review.findings:
+        return text
+    text += (
+        f"\nImage links open the [RWX run]({link}). Download `visual-report` while retained:\n"
+        f"\n`rwx artifacts download {pr.run_id} --task visual-report visual-report "
+        "--auto-extract --output visual-report`\n"
+    )
+    return details(text, link, review)
+
+
+def details(text: str, link: str, review: Review) -> str:
+    lines = [text]
+    size = len(text.encode())
     previous = ""
     for item in review.findings:
         path = f"{item.change.screen}/{item.change.profile}.png"
+        row = describe(item) + "\n"
         if path != previous:
-            text += f"\n[Before `before/{path}`]({link}) · [After `after/{path}`]({link})\n\n"
+            row = f"\n[Before `before/{path}`]({link}) · [After `after/{path}`]({link})\n\n" + row
             previous = path
-        text += describe(item) + "\n"
-        if len(text.encode()) > MAX_BODY:
-            return text + "\nRemaining changes omitted. The verdict covers the full report."
-    return text
+        size += len(row.encode())
+        if size > MAX_BODY:
+            lines.append("\nRemaining changes omitted. The verdict covers the full report.")
+            break
+        lines.append(row)
+    return "".join(lines)

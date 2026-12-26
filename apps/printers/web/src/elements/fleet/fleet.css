@@ -95,7 +95,9 @@ printers-fleet .printers-fleet-clear {
 printers-fleet .printers-fleet-layout-switch {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   min-inline-size: 0;
+  max-inline-size: 100%;
   margin: 0 0 0 auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);

@@ -59,6 +59,36 @@ async function openCameras(page: Page, liveFeeds: "limited" | "paused" = "limite
   await page.getByRole("button", { name: "Cameras", exact: true }).click();
 }
 
+test("the fleet toolbar fits the phone at normal and enlarged text sizes in every view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCameras(page);
+  const views = page.getByRole("group", { name: "Fleet view" });
+  const search = page.getByRole("textbox", { name: "Find a printer" });
+  const group = page.getByRole("combobox", { name: "Group by" });
+  for (const rootSize of [16, 24]) {
+    await page.evaluate(async (pixels) => {
+      document.documentElement.style.fontSize = `${pixels}px`;
+      await document.fonts.ready;
+    }, rootSize);
+    await search.focus();
+    await expect(search).toBeInViewport({ ratio: 1 });
+    for (const name of ["Cards", "Compact", "Cameras"]) {
+      const button = views.getByRole("button", { name, exact: true });
+      await page.keyboard.press("Tab");
+      await expect(button).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      await expect(button).toBeFocused();
+      await expect(views).toBeInViewport({ ratio: 1 });
+      expect(await button.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    }
+    await page.keyboard.press("Tab");
+    await expect(group).toBeFocused();
+    await expect(group).toBeInViewport({ ratio: 1 });
+  }
+});
+
 for (const width of [390, 1280]) {
   test(`enlarged camera labels stay clear of the controls at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });

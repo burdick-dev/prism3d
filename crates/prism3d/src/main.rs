@@ -11,6 +11,7 @@ use prism3d_host::{
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+mod clip_storage;
 mod filament_mount;
 mod machines_database;
 mod owner_databases;
@@ -19,6 +20,8 @@ mod server;
 
 #[derive(Debug, thiserror::Error)]
 enum RunError {
+    #[error(transparent)]
+    Clips(#[from] clip_storage::Error),
     #[error("Home Assistant settings could not be loaded")]
     HomeAssistantSettings,
     #[error(transparent)]
@@ -51,6 +54,7 @@ async fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => run().await,
         [command] if command == "migrate" => owner_databases::migrate().await,
+        [command] if command == "migrate-clips" => clip_storage::migrate().await,
         [command, path] if command == "check-filament-catalog" => {
             let result = filament_service::check_catalog(std::path::Path::new(path));
             result
@@ -85,6 +89,7 @@ async fn run() -> Result<(), RunError> {
     } = owner_databases::prepare(&config.database).await?;
     let proxy_socket = filament_mount::proxy_socket(filament.is_some())?;
     let workshop = WorkshopProfile::configured(production.is_some());
+    let clips = clip_storage::open(workshop).await?;
     let proxy = server::Proxy::bind(proxy_socket).await?;
     // Set only after the old settings key is lost for good: keys it sealed are then forgotten.
     let replace = env::var("PRISM3D_SETTINGS_KEY_REPLACE").is_ok_and(|value| value == "true");
@@ -111,7 +116,7 @@ async fn run() -> Result<(), RunError> {
         .into_host(host_pool, &web_root, workshop.document())
         .map_err(host_diagnostic)?;
     let identity = Arc::new(LocalIdentity::new(host.clone()));
-    let printer = initialize_printers(&machines, &host, &identity).await?;
+    let printer = initialize_printers(&machines, &host, &identity, clips.as_ref()).await?;
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
             .await?;
@@ -151,6 +156,7 @@ async fn initialize_printers(
     pool: &Pool,
     host: &prism3d_host::Host,
     identity: &Arc<LocalIdentity>,
+    clips: Option<&clip_storage::Mount>,
 ) -> Result<Runtime, String> {
     let catalog = env::var("PRISM3D_FILAMENTS").unwrap_or_else(|_| DEFAULT_FILAMENTS.to_string());
     let usb = env::var("PRISM3D_USB_CAMERAS").unwrap_or_default();
@@ -161,9 +167,9 @@ async fn initialize_printers(
         .build()
         .map_err(|error| format!("http client failed: {error}"))?;
     let ports = prism3d::printer_ports(pool.clone(), host.pool.clone(), http, identity.clone());
-    Runtime::initialize(ports, equipment)
+    Runtime::initialize_with_storage(ports, equipment, clips.map(|mount| mount.storage.clone()))
         .await
-        .map_err(|error| format!("listening for printer changes failed: {error}"))
+        .map_err(|error| format!("initializing Machines failed: {error}"))
 }
 
 fn host_diagnostic(error: StartupError) -> String {

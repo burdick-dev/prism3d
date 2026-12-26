@@ -1,12 +1,14 @@
 use prism3d_contracts::storage::objects_v1::{Content, LocationId, VERSION, WriteRequest};
-use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
-use super::{Publication, Selection};
+use super::{Publication, Purpose, Selection};
 use crate::database::{Pool, Transaction, query_pool, query_tx};
 
 const HISTORY: &str = "timelapse_storage";
 const MEDIA: &str = "timelapse_media";
+
+pub(super) mod retirement;
 
 pub(super) async fn bind(pool: &Pool, lineage: Option<Uuid>) -> sqlx::Result<()> {
     let version = i32::from(VERSION);
@@ -43,7 +45,51 @@ fn matches(selection: Selection, content: Content) -> sqlx::Result<Expr> {
         .and(Expr::col("operation_id").eq(operation))
         .and(Expr::col("bytes").eq(size))
         .and(Expr::col("sha256").eq(content.sha256.to_vec()))
+        .and(Expr::col("retirement").eq(0_i16))
         .and(Expr::col("object_id").is_null()))
+}
+
+// Order creation of an intent against the owner's retirement triggers. An
+// already-canceled operation must not create a fresh, untracked reservation.
+async fn lock_source(tx: &mut Transaction<'_>, selection: Selection) -> sqlx::Result<()> {
+    let expected = match selection.purpose {
+        Purpose::Capture => "processing",
+        Purpose::Replace(_) | Purpose::Copy(_) | Purpose::Migrate => "ready",
+    };
+    let source = Query::select()
+        .column("id")
+        .from("timelapses")
+        .and_where(Expr::col("id").eq(selection.clip))
+        .and_where(Expr::col("revision").eq(selection.revision))
+        .and_where(Expr::col("state").eq(expected))
+        .lock(LockType::Update)
+        .take();
+    let _: Uuid = query_tx!(&mut *tx, source, query_scalar_with, fetch_one)?;
+    if let Purpose::Replace(render) | Purpose::Copy(render) = selection.purpose
+        && !lock_render(tx, selection.clip, render).await?
+    {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    Ok(())
+}
+
+// Both the initial claim and final publication lock the render before its
+// output, in the same order as the cancellation trigger.
+pub(in crate::printers::timelapses) async fn lock_render(
+    tx: &mut Transaction<'_>,
+    clip: Uuid,
+    id: Uuid,
+) -> sqlx::Result<bool> {
+    let edit = Query::select()
+        .column("id")
+        .from("timelapse_renders")
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("clip_id").eq(clip))
+        .and_where(Expr::col("state").eq("running"))
+        .lock(LockType::Update)
+        .take();
+    let active: Option<Uuid> = query_tx!(tx, edit, query_scalar_with, fetch_optional)?;
+    Ok(active.is_some())
 }
 
 /// Never reuse a write based on a digest. An exact operation keeps its
@@ -84,13 +130,16 @@ pub(super) async fn claim(
                 .to_owned(),
         )
         .take();
-    query_pool!(pool, insert, query_with, execute)?;
+    let mut tx = pool.begin().await?;
+    lock_source(&mut tx, selection).await?;
+    query_tx!(&mut tx, insert, query_with, execute)?;
     let query = Query::select()
         .columns(["write_id", "location_id"])
         .from(MEDIA)
         .and_where(matches(selection, content)?)
         .take();
-    let (id, destination): (Uuid, Uuid) = query_pool!(pool, query, query_as_with, fetch_one)?;
+    let (id, destination): (Uuid, Uuid) = query_tx!(&mut tx, query, query_as_with, fetch_one)?;
+    tx.commit().await?;
     Ok(WriteRequest {
         id: id.into(),
         location: destination.into(),

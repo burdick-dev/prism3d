@@ -226,6 +226,7 @@ runs only on an empty claim; rotating the Secret alone does not rotate a passwor
 | Choice | Compose overlay | Workshop Helm values |
 |---|---|---|
 | Without Projects or workflow | `deploy/compose/no-projects.yaml` | `projects.enabled=false,workflow=false` |
+| [Managed timelapses](#managed-timelapses) without Projects | Add `deploy/compose/managed-clips.yaml` after `no-projects.yaml` | Also set `managedClips.enabled=true` |
 | Keep Projects, omit the queue, its database and staging | `deploy/compose/no-workflow.yaml` | `workflow=false` |
 | Without local search | `deploy/compose/no-searxng.yaml` | Already omitted |
 | Allow deployment-approved S3 destinations | `deploy/compose/project-s3.yaml` | `projects.storageS3Secret` |
@@ -282,6 +283,43 @@ synthetic proxy, printer service and Filament checks over HTTPS to
 `/v1/metrics` every 30 seconds. It does not feed the UI. Use the standard
 Compose proxy network, not the Tailscale network-mode overlay, with
 telemetry. Neither the collector nor its destination is a sign-in service.
+
+### Managed timelapses
+
+The Workshop without Projects can keep new recordings and edits in local
+Storage instead of the Machines database. This is an opt-in for **one
+installation without Projects**. Do not use it to change an existing Projects
+installation to a different registry. With Projects installed, its separate
+process already owns Storage, and the Workshop continues to store clips inline.
+
+Keep the Compose `clip_storage` volume or the retained Helm `-clips` claim on
+private local disk. Helm defaults to 10 GiB; set `managedClips.size` and
+`managedClips.storageClassName` before installation. Only the Workshop mounts
+the private directory at `/var/lib/prism3d/storage`. It holds `catalog.sqlite3`
+and `clips/`, including Storage's hidden marker, even if Machines uses Postgres.
+Never edit files there or expose the volume through a web server.
+
+1. Stop the Workshop and back up its databases before enabling the option.
+   Include the entire Storage volume in every subsequent stopped backup.
+2. Start with the option enabled to store **new** clips. Existing inline
+   recordings remain readable. Neither startup nor `prism3d migrate` copies them.
+3. To move old clips, stop the Workshop and all other Machines writers. Keep
+   the selected database available. Run `prism3d migrate-clips` once using the
+   same image, UID, Machines settings, `PROJECTS_PROFILE=without_projects`,
+   `PRISM3D_CLIP_STORAGE_DIR` and mounts as the server. In Compose, with the
+   same project and overlays, use `run --rm --no-deps --entrypoint prism3d
+   prism3d migrate-clips`. In Helm, use a one-shot pod with those settings and
+   the same private claim subpaths while the StatefulSet is scaled to zero.
+4. Restart with the same configuration. The command skips active edits; repeat
+   offline after they finish. On failure, correct the cause and retry with the
+   same stores. Each verified switch commits independently.
+
+Binding persists even if the copy fails. Removing the option or using a different
+catalog stops startup. Restore Machines, the catalog and the files together
+from one stopped backup, not separately. To undo enrollment restore the
+pre-enrollment backup; doing so loses later changes. A release stops new reads
+of a removed version but does not immediately recover disk space. Keep room
+for new recordings and do not delete apparent leftovers by hand.
 
 ## Upgrade and restore
 

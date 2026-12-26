@@ -323,6 +323,8 @@ def sandbox_change(path: str) -> Selection | None:
         return Selection(standalone=STANDALONE)
     if matches(path, ("compose.yaml", "scripts/*", "deploy/container/*", "deploy/compose/no-projects.yaml")):
         return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers"}))
+    if path == "deploy/compose/managed-clips.yaml":
+        return Selection(standalone=frozenset({"printers"}))
     if path == "deploy/compose/postgres.yaml":
         return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers", "projects"}))
     if path.startswith("docker/"):

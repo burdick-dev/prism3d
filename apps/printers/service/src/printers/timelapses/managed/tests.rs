@@ -11,6 +11,9 @@ use crate::startup_tests::{IdentityFixture, listener, test_ports};
 use crate::test_database::Database;
 use crate::{Equipment, Runtime};
 
+mod lifecycle;
+mod moves;
+
 pub(in crate::printers::timelapses) struct Registry {
     dir: tempfile::TempDir,
 }
@@ -19,10 +22,11 @@ impl Registry {
     pub(in crate::printers::timelapses) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("media")).unwrap();
+        std::fs::create_dir(dir.path().join("archive")).unwrap();
         Self { dir }
     }
 
-    async fn connect(&self, quota: u64) -> Arc<LocalRegistry> {
+    async fn connect_without_enrollment(&self, quota: u64) -> Arc<LocalRegistry> {
         let pool = SqlitePoolOptions::new()
             .connect_with(
                 SqliteConnectOptions::new()
@@ -31,18 +35,27 @@ impl Registry {
             )
             .await
             .unwrap();
-        let root = self.dir.path().join("media").canonicalize().unwrap();
-        let registry = LocalRegistry::sqlite(pool, [("clips".into(), root)].into())
-            .await
-            .unwrap()
-            .with_local_quota("clips", quota)
-            .unwrap();
+        let root = self.dir.path().canonicalize().unwrap().join("media");
+        let archive = self.dir.path().join("archive").canonicalize().unwrap();
+        let registry = LocalRegistry::sqlite(
+            pool,
+            [("clips".into(), root), ("archive".into(), archive)].into(),
+        )
+        .await
+        .unwrap()
+        .with_local_quota("clips", quota)
+        .unwrap();
+        Arc::new(registry)
+    }
+
+    async fn connect(&self, quota: u64) -> Arc<LocalRegistry> {
+        let registry = self.connect_without_enrollment(quota).await;
         let id = registry.installation().await.unwrap().initial;
         registry
             .initialize_fresh_local(id, "clips", "Clips")
             .await
             .unwrap();
-        Arc::new(registry)
+        registry
     }
 
     pub(in crate::printers::timelapses) async fn bind(

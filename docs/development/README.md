@@ -571,7 +571,7 @@ The [U1 review](#u1-bed-clearance-after-transfer) receives only the outcome. For
 
 ## Timelapses
 
-The [timelapse gallery](../../deploy/alpha/discover.md#record-and-edit-timelapses) at `/timelapses` and the API under `/api/printers/timelapses` are Admin-only. Machines owns the per-printer mode, job-linked clips, temporary layer frames and pending edits. These are job records, not Library revisions or standalone sliced artifacts. The current Workshop package stores MP4s inline (`blob` on SQLite, `bytea` on PostgreSQL). A release supplying the [Storage object port](storage-objects-v1.md) can instead retain verified object references. Neither mode requires Projects.
+The [timelapse gallery](../../deploy/alpha/discover.md#record-and-edit-timelapses) at `/timelapses` and the API under `/api/printers/timelapses` are Admin-only. Machines owns the per-printer mode, job-linked clips, temporary layer frames and pending edits. These are job records, not Library revisions or standalone sliced artifacts. The Workshop defaults to inline MP4s (`blob` on SQLite, `bytea` on PostgreSQL). The [managed timelapse option](../../deploy/alpha/deployment.md#managed-timelapses) without Projects supplies the [Storage object port](storage-objects-v1.md) and retains verified references instead.
 
 `GET` returns printer modes and recording metadata. `PUT /settings` applies a batch of `{id, expected, mode}` choices in `printers`, checking the previous modes under lock. The next observed job takes its own snapshot of that choice, camera revision and rotation. This is independent of the print-history recording threshold. A paused printer, duplicate layer or replayed job report does not take another picture. A layer capture joins the shared relay for a new JPEG or independently decodable H.264 picture. At most one picture per printer is pending. A camera change never substitutes a different device mid-print. Layer limits are 8 MiB per JPEG, 10,000 frames and 512 MiB per job.
 
@@ -600,15 +600,23 @@ effect even if copying fails. Each eligible clip commits separately. The
 migration skips pending renders and leaves the inline bytes in place until
 the exact original, revision and eligibility match at commit. Retry with
 the same histories after restoring availability; already linked clips are
-skipped. This is a release integration API, not an HTTP route or a startup
-scan in the default package.
+skipped. The Workshop exposes this through the offline `prism3d migrate-clips`
+command, not an HTTP route or a startup scan.
 
 New captures, imports, copies and replacements journal the selected location,
 length, SHA-256 and write ID before I/O. A retry cannot retarget the write.
 Storage publication and a live read check precede the Machines transaction
-that links the object. Equal payloads are not aliases. Unlinked and interrupted
-intents remain recorded for reconciliation; no release or physical deletion
-is inferred from an absent clip, cancellation or storage pressure.
+that links the object. Equal payloads are not aliases.
+
+Migration 4 records retirement in the same transaction as a deletion (including
+a job cascade), replacement, failed edit or cancellation. Successful edits link
+their receipt before consuming the render. Failed capture inputs remain available
+for retry. The worker replays committed decisions independently of encoding:
+check the original reservation, abandon unpublished work or persist and release
+the exact publication. The write UUID doubles as the key in the separate release
+namespace. Unknown or inconsistent receipts remain pending. Existing orphan rows
+are not automatically retired. Storage protects admitted readers; Machines never
+unlinks files or authorizes physical reclamation.
 
 ## Streaming overlays
 

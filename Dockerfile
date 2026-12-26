@@ -170,7 +170,8 @@ COPY --from=filaments /out/ /usr/share/prism3d/
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \
     && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin prism3d \
-    && install -d -o prism3d -g prism3d -m 0700 /var/lib/prism3d/settings /var/lib/prism3d/database
+    && install -d -o prism3d -g prism3d -m 0700 /var/lib/prism3d/settings /var/lib/prism3d/database \
+        /var/lib/prism3d/storage /var/lib/prism3d/storage/clips
 USER prism3d
 RUN ["prism3d", "check-filament-catalog", "/usr/share/filament/catalog"]
 ENV PRISM3D_WEB_ROOT=/app/web/dist

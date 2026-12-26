@@ -26,6 +26,7 @@ prism3d-home-assistant = { path = "../home-assistant" }
 prism3d-host = { path = "../../host/service" }
 prism3d-http = { path = "../../shared/http" }
 prism3d-identity = { path = "../identity" }
+prism3d-storage = { path = "../../storage/service" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 sea-query.workspace = true
 sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "postgres-array", "with-chrono", "with-json", "with-uuid"] }

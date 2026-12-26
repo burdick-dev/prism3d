@@ -53,6 +53,7 @@ class Changes(unittest.TestCase):
             "e2e/printers-owner.browser.ts",
             "e2e/printers-controls.owner.browser.ts",
             "e2e/printers-postgres.yaml",
+            "deploy/compose/managed-clips.yaml",
             "e2e/workshop-without-filament.compose.yaml",
         ):
             with self.subTest(path=path):

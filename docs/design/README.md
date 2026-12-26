@@ -18,6 +18,10 @@ The workshop keeps navigation in view while pages scroll. The [expanded sidebar 
 
 [About Prism3D](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-700) is a disclosure in the expanded sidebar, not a dialog. The panel opens above the footer divider and keeps focus on the About button. Tab moves through the links and Close, then to the GitHub icon, Help, Settings, and the width button. Escape within the disclosure or activating Close returns focus to About. Report an issue opens the GitHub issue chooser without workshop details; License opens the repository's AGPL-3.0-or-later license. Show the installed version or build only when known. A [published build](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=807-47665) adds Release notes, linking to its GitHub release or the releases list if the tag is unknown. All About links open in new tabs. There is no update check.
 
+In the expanded sidebar, Help uses the same idle and current styles as Settings. About's label
+and icon are muted when closed and use the active text color while the panel is open.
+Opening About does not change which page is selected.
+
 On narrow screens, the header stays in view and opens the [Workshop menu](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1201-1666). It lists Settings and then Help after the primary destinations, without About, GitHub or the prototype theme or scenario controls. Guests can open Help but not Settings. Choosing a destination, tapping outside or pressing Escape closes the menu. If dismissal would hide the focused link, focus returns to the menu button.
 
 Every release includes [Help](../adr/0030-help-and-published-docs.md) at `/help`. A bookmark at `/help/{app}/{page}` uses the two parts of a help ID. With no pages installed, show the empty home on [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1201-1402) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1201-1579), without search, links or an error.

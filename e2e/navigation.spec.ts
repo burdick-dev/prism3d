@@ -160,6 +160,38 @@ test("a short window can reach every rail link, and the rail survives reload and
   await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
 });
 
+test("desktop Help and About use the inactive sidebar color until selected or opened", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page);
+  const sidebar = page.getByRole("complementary");
+  const about = sidebar.getByRole("button", { name: "About Prism3D" });
+  const help = sidebar.getByRole("link", { name: "Help", exact: true });
+  const settings = sidebar.getByRole("link", { name: "Settings" });
+  const printers = sidebar.getByRole("link", { name: "Printers", exact: true });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(sidebar).toHaveCSS("color-scheme", colorScheme);
+    await expect(printers).toHaveAttribute("aria-current", "page");
+    const idle = await settings.evaluate((node) => getComputedStyle(node).color);
+    const active = await printers.evaluate((node) => getComputedStyle(node).color);
+    expect(active).not.toBe(idle);
+    await expect(help).toHaveCSS("color", idle);
+    await expect(help).toHaveCSS("font-weight", await settings.evaluate((node) => getComputedStyle(node).fontWeight));
+    await expect(about).toHaveCSS("color", idle);
+    await about.press("Enter");
+    await expect(about).toHaveCSS("color", active);
+    await expect(about.locator("svg")).toHaveCSS("color", active);
+    await about.press("Escape");
+    await expect(about).toHaveCSS("color", idle);
+    await help.press("Enter");
+    await expect(help).toHaveAttribute("aria-current", "page");
+    await expect(help).toHaveCSS("color", active);
+    await expect(help.locator("svg")).toHaveCSS("color", active);
+    await expect(printers).toHaveCSS("color", idle);
+    await printers.press("Enter");
+  }
+});
+
 test("desktop Help sits between About and Settings and expanding the rail restores the selection", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await signIn(page);

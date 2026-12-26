@@ -20,14 +20,11 @@
   margin-block-start: var(--space-2);
   gap: var(--space-8);
   min-height: 2.5rem;
-  color: var(--ink);
-  font: var(--type-body-strong);
 }
 
 .sidebar .sidebar-help > .sidebar-link > svg {
   width: 1.125rem;
   height: 1.125rem;
-  color: var(--muted);
 }
 
 .sidebar-github {

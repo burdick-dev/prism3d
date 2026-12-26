@@ -154,6 +154,7 @@ class Workflow(unittest.TestCase):
         failed = Review((Finding(COLOR, Reason.UNEXPLAINED),))
         with patch.object(evidence, "review", return_value=failed):
             self.assertEqual(workflow.main(["publish"]), 0)
+        self.assertEqual(set(self.writes), {("POST", "check-runs"), ("POST", "issues/17/comments")})
         check = self.writes["POST", "check-runs"]
         self.assertEqual((check["head_sha"], check["conclusion"]), (PR.head, "failure"))
         self.assertEqual(self.writes["POST", "issues/17/comments"]["body"].splitlines()[0], github.MARKER)
@@ -173,7 +174,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.writes["PATCH", "check-runs/63"]["conclusion"], "success")
 
     def test_new_push_before_publication_prevents_stale_writes(self) -> None:
-        github.publish(replace(PR, head="0" * 40), Review(), "old", None)
+        newer = "0" * 40
+        self.reads["pulls/17"] = PULL | {"head": PULL["head"] | {"sha": newer}}
+        self.reads[f"commits/{newer}/statuses?per_page=100"] = [STATUS]
+        github.publish(PR, Review(), "old", None)
         self.assertEqual(self.writes, {})
 
     def test_untrusted_markdown_html_and_oversized_data_are_absent_from_both_outputs(self) -> None:

@@ -16,7 +16,7 @@ filament-spool .filament-spool-code {
 
 filament-spool > .filament-spool-action {
   display: inline-block;
-  margin-top: 0.25rem;
+  margin-top: var(--space-4);
   padding: 0;
   border: 0;
   background: none;

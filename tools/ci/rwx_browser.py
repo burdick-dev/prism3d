@@ -38,6 +38,9 @@ def _app_task(app: str) -> dict[str, object]:
     if app == "production":
         commands.append("PRISM3D_BARE_APP=production bun run --filter @prism3d/host build")
     commands.append(_playwright(app, "apps.config.ts"))
+    if app == "printers":
+        # The inventory also reports Production, which has no mapped controls or isolated route.
+        inputs.append("apps/production/web/manifest.json")
     if app == "filament":
         inputs.append("crates/filament/tests/fixtures/invoices")
         commands.extend(["bun run --filter @prism3d/host build", _playwright(app, "bare-host.filament.config.ts")])

@@ -1,16 +1,16 @@
 production-page {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 production-page > .production-page-heading,
 production-page > .production-page-placeholder {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
 }
 
 production-page > .production-page-placeholder {
-  padding: 1rem;
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: var(--surface);

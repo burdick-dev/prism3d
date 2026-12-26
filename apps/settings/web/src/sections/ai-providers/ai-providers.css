@@ -1,7 +1,7 @@
 settings-page .settings-page-ai-panel {
   display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
+  gap: var(--space-12);
+  padding: var(--space-16);
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
@@ -27,7 +27,7 @@ settings-page .settings-page-ai-label {
 
 settings-page .settings-page-ai-input {
   width: 100%;
-  padding: 0.6rem 0.75rem;
+  padding: 0.6rem var(--space-12);
   border: 1px solid var(--field);
   border-radius: 0.65rem;
   font: inherit;
@@ -42,7 +42,7 @@ settings-page .settings-page-ai-hint {
 
 settings-page .settings-page-ai-banner {
   margin: 0;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   background: var(--danger-bg);
   color: var(--danger);
   border-radius: 0.6rem;
@@ -50,7 +50,7 @@ settings-page .settings-page-ai-banner {
 
 settings-page .settings-page-ai-list {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -62,7 +62,7 @@ settings-page .settings-page-ai-examples {
   padding: 0;
   border: 0;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 settings-page .settings-page-ai-row {
@@ -70,12 +70,12 @@ settings-page .settings-page-ai-row {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.25rem 0.75rem;
+  gap: var(--space-4) var(--space-12);
   width: 100%;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   color: var(--ink);
   font: inherit;
   text-align: start;
@@ -103,7 +103,7 @@ settings-page .settings-page-ai-address {
 
 settings-page .settings-page-ai-warning {
   margin: 0;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   background: var(--sunken);
   border-inline-start: 0.2rem solid var(--status-paused);
   border-radius: 0.45rem;
@@ -113,7 +113,7 @@ settings-page .settings-page-ai-warning {
 settings-page .settings-page-ai-details {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 0.3rem 0.75rem;
+  gap: 0.3rem var(--space-12);
   margin: 0;
 }
 
@@ -125,14 +125,14 @@ settings-page .settings-page-ai-detail-label {
 
 settings-page .settings-page-ai-examples-legend {
   grid-column: 1 / -1;
-  margin-block-end: 0.25rem;
+  margin-block-end: var(--space-4);
   padding: 0;
   font: var(--type-label);
 }
 
 settings-page .settings-page-ai-link-button {
   display: inline-block;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   padding: 0.55rem 0.9rem;
@@ -159,7 +159,7 @@ settings-page .settings-page-ai-eyebrow {
 settings-page .settings-page-ai-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-16);
   margin: 0;
 }
 

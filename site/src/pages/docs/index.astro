@@ -1,5 +1,6 @@
 ---
 import { docsHome } from "../../catalog.ts";
 
-return Astro.redirect(docsHome.href, 302);
+// Fallback for static servers without Pages rules. Astro delays a 302 by two seconds.
+return Astro.redirect(docsHome.href, 307);
 ---

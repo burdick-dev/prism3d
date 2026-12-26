@@ -1,13 +1,13 @@
 printers-job .printers-job-with-image {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-12);
   min-width: 0;
 }
 
 printers-job .printers-job-image-details {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -20,7 +20,7 @@ printers-job .printers-job-thumb {
   overflow: hidden;
   background: var(--sunken);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   cursor: zoom-in;
 }
 
@@ -34,7 +34,7 @@ printers-job .printers-job-thumb-image {
 printers-job .printers-job-plate-view {
   box-sizing: border-box;
   width: min(24rem, calc(100% - 2rem));
-  padding: 1rem;
+  padding: var(--space-16);
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -50,9 +50,9 @@ printers-job .printers-job-plate-picture {
   display: block;
   width: 100%;
   height: auto;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-12);
   background: var(--sunken);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
 }
 
 printers-job .printers-job-plate-close {

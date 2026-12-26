@@ -264,6 +264,16 @@ class Changes(unittest.TestCase):
                 self.assertIn("tokens", plan.checks)
                 self.assertEqual((plan.web, plan.tool_jobs >= {"scripts"}), (WEB, True))
 
+    def test_component_spec_and_budget_run_the_isolated_owners_not_a_visual_render(self) -> None:
+        for path in ("shared/web/figma-components.json", "e2e/apps/figma/ratchet.txt"):
+            plan = self.plan(path)
+            self.assertEqual(plan.browser, {"filament", "help", "printers", "projects", "settings"})
+            self.assertIn("components", plan.checks)
+            self.assertFalse(plan.visual)
+            self.assertEqual(plan.web, set())
+        self.assertEqual(self.plan("e2e/apps/help/figma.browser.ts").browser, {"help"})
+        self.assertEqual(self.plan("apps/production/web/manifest.json").browser, {"production", "printers"})
+
     def test_help_pages_and_images_check_links_and_build_only_their_own_publications(self) -> None:
         for app in APPS:
             for file in ("places.md", "inventory/images/shelf.png"):

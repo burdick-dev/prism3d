@@ -11,7 +11,7 @@ printers-camera[presentation="tile"] .printers-camera-feed {
   height: var(--camera-tile-size, auto);
   aspect-ratio: var(--camera-tile-aspect, var(--camera-ratio, 16 / 9));
   border: var(--camera-tile-border, 1px solid var(--line));
-  border-radius: var(--camera-tile-radius, 0.875rem);
+  border-radius: var(--camera-tile-radius, var(--radius-xl));
 }
 
 printers-camera[presentation="tile"] .printers-camera-media-frame {
@@ -29,7 +29,7 @@ printers-camera .printers-camera-tile-actions {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-8);
 }
 
 printers-camera .printers-camera-tile-action {
@@ -40,7 +40,7 @@ printers-camera .printers-camera-tile-action {
   min-width: 2rem;
   min-height: 2rem;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink);
 }
@@ -51,7 +51,7 @@ printers-camera .printers-camera-tile-icon {
   width: 2rem;
   height: 2rem;
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--camera-tile-icon-bg, var(--surface));
 }
 
@@ -73,18 +73,18 @@ printers-camera .printers-camera-play-button:focus-visible {
 printers-camera .printers-camera-row {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: var(--space-10);
   min-height: 3.625rem;
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-8) var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 0.875rem;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 
 printers-camera .printers-camera-row-name {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: var(--space-10);
   font: var(--type-body-strong);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -131,7 +131,7 @@ printers-camera .printers-camera-row-status {
 printers-camera .printers-camera-row[data-snapshot] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: 0.25rem;
+  row-gap: var(--space-4);
 }
 
 printers-camera .printers-camera-tile-actions[data-row] {
@@ -139,8 +139,8 @@ printers-camera .printers-camera-tile-actions[data-row] {
 }
 
 printers-camera .printers-camera-no-camera-label {
-  padding: 0.15rem 0.5rem;
-  border-radius: 0.375rem;
+  padding: 0.15rem var(--space-8);
+  border-radius: var(--radius-sm);
   background: var(--sunken);
   color: var(--muted);
   font: var(--type-secondary);
@@ -148,9 +148,9 @@ printers-camera .printers-camera-no-camera-label {
 
 printers-camera .printers-camera-notice {
   width: max-content;
-  padding: 0.25rem 0.65rem;
+  padding: var(--space-4) 0.65rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: white;
   background: #b42318;
   font-size: 0.75rem;
@@ -189,7 +189,7 @@ printers-camera .printers-camera-feed:has(.printers-camera-notice) {
   }
 
   printers-camera .printers-camera-tile-actions[data-row] {
-    gap: 0.25rem;
+    gap: var(--space-4);
   }
 
   printers-camera .printers-camera-feed:has(.printers-camera-notice) {

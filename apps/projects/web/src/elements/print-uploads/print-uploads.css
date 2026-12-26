@@ -6,7 +6,7 @@ projects-print-uploads {
 projects-print-uploads .projects-print-uploads-frame {
   display: grid;
   min-width: 0;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 projects-print-uploads .projects-print-uploads-title {
@@ -17,14 +17,14 @@ projects-print-uploads .projects-print-uploads-title {
 projects-print-uploads .projects-print-uploads-panels {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 1rem;
+  gap: var(--space-16);
   align-items: start;
 }
 
 projects-print-uploads .projects-print-uploads-panel {
   display: grid;
-  gap: 0.5rem;
-  padding: 1rem;
+  gap: var(--space-8);
+  padding: var(--space-16);
   justify-items: start;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -55,7 +55,7 @@ projects-print-uploads .projects-print-uploads-actions,
 projects-print-uploads .projects-print-uploads-trail {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-8);
   align-items: center;
 }
 
@@ -73,7 +73,7 @@ projects-print-uploads .projects-print-uploads-link {
 
 projects-print-uploads .projects-print-uploads-list {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-12);
   padding: 0;
   margin: 0;
   list-style: none;
@@ -86,7 +86,7 @@ projects-print-uploads .projects-print-uploads-strong {
 projects-print-uploads .projects-print-uploads-action {
   padding: 0.55rem 0.9rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;

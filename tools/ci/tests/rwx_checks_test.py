@@ -104,6 +104,13 @@ class CheckExecution(unittest.TestCase):
         self.assertEqual(self.execute(scripts), [(str(ROOT), "python3", "-m", "tools.design.tokens", "check")])
         self.assertEqual(len(self.execute(scripts, fail="python3")), 1)
 
+    def test_component_budget_compares_to_the_tested_merges_first_parent(self) -> None:
+        scripts = tasks(select(["e2e/apps/figma/ratchet.txt"], {}))["scripts"]
+        self.assertEqual(
+            self.execute(scripts),
+            [(str(ROOT), "python3", "-m", "tools.design.components", "check", "--base", "HEAD^1")],
+        )
+
     def test_owner_lint_needs_bun_but_no_second_workspace_install(self) -> None:
         lint = tasks(select(["apps/printers/web/src/page.ts"], {}))["lint"]
         self.assertEqual(lint["use"], "web-dependencies")

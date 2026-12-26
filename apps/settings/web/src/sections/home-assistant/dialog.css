@@ -21,7 +21,7 @@ settings-page .settings-page-ha-dialog-body {
   display: grid;
   gap: 0.9rem;
   grid-template-columns: minmax(0, 1fr);
-  padding: clamp(0.85rem, 4vw, 1.25rem);
+  padding: clamp(0.85rem, 4vw, var(--space-20));
   overflow-wrap: anywhere;
 }
 
@@ -50,7 +50,7 @@ settings-page .settings-page-ha-chip.current {
 
 settings-page .settings-page-ha-result {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 0.45rem;

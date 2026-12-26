@@ -204,7 +204,7 @@ test("the phone menu contains focus, keeps theme changes open and restores focus
   await trigger.press("Enter");
   const menu = page.getByRole("dialog");
   await expect(menu.getByRole("link", { name: "Product" })).toBeFocused();
-  await expect(menu.locator("[aria-current]")).toHaveAttribute("href", "/docs/");
+  await expect(menu.locator("[aria-current]")).toHaveAttribute("href", "/docs/help/workshop/");
   await menu.getByRole("button", { name: "Dark" }).click();
   await expect(menu).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");

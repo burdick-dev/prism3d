@@ -14,7 +14,7 @@ printers-card > .card {
 printers-card .printers-card-header {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 0.75rem;
+  gap: var(--space-12);
   align-items: center;
 }
 
@@ -54,7 +54,7 @@ printers-card .printers-card-machine {
 
 printers-card .printers-card-tools {
   display: flex;
-  gap: 0.25rem;
+  gap: var(--space-4);
   align-items: center;
   justify-content: end;
 }
@@ -71,7 +71,7 @@ printers-card .printers-card-menu-trigger {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
 }
 
 printers-card .printers-card-disclosure:hover,
@@ -148,7 +148,7 @@ printers-card .printers-card-menu-item:is(:hover, :focus-visible) {
 printers-card .printers-card-access {
   display: flex;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--space-8);
   width: 100%;
   margin: 0.65rem 0;
   padding: 0.55rem 0.7rem;
@@ -178,7 +178,7 @@ printers-card .printers-card-fact {
   gap: 0.35rem;
   border: 1px solid var(--line);
   border-radius: 2rem;
-  padding: 0.22rem 0.5rem;
+  padding: 0.22rem var(--space-8);
 }
 
 printers-card .printers-card-fact.warn {
@@ -196,7 +196,7 @@ printers-card .printers-card-notices-panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
-  padding: 0.75rem;
+  padding: var(--space-12);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 
@@ -214,24 +214,24 @@ printers-card .printers-card-prusa-sources-label {
 }
 
 printers-card .printers-card-prusa-route {
-  margin-top: 0.75rem;
+  margin-top: var(--space-12);
 }
 
 printers-card .printers-card-prusa-sources {
   border: 1px solid var(--line);
   border-radius: 0.65rem;
-  padding: 0.5rem;
+  padding: var(--space-8);
 }
 
 printers-card .printers-card-cloud-job {
-  margin-top: 0.75rem;
+  margin-top: var(--space-12);
 }
 
 printers-card .printers-card-cloud-bar {
   height: 0.45rem;
-  margin-top: 0.5rem;
+  margin-top: var(--space-8);
   background: var(--sunken);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   overflow: hidden;
 }
 

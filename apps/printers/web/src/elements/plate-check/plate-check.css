@@ -6,14 +6,14 @@ printers-plate-check {
 printers-plate-check .printers-plate-check-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
+  gap: var(--space-20);
   font: var(--type-body);
   overflow-wrap: anywhere;
 }
 
 printers-plate-check .printers-plate-check-header {
   display: grid;
-  gap: 0.625rem;
+  gap: var(--space-10);
   color: var(--muted);
 }
 
@@ -44,7 +44,7 @@ printers-plate-check .printers-plate-check-camera-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-12);
   flex-wrap: wrap;
 }
 
@@ -66,7 +66,7 @@ printers-plate-check .printers-plate-check-heading {
 printers-plate-check .printers-plate-check-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-8);
   border: 0;
   margin: 0;
   padding: 0;
@@ -76,8 +76,8 @@ printers-plate-check .printers-plate-check-buttons {
 printers-plate-check .printers-plate-check-button,
 printers-plate-check .printers-plate-check-thumb-view {
   border: 0;
-  border-radius: 0.625rem;
-  padding: 0.55rem 1rem;
+  border-radius: var(--radius-lg);
+  padding: 0.55rem var(--space-16);
   font: inherit;
   font-weight: 600;
   min-height: 2.5rem;
@@ -115,7 +115,7 @@ printers-plate-check .printers-plate-check-mode {
 printers-plate-check .printers-plate-check-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.61fr) minmax(20rem, 1fr);
-  gap: 1rem;
+  gap: var(--space-16);
   align-items: start;
 }
 
@@ -124,7 +124,7 @@ printers-plate-check .printers-plate-check-card,
 printers-plate-check .printers-plate-check-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: var(--space-16);
   min-width: 0;
 }
 
@@ -132,11 +132,11 @@ printers-plate-check .printers-plate-check-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 1rem;
-  padding: 1rem;
+  padding: var(--space-16);
 }
 
 printers-plate-check .printers-plate-check-camera {
-  padding-bottom: 3rem;
+  padding-bottom: var(--space-48);
 }
 
 printers-plate-check .printers-plate-check-camera-action {
@@ -144,17 +144,17 @@ printers-plate-check .printers-plate-check-camera-action {
 }
 
 printers-plate-check .printers-plate-check-view-buttons {
-  gap: 0.375rem;
+  gap: var(--space-6);
 }
 
 printers-plate-check .printers-plate-check-view {
-  padding-inline: 0.625rem;
+  padding-inline: var(--space-10);
   min-width: 6rem;
 }
 
 printers-plate-check .printers-plate-check-advisory,
 printers-plate-check .printers-plate-check-result {
-  padding: 1rem;
+  padding: var(--space-16);
   border-radius: 0.85rem;
   background: var(--sunken);
 }
@@ -181,19 +181,19 @@ printers-plate-check .printers-plate-check-verdict-match {
 }
 
 printers-plate-check .printers-plate-check-metrics {
-  margin: 0.75rem 0 0.25rem;
+  margin: var(--space-12) 0 var(--space-4);
   font-variant-numeric: tabular-nums;
 }
 
 printers-plate-check .printers-plate-check-metric {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-16);
   font-weight: 600;
 }
 
 printers-plate-check .printers-plate-check-metric-reference {
-  margin-top: 0.5rem;
+  margin-top: var(--space-8);
   color: var(--muted);
   font-weight: 400;
 }
@@ -212,7 +212,7 @@ printers-plate-check .printers-plate-check-detail {
 
 printers-plate-check .printers-plate-check-field {
   display: grid;
-  gap: 0.375rem;
+  gap: var(--space-6);
   font-weight: 600;
 }
 
@@ -220,18 +220,18 @@ printers-plate-check .printers-plate-check-name {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--field);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  padding: 0.55rem 0.75rem;
+  padding: 0.55rem var(--space-12);
 }
 
 printers-plate-check .printers-plate-check-checkbox {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 0.375rem;
+  gap: var(--space-6);
   align-items: center;
   font-weight: 600;
 }
@@ -244,13 +244,13 @@ printers-plate-check .printers-plate-check-checkbox-input {
 }
 
 printers-plate-check .printers-plate-check-followup {
-  margin: 0.375rem 0 0;
+  margin: var(--space-6) 0 0;
 }
 
 printers-plate-check .printers-plate-check-row,
 printers-plate-check .printers-plate-check-thumb {
   display: flex;
-  gap: 0.75rem;
+  gap: var(--space-12);
   align-items: center;
 }
 
@@ -274,7 +274,7 @@ printers-plate-check .printers-plate-check-thumb-image {
   aspect-ratio: 8 / 5;
   object-fit: contain;
   background: var(--scrim);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
 }
 
 printers-plate-check .printers-plate-check-thumb-view {
@@ -293,7 +293,7 @@ printers-plate-check .printers-plate-check-thumb-view {
   printers-plate-check .printers-plate-check-mode,
   printers-plate-check .printers-plate-check-camera-action,
   printers-plate-check .printers-plate-check-view {
-    padding-inline: 0.625rem;
+    padding-inline: var(--space-10);
     min-width: 0;
   }
 }

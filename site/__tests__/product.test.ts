@@ -45,7 +45,7 @@ test("the default product marks every job, app and installation without offering
     "install",
   ]);
   expect(product.querySelectorAll(`a[href="${install}"]`).length).toBe(0);
-  expect(product.querySelector("main a")?.getAttribute("href")).toBe("/docs/");
+  expect(product.querySelector("main a")?.getAttribute("href")).toBe("/docs/help/workshop/");
   expect(product.querySelector("header a[href='/developers/']")).not.toBeNull();
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 });

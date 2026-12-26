@@ -2,7 +2,7 @@ import { publishedElement, readReleaseManifest } from "../../host/web/src/releas
 import { startAppearance } from "../../shared/web/src/appearance";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
-import type { SettingsRoute } from "../../shared/web/src/settings";
+import type { SectionContext, SettingsRoute } from "../../shared/web/src/settings";
 import "@fontsource-variable/figtree";
 import "../../shared/web/appearance-canvas.css";
 import "../../shared/web/tokens.css";
@@ -45,12 +45,33 @@ if (route.tag !== "printers-overlay") {
   const result = await readAccess("", new AbortController().signal);
   if ("access" in result) runtime.setSession({ epoch: 1, access: result.access });
 }
-const screen = await runtime.place(route.owner, route.tag);
+// Mount the owner's contribution directly, without bringing in the Settings app.
+const contribution =
+  route.owner === "printers" && new URLSearchParams(location.search).get("element") === "printers-settings";
+const screen = await runtime.place(route.owner, contribution ? "printers-settings" : route.tag);
 prepareScreen(screen, runtime.session);
 mount.append(screen);
 
 function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
   const query = new URLSearchParams(location.search);
+  if (screen.localName === "printers-settings") {
+    if (!session || session.access.role === "guest") throw new Error("Missing Settings session");
+    const settings: SectionContext = {
+      session: { ...session, access: session.access },
+      installed: manifest.apps,
+      visible: true,
+      ingressPath: "",
+      standaloneFilament: false,
+      climate: false,
+      invoiceAi: false,
+      policy: "required",
+      returnUrl: new URL(location.href),
+      reportAvailable: () => {},
+      reportPolicy: () => {},
+      navigate: (href) => location.assign(href),
+    };
+    Object.assign(screen, { settings });
+  }
   if (screen.localName === "printers-workshop" && query.has("prusa")) screen.setAttribute("prusa-return", "");
   if (screen.localName === "printers-timelapses" && query.get("view") === "settings") {
     screen.setAttribute("view", "settings");

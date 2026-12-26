@@ -3,14 +3,14 @@ projects-import-project {
 }
 
 projects-import-project .projects-import-project-heading {
-  margin: 1.5rem 0 0.875rem;
+  margin: var(--space-24) 0 0.875rem;
   font: var(--type-headline);
 }
 
 projects-import-project .projects-import-project-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(17rem, 1fr);
-  gap: 1.25rem;
+  gap: var(--space-20);
   align-items: start;
   max-width: 72rem;
   overflow-wrap: anywhere;
@@ -29,7 +29,7 @@ projects-import-project .projects-import-project-credit {
 }
 
 projects-import-project .projects-import-project-panel {
-  padding: 1.25rem;
+  padding: var(--space-20);
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: var(--surface);
@@ -64,7 +64,7 @@ projects-import-project .projects-import-project-actions,
 projects-import-project .projects-import-project-row-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.625rem;
+  gap: var(--space-10);
   align-items: center;
 }
 
@@ -81,14 +81,14 @@ projects-import-project .projects-import-project-label {
 projects-import-project .projects-import-project-form-field {
   display: grid;
   min-width: 0;
-  gap: 0.25rem;
+  gap: var(--space-4);
 }
 
 projects-import-project .projects-import-project-form-input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 0.65rem 0.75rem;
+  padding: 0.65rem var(--space-12);
   border: 1px solid var(--field);
   border-radius: 0.7rem;
   background: var(--bg);
@@ -131,7 +131,7 @@ projects-import-project .projects-import-project-secondary {
 
 projects-import-project .projects-import-project-link {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--space-4);
   text-align: start;
   text-decoration: none;
   color: var(--ink);
@@ -145,11 +145,11 @@ projects-import-project .projects-import-project-link:hover {
 
 projects-import-project .projects-import-project-drop-zone {
   display: grid;
-  gap: 0.625rem;
+  gap: var(--space-10);
   justify-items: center;
   text-align: center;
   margin: 0;
-  padding: 1.75rem 1rem;
+  padding: 1.75rem var(--space-16);
   border-radius: 0.75rem;
   border: 2px dashed var(--field);
   background: var(--sunken);
@@ -161,10 +161,10 @@ projects-import-project .projects-import-project-drop-zone[data-over="true"] {
 
 projects-import-project .projects-import-project-inbox-files {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
   max-block-size: 16rem;
   overflow-y: auto;
-  padding-inline: 1rem;
+  padding-inline: var(--space-16);
 }
 
 projects-import-project .projects-import-project-credit-table {

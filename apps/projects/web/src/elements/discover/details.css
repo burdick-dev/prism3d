@@ -20,14 +20,14 @@ projects-discover .projects-discover-view-details-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
-  padding: clamp(1rem, 4vw, 1.5rem);
+  padding: clamp(var(--space-16), 4vw, var(--space-24));
 }
 
 projects-discover .projects-discover-view-details-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 projects-discover .projects-discover-view-picture {
@@ -36,7 +36,7 @@ projects-discover .projects-discover-view-picture {
   aspect-ratio: 1.65;
   max-height: min(18.75rem, 45dvh);
   object-fit: contain;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 
@@ -45,8 +45,8 @@ projects-discover .projects-discover-view-picture-controls {
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.375rem;
+  gap: var(--space-8);
+  margin-top: var(--space-6);
   color: var(--muted);
 }
 
@@ -54,7 +54,7 @@ projects-discover .projects-discover-view-picture-dots {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.375rem;
+  gap: var(--space-6);
 }
 
 projects-discover .projects-discover-view-picture-dot {

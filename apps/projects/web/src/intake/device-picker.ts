@@ -4,7 +4,7 @@ import type { InboxSource } from "./intake-api";
 import type { ListingResult } from "./listing";
 import { appendReview, type Review, startReview } from "./review-plan";
 import { designAccept, inspectSelection } from "./selection";
-import { alert, button, intakeClass, intakeId } from "./ui";
+import { alert, intakeClass, intakeId } from "./ui";
 
 export class DevicePicker {
   private readonly id = intakeId("device");
@@ -49,7 +49,7 @@ export class DevicePicker {
         <small>${this.over ? "Nothing will be uploaded yet." : "One file, several files or a ZIP"}</small>
         <input id=${this.id} type="file" hidden multiple accept=${designAccept} aria-label=${label}
           @change=${(event: Event) => this.choose(event, listing)} />
-        ${button(label, this.chooseFile, { disabled: this.reading })}
+        <button type="button" data-action="primary" ?disabled=${this.reading} @click=${this.chooseFile}>${label}</button>
       </fieldset>
       ${this.reading ? html`<p role="status">Checking files on this device…</p>` : nothing}
       ${this.error ? alert(this.error.code, this.error.message) : nothing}`;

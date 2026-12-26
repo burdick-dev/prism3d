@@ -62,7 +62,7 @@ class Article extends LitElement {
     if (state === "signed-out" || state === "not-installed") return nothing;
     if (state === "failed") {
       return html`<p role="alert">This page could not be loaded.</p>
-        <button type="button" @click=${() => this.#body.retry()}>Try again</button>`;
+        <button type="button" data-action="primary" @click=${() => this.#body.retry()}>Try again</button>`;
     }
     if (!this.#content) return html`<p role="status" aria-busy="true">Loading page…</p>`;
     return html`<article class="help-article" aria-label=${this.page.title}>

@@ -1,28 +1,3 @@
-filament-place-form | Action | kind=primary, state=default | root.padding | 10px 16px 10px 16px -> 9px 16px 9px 16px
-filament-place-form | Action | kind=primary, state=default | root.radius | 10px -> 999px
-filament-place-form | Action | kind=primary, state=disabled | label.color | --muted -> --on-accent
-filament-place-form | Action | kind=primary, state=disabled | root.fill | --sunken -> --accent
-filament-place-form | Action | kind=primary, state=disabled | root.padding | 10px 16px 10px 16px -> 9px 16px 9px 16px
-filament-place-form | Action | kind=primary, state=disabled | root.radius | 10px -> 999px
-filament-place-form | Action | kind=primary, state=focus | focus.offset | 2px -> 0px
-filament-place-form | Action | kind=primary, state=focus | focus.outline | 2px -> 1px
-filament-place-form | Action | kind=primary, state=focus | focus.ring | --accent -> auto
-filament-place-form | Action | kind=primary, state=focus | root.padding | 10px 16px 10px 16px -> 9px 16px 9px 16px
-filament-place-form | Action | kind=primary, state=focus | root.radius | 10px -> 999px
-filament-place-form | Action | kind=secondary, state=default | root.padding | 10px 16px 10px 16px -> 9px 16px 9px 16px
-filament-place-form | Action | kind=secondary, state=default | root.radius | 10px -> 999px
-filament-place-form | Action | kind=secondary, state=default | root.stroke | --line -> --field
-filament-place-form | Action | kind=secondary, state=disabled | label.color | --muted -> --ink
-filament-place-form | Action | kind=secondary, state=disabled | root.fill | --sunken -> --surface
-filament-place-form | Action | kind=secondary, state=disabled | root.padding | 10px 16px 10px 16px -> 9px 16px 9px 16px
-filament-place-form | Action | kind=secondary, state=disabled | root.radius | 10px -> 999px
-filament-place-form | Action | kind=secondary, state=disabled | root.stroke | --line -> --field
-filament-place-form | Action | kind=secondary, state=focus | focus.offset | 2px -> 0px
-filament-place-form | Action | kind=secondary, state=focus | focus.outline | 2px -> 1px
-filament-place-form | Action | kind=secondary, state=focus | focus.ring | --accent -> auto
-filament-place-form | Action | kind=secondary, state=focus | root.padding | 10px 16px 10px 16px -> 9px 16px 9px 16px
-filament-place-form | Action | kind=secondary, state=focus | root.radius | 10px -> 999px
-filament-place-form | Action | kind=secondary, state=focus | root.stroke | --line -> --field
 filament-place-form | Checkbox | checked=false, state=default | box.fill | --surface -> --bg
 filament-place-form | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
 filament-place-form | Checkbox | checked=false, state=default | box.stroke | --line -> none
@@ -68,43 +43,6 @@ filament-place-form | Field | state=focus | label.color | --ink -> --muted
 filament-place-form | Field | state=focus | label.text | --type-body-strong -> --type-label
 filament-place-form | Field | state=focus | root.width | 320 -> 582
 filament-place-form | Field | state=focus | value.color | --muted -> --ink
-filament-places | Action | kind=text, state=default | label.color | --status-printing -> --on-accent
-filament-places | Action | kind=text, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-filament-places | Action | kind=text, state=default | root.fill | none -> --accent
-filament-places | Action | kind=text, state=default | root.padding | 10px 2px 10px 2px -> 8.8px 14.4px 8.8px 14.4px
-filament-places | Action | kind=text, state=default | root.radius | 10px -> 999px
-filament-places | Action | kind=text, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-filament-places | Action | kind=text, state=disabled | root.fill | none -> --sunken
-filament-places | Action | kind=text, state=disabled | root.padding | 10px 2px 10px 2px -> 8.8px 14.4px 8.8px 14.4px
-filament-places | Action | kind=text, state=disabled | root.radius | 10px -> 999px
-filament-places | Action | kind=text, state=focus | focus.offset | 2px -> 0px
-filament-places | Action | kind=text, state=focus | focus.outline | 2px -> 1px
-filament-places | Action | kind=text, state=focus | focus.ring | --accent -> auto
-filament-places | Action | kind=text, state=focus | label.color | --status-printing -> --on-accent
-filament-places | Action | kind=text, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-filament-places | Action | kind=text, state=focus | root.fill | none -> --accent
-filament-places | Action | kind=text, state=focus | root.padding | 10px 2px 10px 2px -> 8.8px 14.4px 8.8px 14.4px
-filament-places | Action | kind=text, state=focus | root.radius | 10px -> 999px
-help-article-view | Action | kind=primary, state=default | label.text | --type-body-strong -> --type-body
-help-article-view | Action | kind=primary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-help-article-view | Action | kind=primary, state=default | root.radius | 10px -> 999px
-help-article-view | Action | kind=primary, state=disabled | label.text | --type-body-strong -> --type-body
-help-article-view | Action | kind=primary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-help-article-view | Action | kind=primary, state=disabled | root.radius | 10px -> 999px
-help-article-view | Action | kind=primary, state=focus | focus.offset | 2px -> 0px
-help-article-view | Action | kind=primary, state=focus | focus.outline | 2px -> 1px
-help-article-view | Action | kind=primary, state=focus | focus.ring | --accent -> auto
-help-article-view | Action | kind=primary, state=focus | label.text | --type-body-strong -> --type-body
-help-article-view | Action | kind=primary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-help-article-view | Action | kind=primary, state=focus | root.radius | 10px -> 999px
-help-library | Action | kind=secondary, state=default | root.padding | 10px 16px 10px 16px -> 8px 16px 8px 16px
-help-library | Action | kind=secondary, state=disabled | label.color | --muted -> --ink
-help-library | Action | kind=secondary, state=disabled | root.fill | --sunken -> --surface
-help-library | Action | kind=secondary, state=disabled | root.padding | 10px 16px 10px 16px -> 8px 16px 8px 16px
-help-library | Action | kind=secondary, state=focus | focus.offset | 2px -> 0px
-help-library | Action | kind=secondary, state=focus | focus.outline | 2px -> 1px
-help-library | Action | kind=secondary, state=focus | focus.ring | --accent -> auto
-help-library | Action | kind=secondary, state=focus | root.padding | 10px 16px 10px 16px -> 8px 16px 8px 16px
 help-library | Field | state=default | input.stroke | --field -> --line
 help-library | Field | state=default | value.color | --muted -> --ink
 help-library | Field | state=disabled | input.fill | --sunken -> --bg
@@ -200,49 +138,6 @@ printers-card | Status chip | state=default | root.gap | 4px 4px -> 5.6px 5.6px
 printers-card | Status chip | state=default | root.padding | 4px 8px 4px 8px -> 3.52px 8px 3.52px 8px
 printers-card | Status chip | state=default | root.radius | 6px -> 32px
 printers-card | Status chip | state=default | root.stroke | none -> --line
-printers-editor | Action | kind=primary, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=primary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 13.6px 8.8px 13.6px
-printers-editor | Action | kind=primary, state=default | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=primary, state=disabled | label.color | --muted -> --on-accent
-printers-editor | Action | kind=primary, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=primary, state=disabled | root.fill | --sunken -> --accent
-printers-editor | Action | kind=primary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 13.6px 8.8px 13.6px
-printers-editor | Action | kind=primary, state=disabled | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=primary, state=focus | focus.offset | 2px -> 0px
-printers-editor | Action | kind=primary, state=focus | focus.outline | 2px -> 1px
-printers-editor | Action | kind=primary, state=focus | focus.ring | --accent -> auto
-printers-editor | Action | kind=primary, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=primary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 13.6px 8.8px 13.6px
-printers-editor | Action | kind=primary, state=focus | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=secondary, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=secondary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 13.6px 8.8px 13.6px
-printers-editor | Action | kind=secondary, state=default | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=secondary, state=disabled | label.color | --muted -> --ink
-printers-editor | Action | kind=secondary, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=secondary, state=disabled | root.fill | --sunken -> --surface
-printers-editor | Action | kind=secondary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 13.6px 8.8px 13.6px
-printers-editor | Action | kind=secondary, state=disabled | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=secondary, state=focus | focus.offset | 2px -> 0px
-printers-editor | Action | kind=secondary, state=focus | focus.outline | 2px -> 1px
-printers-editor | Action | kind=secondary, state=focus | focus.ring | --accent -> auto
-printers-editor | Action | kind=secondary, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=secondary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 13.6px 8.8px 13.6px
-printers-editor | Action | kind=secondary, state=focus | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=text, state=default | label.color | --status-printing -> --ink
-printers-editor | Action | kind=text, state=default | label.text | --type-body-strong -> normal 400 14px 20.3px "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=text, state=default | root.padding | 10px 2px 10px 2px -> 0px 0px 0px 0px
-printers-editor | Action | kind=text, state=default | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=text, state=disabled | label.color | --muted -> --ink
-printers-editor | Action | kind=text, state=disabled | label.text | --type-body-strong -> normal 400 14px 20.3px "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=text, state=disabled | root.padding | 10px 2px 10px 2px -> 0px 0px 0px 0px
-printers-editor | Action | kind=text, state=disabled | root.radius | 10px -> 11.2px
-printers-editor | Action | kind=text, state=focus | focus.offset | 2px -> 0px
-printers-editor | Action | kind=text, state=focus | focus.outline | 2px -> 1px
-printers-editor | Action | kind=text, state=focus | focus.ring | --accent -> auto
-printers-editor | Action | kind=text, state=focus | label.color | --status-printing -> --ink
-printers-editor | Action | kind=text, state=focus | label.text | --type-body-strong -> normal 400 14px 20.3px "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-editor | Action | kind=text, state=focus | root.padding | 10px 2px 10px 2px -> 0px 0px 0px 0px
-printers-editor | Action | kind=text, state=focus | root.radius | 10px -> 11.2px
 printers-editor | Field | state=default | input.padding | 10px 12px 10px 12px -> 8.8px 12px 8.8px 12px
 printers-editor | Field | state=default | label.color | --ink -> --muted
 printers-editor | Field | state=default | label.text | --type-body-strong -> normal 400 14.4px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
@@ -376,52 +271,6 @@ printers-fleet | Fleet status | layout=tile, status=printing, selected=false | r
 printers-fleet | Fleet status | layout=tile, status=printing, selected=true | label.color | --ink -> --muted
 printers-fleet | Fleet status | layout=tile, status=printing, selected=true | root.radius | 14px -> 12px
 printers-fleet | Fleet status | layout=tile, status=printing, selected=true | root.stroke | --ink -> --accent
-printers-prusa | Action | kind=primary, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=primary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-printers-prusa | Action | kind=primary, state=default | root.radius | 10px -> 999px
-printers-prusa | Action | kind=primary, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=primary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-printers-prusa | Action | kind=primary, state=disabled | root.radius | 10px -> 999px
-printers-prusa | Action | kind=primary, state=focus | focus.offset | 2px -> 0px
-printers-prusa | Action | kind=primary, state=focus | focus.outline | 2px -> 1px
-printers-prusa | Action | kind=primary, state=focus | focus.ring | --accent -> auto
-printers-prusa | Action | kind=primary, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=primary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-printers-prusa | Action | kind=primary, state=focus | root.radius | 10px -> 999px
-printers-prusa | Action | kind=secondary, state=default | label.color | --ink -> --muted
-printers-prusa | Action | kind=secondary, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=secondary, state=default | root.fill | --surface -> --sunken
-printers-prusa | Action | kind=secondary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-printers-prusa | Action | kind=secondary, state=default | root.radius | 10px -> 999px
-printers-prusa | Action | kind=secondary, state=default | root.stroke | --line -> none
-printers-prusa | Action | kind=secondary, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=secondary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-printers-prusa | Action | kind=secondary, state=disabled | root.radius | 10px -> 999px
-printers-prusa | Action | kind=secondary, state=disabled | root.stroke | --line -> none
-printers-prusa | Action | kind=secondary, state=focus | focus.offset | 2px -> 0px
-printers-prusa | Action | kind=secondary, state=focus | focus.outline | 2px -> 1px
-printers-prusa | Action | kind=secondary, state=focus | focus.ring | --accent -> auto
-printers-prusa | Action | kind=secondary, state=focus | label.color | --ink -> --muted
-printers-prusa | Action | kind=secondary, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=secondary, state=focus | root.fill | --surface -> --sunken
-printers-prusa | Action | kind=secondary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-printers-prusa | Action | kind=secondary, state=focus | root.radius | 10px -> 999px
-printers-prusa | Action | kind=secondary, state=focus | root.stroke | --line -> none
-printers-prusa | Action | kind=text, state=default | label.color | --status-printing -> --accent
-printers-prusa | Action | kind=text, state=default | label.text | --type-body-strong -> normal 500 13.6px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=text, state=default | root.padding | 10px 2px 10px 2px -> 0px 0px 0px 0px
-printers-prusa | Action | kind=text, state=default | root.radius | 10px -> 0px
-printers-prusa | Action | kind=text, state=disabled | label.color | --muted -> --accent
-printers-prusa | Action | kind=text, state=disabled | label.text | --type-body-strong -> normal 500 13.6px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=text, state=disabled | root.padding | 10px 2px 10px 2px -> 0px 0px 0px 0px
-printers-prusa | Action | kind=text, state=disabled | root.radius | 10px -> 0px
-printers-prusa | Action | kind=text, state=focus | focus.offset | 2px -> 0px
-printers-prusa | Action | kind=text, state=focus | focus.outline | 2px -> 1px
-printers-prusa | Action | kind=text, state=focus | focus.ring | --accent -> auto
-printers-prusa | Action | kind=text, state=focus | label.color | --status-printing -> --accent
-printers-prusa | Action | kind=text, state=focus | label.text | --type-body-strong -> normal 500 13.6px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-printers-prusa | Action | kind=text, state=focus | root.padding | 10px 2px 10px 2px -> 0px 0px 0px 0px
-printers-prusa | Action | kind=text, state=focus | root.radius | 10px -> 0px
 printers-prusa | Checkbox | checked=false, state=default | box.fill | --surface -> --bg
 printers-prusa | Checkbox | checked=false, state=default | box.radius | 6px -> 0px
 printers-prusa | Checkbox | checked=false, state=default | box.stroke | --line -> none
@@ -528,49 +377,6 @@ printers-timelapses | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
 printers-timelapses | Chip | selected=true | root.padding | 6px 12px 6px 12px -> 8.8px 22px 8.8px 22px
 printers-timelapses | Chip | selected=true | root.radius | 999px -> 10px
 printers-timelapses | Chip | selected=true | root.stroke | --ink -> none
-projects-import-project | Action | kind=primary, state=default | root.padding | 10px 16px 10px 16px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=primary, state=default | root.radius | 10px -> 12px
-projects-import-project | Action | kind=primary, state=disabled | label.color | --muted -> --on-accent
-projects-import-project | Action | kind=primary, state=disabled | root.fill | --sunken -> --accent
-projects-import-project | Action | kind=primary, state=disabled | root.padding | 10px 16px 10px 16px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=primary, state=disabled | root.radius | 10px -> 12px
-projects-import-project | Action | kind=primary, state=focus | focus.offset | 2px -> 0px
-projects-import-project | Action | kind=primary, state=focus | focus.outline | 2px -> 1px
-projects-import-project | Action | kind=primary, state=focus | focus.ring | --accent -> auto
-projects-import-project | Action | kind=primary, state=focus | root.padding | 10px 16px 10px 16px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=primary, state=focus | root.radius | 10px -> 12px
-projects-import-project | Action | kind=secondary, state=default | root.padding | 10px 16px 10px 16px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=secondary, state=default | root.radius | 10px -> 12px
-projects-import-project | Action | kind=secondary, state=default | root.stroke | --line -> --field
-projects-import-project | Action | kind=secondary, state=disabled | label.color | --muted -> --ink
-projects-import-project | Action | kind=secondary, state=disabled | root.fill | --sunken -> --surface
-projects-import-project | Action | kind=secondary, state=disabled | root.padding | 10px 16px 10px 16px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=secondary, state=disabled | root.radius | 10px -> 12px
-projects-import-project | Action | kind=secondary, state=disabled | root.stroke | --line -> --field
-projects-import-project | Action | kind=secondary, state=focus | focus.offset | 2px -> 0px
-projects-import-project | Action | kind=secondary, state=focus | focus.outline | 2px -> 1px
-projects-import-project | Action | kind=secondary, state=focus | focus.ring | --accent -> auto
-projects-import-project | Action | kind=secondary, state=focus | root.padding | 10px 16px 10px 16px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=secondary, state=focus | root.radius | 10px -> 12px
-projects-import-project | Action | kind=secondary, state=focus | root.stroke | --line -> --field
-projects-import-project | Action | kind=text, state=default | label.color | --status-printing -> --ink
-projects-import-project | Action | kind=text, state=default | root.fill | none -> --sunken
-projects-import-project | Action | kind=text, state=default | root.gap | 0px 0px -> 4px 4px
-projects-import-project | Action | kind=text, state=default | root.padding | 10px 2px 10px 2px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=text, state=default | root.radius | 10px -> 12px
-projects-import-project | Action | kind=text, state=disabled | label.color | --muted -> --ink
-projects-import-project | Action | kind=text, state=disabled | root.fill | none -> --sunken
-projects-import-project | Action | kind=text, state=disabled | root.gap | 0px 0px -> 4px 4px
-projects-import-project | Action | kind=text, state=disabled | root.padding | 10px 2px 10px 2px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=text, state=disabled | root.radius | 10px -> 12px
-projects-import-project | Action | kind=text, state=focus | focus.offset | 2px -> 0px
-projects-import-project | Action | kind=text, state=focus | focus.outline | 2px -> 1px
-projects-import-project | Action | kind=text, state=focus | focus.ring | --accent -> auto
-projects-import-project | Action | kind=text, state=focus | label.color | --status-printing -> --ink
-projects-import-project | Action | kind=text, state=focus | root.fill | none -> --sunken
-projects-import-project | Action | kind=text, state=focus | root.gap | 0px 0px -> 4px 4px
-projects-import-project | Action | kind=text, state=focus | root.padding | 10px 2px 10px 2px -> 10.4px 14px 10.4px 14px
-projects-import-project | Action | kind=text, state=focus | root.radius | 10px -> 12px
 projects-project-detail | Badge | kind=type | label.text | --type-label -> --type-secondary
 projects-project-detail | Badge | kind=type | root.padding | 6px 8px 6px 8px -> 3px 10px 3px 10px
 projects-project-detail | Checkbox | checked=false, state=default | box.fill | --surface -> --bg
@@ -654,19 +460,6 @@ settings-ha-sensors | Chip | selected=false | root.padding | 6px 12px 6px 12px -
 settings-ha-sensors | Chip | selected=true | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
 settings-ha-sensors | Chip | selected=true | root.gap | 6px 6px -> 0px 0px
 settings-ha-sensors | Chip | selected=true | root.padding | 6px 12px 6px 12px -> 8.8px 14.4px 8.8px 14.4px
-settings-home-assistant | Action | kind=text, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-home-assistant | Action | kind=text, state=default | root.padding | 10px 2px 10px 2px -> 4.8px 2px 4.8px 2px
-settings-home-assistant | Action | kind=text, state=default | root.radius | 10px -> 999px
-settings-home-assistant | Action | kind=text, state=disabled | label.color | --muted -> --status-printing
-settings-home-assistant | Action | kind=text, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-home-assistant | Action | kind=text, state=disabled | root.padding | 10px 2px 10px 2px -> 4.8px 2px 4.8px 2px
-settings-home-assistant | Action | kind=text, state=disabled | root.radius | 10px -> 999px
-settings-home-assistant | Action | kind=text, state=focus | focus.offset | 2px -> 0px
-settings-home-assistant | Action | kind=text, state=focus | focus.outline | 2px -> 1px
-settings-home-assistant | Action | kind=text, state=focus | focus.ring | --accent -> auto
-settings-home-assistant | Action | kind=text, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-home-assistant | Action | kind=text, state=focus | root.padding | 10px 2px 10px 2px -> 4.8px 2px 4.8px 2px
-settings-home-assistant | Action | kind=text, state=focus | root.radius | 10px -> 999px
 settings-home-assistant | Field | state=default | input.fill | --bg -> --surface
 settings-home-assistant | Field | state=default | input.padding | 10px 12px 10px 12px -> 10.4px 12px 10.4px 12px
 settings-home-assistant | Field | state=default | input.radius | 10px -> 10.4px
@@ -687,37 +480,6 @@ settings-home-assistant | Field | state=focus | input.radius | 10px -> 10.4px
 settings-home-assistant | Field | state=focus | label.color | --ink -> --muted
 settings-home-assistant | Field | state=focus | label.text | --type-body-strong -> --type-label
 settings-home-assistant | Field | state=focus | value.color | --muted -> --ink
-settings-people | Action | kind=primary, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-people | Action | kind=primary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-settings-people | Action | kind=primary, state=default | root.radius | 10px -> 999px
-settings-people | Action | kind=primary, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-people | Action | kind=primary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-settings-people | Action | kind=primary, state=disabled | root.radius | 10px -> 999px
-settings-people | Action | kind=primary, state=focus | focus.offset | 2px -> 0px
-settings-people | Action | kind=primary, state=focus | focus.outline | 2px -> 1px
-settings-people | Action | kind=primary, state=focus | focus.ring | --accent -> auto
-settings-people | Action | kind=primary, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-people | Action | kind=primary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-settings-people | Action | kind=primary, state=focus | root.radius | 10px -> 999px
-settings-people | Action | kind=secondary, state=default | label.color | --ink -> --muted
-settings-people | Action | kind=secondary, state=default | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-people | Action | kind=secondary, state=default | root.fill | --surface -> --sunken
-settings-people | Action | kind=secondary, state=default | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-settings-people | Action | kind=secondary, state=default | root.radius | 10px -> 999px
-settings-people | Action | kind=secondary, state=default | root.stroke | --line -> none
-settings-people | Action | kind=secondary, state=disabled | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-people | Action | kind=secondary, state=disabled | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-settings-people | Action | kind=secondary, state=disabled | root.radius | 10px -> 999px
-settings-people | Action | kind=secondary, state=disabled | root.stroke | --line -> none
-settings-people | Action | kind=secondary, state=focus | focus.offset | 2px -> 0px
-settings-people | Action | kind=secondary, state=focus | focus.outline | 2px -> 1px
-settings-people | Action | kind=secondary, state=focus | focus.ring | --accent -> auto
-settings-people | Action | kind=secondary, state=focus | label.color | --ink -> --muted
-settings-people | Action | kind=secondary, state=focus | label.text | --type-body-strong -> normal 400 16px normal "Figtree Variable", "Avenir Next", "Segoe UI", sans-serif
-settings-people | Action | kind=secondary, state=focus | root.fill | --surface -> --sunken
-settings-people | Action | kind=secondary, state=focus | root.padding | 10px 16px 10px 16px -> 8.8px 14.4px 8.8px 14.4px
-settings-people | Action | kind=secondary, state=focus | root.radius | 10px -> 999px
-settings-people | Action | kind=secondary, state=focus | root.stroke | --line -> none
 settings-people | Checkbox | checked=false, state=default | box.fill | --surface -> none
 settings-people | Checkbox | checked=false, state=default | box.height | 18 -> 13
 settings-people | Checkbox | checked=false, state=default | box.radius | 6px -> 0px

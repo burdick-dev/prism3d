@@ -54,7 +54,7 @@ export class InboxPicker {
     const inbox = this.current ?? first;
     return html`${this.open ? nothing : local}
       <div class=${intakeClass("inbox")}>
-        <button type="button" id=${this.id} class=${intakeClass("secondary")} aria-expanded=${this.open ? "true" : "false"}
+        <button type="button" id=${this.id} data-action="secondary" aria-expanded=${this.open ? "true" : "false"}
           ?disabled=${disabled} @click=${this.toggle}>${this.open ? (local ? "Use a local file" : "Close Inbox") : "Choose from Inbox"}</button>
         ${this.open ? this.contents(names, inbox, selectSource, disabled) : nothing}
       </div>`;

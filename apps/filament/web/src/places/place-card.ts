@@ -76,7 +76,7 @@ export function storageCard(
       </button>`
           : nothing
       }
-      <button type="button" class="filament-places-link text-link" @click=${edit}>Edit</button>`)}
+      <button type="button" data-action="text" @click=${edit}>Edit</button>`)}
   </p>`;
   return html`<section class=${`filament-places-card place-card ${place.kind}`} aria-label=${place.name}>
     ${placeHead(place.name, placeSummary(place), placeHref(place.code), links)}

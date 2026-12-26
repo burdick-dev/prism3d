@@ -199,7 +199,7 @@ export class LocalEditor {
           ${banner(this.bambu.notice ?? this.error)}
           <div class="printers-editor-actions">
             ${button("Cancel", () => this.host.close())}
-            <button class="printers-editor-button" type="submit" ?disabled=${this.busy}>${connectLabel(this.busy, Boolean(this.initial), bambu)}</button>
+            <button type="submit" data-action="primary" ?disabled=${this.busy}>${connectLabel(this.busy, Boolean(this.initial), bambu)}</button>
           </div>
         </form>
       </section>

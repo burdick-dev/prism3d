@@ -26,7 +26,7 @@ export class Group {
     const { label } = this.source;
     return this.index.value?.status === "failed"
       ? html`<p class="help-page-message" role="alert">Help for ${label} could not be loaded.</p>
-          <button class="help-page-retry" type="button" @click=${() => this.index.retry()}>Try again</button>`
+          <button class="help-page-retry" type="button" data-action="secondary" @click=${() => this.index.retry()}>Try again</button>`
       : html`<div class="help-page-loading" role="status" aria-busy="true" aria-label=${`Loading help for ${label}`}>
           <span class="help-page-line"></span>
           <span class="help-page-line"></span>

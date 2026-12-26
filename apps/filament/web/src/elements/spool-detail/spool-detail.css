@@ -10,7 +10,7 @@ filament-spool-detail .filament-spool-detail-side {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 filament-spool-detail .filament-spool-detail-title,
@@ -18,7 +18,7 @@ filament-spool-detail .filament-spool-detail-archive-row,
 filament-spool-detail .filament-spool-detail-holder {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 filament-spool-detail .filament-spool-detail-identity,
@@ -27,7 +27,7 @@ filament-spool-detail .filament-spool-detail-holder-text {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 filament-spool-detail .filament-spool-detail-code,
@@ -40,7 +40,7 @@ filament-spool-detail .filament-spool-detail-meta-link {
 filament-spool-detail .filament-spool-detail-code {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-spool-detail .filament-spool-detail-name {
@@ -61,8 +61,8 @@ filament-spool-detail .filament-spool-detail-back {
 filament-spool-detail .filament-spool-detail-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-pill);
   background: var(--sunken);
   color: var(--ink);
@@ -90,7 +90,7 @@ filament-spool-detail .filament-spool-detail-dot.drying {
 filament-spool-detail .filament-spool-detail-columns {
   display: flex;
   align-items: flex-start;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 filament-spool-detail .filament-spool-detail-main {
@@ -106,8 +106,8 @@ filament-spool-detail .filament-spool-detail-panel,
 filament-spool-detail .filament-spool-detail-datasheet {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px;
+  gap: var(--space-12);
+  padding: var(--space-20);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -117,7 +117,7 @@ filament-spool-detail .filament-spool-detail-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-spool-detail .filament-spool-detail-panel-title {
@@ -145,16 +145,16 @@ filament-spool-detail .filament-spool-detail-tiles {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
 }
 
 filament-spool-detail .filament-spool-detail-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: var(--space-2);
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 
@@ -188,15 +188,15 @@ filament-spool-detail .filament-spool-detail-where-actions {
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-spool-detail .filament-spool-detail-archive,
 filament-spool-detail .filament-spool-detail-now-in-catalog {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 20px;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-20);
   border-radius: 12px;
   background: var(--sunken);
 }
@@ -204,7 +204,7 @@ filament-spool-detail .filament-spool-detail-now-in-catalog {
 filament-spool-detail .filament-spool-detail-now-in-catalog {
   flex-direction: row;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-16);
   padding-block: 14px;
 }
 
@@ -227,7 +227,7 @@ filament-spool-detail .filament-spool-detail-now-in-catalog {
     width: 100%;
   }
   filament-spool-detail .filament-spool-detail-identity {
-    gap: 2px;
+    gap: var(--space-2);
   }
   filament-spool-detail .filament-spool-detail-name {
     font: var(--type-headline);
@@ -239,14 +239,14 @@ filament-spool-detail .filament-spool-detail-now-in-catalog {
   filament-spool-detail .filament-spool-detail-columns,
   filament-spool-detail .filament-spool-detail-main,
   filament-spool-detail .filament-spool-detail-side {
-    gap: 16px;
+    gap: var(--space-16);
   }
   filament-spool-detail .filament-spool-detail-panel,
   filament-spool-detail .filament-spool-detail-datasheet {
-    padding: 16px;
+    padding: var(--space-16);
   }
   filament-spool-detail .filament-spool-detail-tile {
-    padding: 8px 10px;
+    padding: var(--space-8) var(--space-10);
   }
   filament-spool-detail .filament-spool-detail-archive-row {
     flex-direction: column;

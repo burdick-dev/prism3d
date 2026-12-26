@@ -5,8 +5,8 @@ filament-label-card {
 filament-label-card .filament-label-card-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px;
+  gap: var(--space-12);
+  padding: var(--space-20);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -15,7 +15,7 @@ filament-label-card .filament-label-card-panel {
 filament-label-card .filament-label-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-label-card .filament-label-card-title {
@@ -35,7 +35,7 @@ filament-label-card .filament-label-card-preview {
   max-width: 100%;
   aspect-ratio: 4 / 3;
   border: 1px solid #bfbfbf;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   /* allow-raw-color: Match the printed label's white stock in either theme. */
   background: white;
 }
@@ -43,13 +43,13 @@ filament-label-card .filament-label-card-preview {
 filament-label-card .filament-label-card-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 8px;
+  gap: var(--space-12) var(--space-8);
 }
 
 filament-label-card .filament-label-card-choice {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: 0.66px;
@@ -58,9 +58,9 @@ filament-label-card .filament-label-card-choice {
 
 filament-label-card .filament-label-card-select {
   width: 100%;
-  padding: 9px 12px;
+  padding: 9px var(--space-12);
   border: 1px solid var(--field);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
@@ -70,5 +70,5 @@ filament-label-card .filament-label-card-select {
 
 filament-label-card .filament-label-card-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
 }

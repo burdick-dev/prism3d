@@ -123,7 +123,6 @@ help-page .help-page-docs {
     gap: 1.125rem;
   }
 
-  help-page .help-page-contents,
   help-page .help-page-desktop-title,
   help-page .help-page-trail {
     display: block;
@@ -145,8 +144,48 @@ help-page .help-page-docs {
     background: var(--bg);
   }
 
-  help-page .help-page-section {
+  help-page .help-page-contents {
+    display: grid;
+    gap: var(--space-6);
     margin-top: 1.125rem;
+  }
+
+  help-page summary.help-page-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-10);
+    min-height: 2.25rem;
+    padding-inline-end: var(--space-10);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+
+  help-page summary.help-page-label:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+
+  help-page summary.help-page-label:focus-visible {
+    outline: 2px solid var(--spectrum-blue);
+  }
+
+  help-page summary.help-page-label::-webkit-details-marker {
+    display: none;
+  }
+
+  help-page summary.help-page-label::after {
+    content: "";
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+
+  help-page summary.help-page-label:is(.help-page-section[open] > *)::after {
+    transform: rotate(45deg);
   }
 
   help-page .help-page-topic {

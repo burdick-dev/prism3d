@@ -15,7 +15,7 @@ filament-add-spool .filament-add-spool-list-text,
 filament-add-spool .filament-add-spool-rfid-more {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 filament-add-spool .filament-add-spool-dialog-body {
@@ -47,8 +47,8 @@ filament-add-spool .filament-add-spool-rfid-choices {
 filament-add-spool .filament-add-spool-rfid-choice {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 0;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
 }
 
 filament-add-spool .filament-add-spool-rfid-choice:not(:first-child) {
@@ -83,8 +83,8 @@ filament-add-spool .filament-add-spool-actions {
   }
 
   filament-add-spool .filament-add-spool-dialog-body {
-    gap: 16px;
-    padding: 12px 20px 28px;
+    gap: var(--space-16);
+    padding: var(--space-12) var(--space-20) 28px;
   }
 
   filament-add-spool .filament-add-spool-sheet-handle {

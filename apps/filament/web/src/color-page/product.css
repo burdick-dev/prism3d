@@ -5,7 +5,7 @@ filament-color-detail .filament-color-detail-products {
 filament-color-detail .filament-color-detail-product-column,
 filament-color-detail .filament-color-detail-product-size,
 filament-color-detail .filament-color-detail-product-cell {
-  padding: 8px 0 8px 12px;
+  padding: var(--space-8) 0 var(--space-8) var(--space-12);
   font: var(--type-body);
   text-align: left;
 }
@@ -37,7 +37,7 @@ filament-color-detail .filament-color-detail-product-cell.none {
 filament-color-detail .filament-color-detail-stores {
   display: flex;
   flex-wrap: wrap;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 @media (max-width: 719px) {
@@ -52,7 +52,7 @@ filament-color-detail .filament-color-detail-stores {
     display: none;
   }
   filament-color-detail .filament-color-detail-product-row {
-    padding: 10px 0;
+    padding: var(--space-10) 0;
   }
   filament-color-detail .filament-color-detail-product-size,
   filament-color-detail .filament-color-detail-product-cell {

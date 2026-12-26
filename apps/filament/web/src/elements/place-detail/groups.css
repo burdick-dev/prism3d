@@ -11,7 +11,7 @@ filament-place-detail .filament-place-detail-spool-groups {
   display: grid;
   grid-template-columns: minmax(0, 480px);
   align-items: start;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 filament-place-detail .filament-place-detail-spool-groups[data-packed] {
@@ -41,8 +41,8 @@ filament-place-detail .filament-place-detail-spool-groups[data-packed] {
 filament-place-detail .filament-place-detail-spool-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px 20px 10px;
+  gap: var(--space-4);
+  padding: var(--space-16) var(--space-20) var(--space-10);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -52,7 +52,7 @@ filament-place-detail .filament-place-detail-spool-group-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-place-detail .filament-place-detail-spool-group-title {
@@ -73,8 +73,8 @@ filament-place-detail .filament-place-detail-spool-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 0;
+  gap: var(--space-12);
+  padding: var(--space-10) 0;
 }
 filament-place-detail .filament-place-detail-spool-row:not(:first-child) {
   border-top: 1px solid var(--line);
@@ -113,7 +113,7 @@ filament-place-detail .filament-place-detail-spool-left {
   flex: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-4);
   font: var(--type-body-strong);
 }
 
@@ -122,7 +122,7 @@ filament-place-detail .filament-place-detail-spool-left {
     grid-template-columns: minmax(0, 1fr);
   }
   filament-place-detail .filament-place-detail-spool-group {
-    gap: 2px;
-    padding: 14px 16px 6px;
+    gap: var(--space-2);
+    padding: 14px var(--space-16) var(--space-6);
   }
 }

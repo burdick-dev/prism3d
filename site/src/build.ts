@@ -8,9 +8,10 @@ function previewBuild() {
   }
   return {
     commit: commit.slice(0, 7),
-    date: new Date().toISOString().slice(0, 10),
     released: process.env["PRISM3D_SITE_RELEASED"] === "true",
   };
 }
 
 export const preview = previewBuild();
+export const version = preview?.commit ?? process.env["PRISM3D_SITE_VERSION"];
+export const buildDate = new Date().toISOString().slice(0, 10);

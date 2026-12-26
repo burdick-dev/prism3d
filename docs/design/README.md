@@ -30,6 +30,10 @@ The [Help home](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1203
 
 On [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1170-209), keep search and contents beside the [article](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1170-707). On a [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1170-1455), the article links back to its group. Neither layout has previous or next links at the end of an article. [Search](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1170-477) covers installed articles only. Help is the same for every profile. A [missing page](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1170-858) offers search and the public docs, not a separate explanation for an absent app. Mark links out of Help with ↗ and an internet requirement.
 
+In the desktop Help contents, each group folds independently. Open the current article's
+group by default and start the others closed. Searching keeps the reader's choices and
+includes pages in closed groups. The cards on Help home always show their page lists.
+
 In Settings, **Learn more** opens a [Help panel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1172-1214) beside the cards. It stays on its article across categories until explicitly replaced or closed. Where it cannot fit, use a [sheet](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1172-1652). A setting's **?** opens its [description](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1184-1080); only **Learn more** opens the longer entry, never focus.
 
 The first screen lets a signed-in person connect a printer and watch it. Prism3D tries the connection before saving the printer, so a bad address does not leave an empty card. The screen then shows that printer and the job it is running.

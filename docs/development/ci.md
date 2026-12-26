@@ -314,7 +314,9 @@ The `release: published` event covers releases and prereleases, not drafts. An a
 by `github.token` doesn't trigger another workflow, so [Publish public packages](../../.github/workflows/publish.yml)
 also calls this same workflow after `prerelease` succeeds. Neither path runs on merges.
 The unprivileged build checks the release exists, is published, and its tag still names
-the event commit on `origin/main`. Only that commit is built. The separate deployment
+the event commit on `origin/main`. Only that commit is built. The build passes the verified
+tag as `PRISM3D_SITE_VERSION` for the site footer, alongside the UTC build date. Untagged
+local builds omit the version line. The separate deployment
 runner never checks out the repository or runs the artifact. It downloads the same run's
 static output by SHA, verifies its digest, rejects a Pages worker, and gives the token
 only to the final pinned Wrangler invocation. No PR artifact is accepted.

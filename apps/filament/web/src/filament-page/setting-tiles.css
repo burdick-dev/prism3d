@@ -1,15 +1,15 @@
 filament-filament-detail .filament-filament-detail-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
 }
 filament-filament-detail .filament-filament-detail-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: var(--space-2);
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 filament-filament-detail .filament-filament-detail-tile-label {

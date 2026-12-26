@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
+import { preview } from "./src/build.ts";
 import { docsHome } from "./src/catalog.ts";
 import { checkLinks } from "./src/links.ts";
-import { preview } from "./src/preview.ts";
 
 export default defineConfig({
   site: preview ? "https://preview.prism3d.app" : "https://prism3d.app",

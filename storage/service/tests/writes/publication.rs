@@ -16,6 +16,7 @@ pub(super) mod reclaim;
 mod tiering;
 #[path = "publication/transfer.rs"]
 mod transfer;
+pub(super) use transfer::worker::run_once;
 
 struct PublishedFixture {
     request: WriteRequest,
@@ -60,7 +61,7 @@ const fn range(offset: u64, length: u64) -> ByteRange {
     ByteRange { offset, length }
 }
 
-async fn drain(reader: &mut dyn ByteStream) -> Vec<u8> {
+pub(super) async fn drain(reader: &mut dyn ByteStream) -> Vec<u8> {
     let mut all = Vec::new();
     let mut chunk = [0; 8192];
     loop {

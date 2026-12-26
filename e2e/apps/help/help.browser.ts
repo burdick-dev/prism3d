@@ -1,6 +1,36 @@
 import { expect, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
 
+test("Help contents fold without hiding cards or search results and open for the current article", async ({ page }) => {
+  await page.setViewportSize({ width: 1356, height: 844 });
+  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await page.goto("/help");
+  const contents = page.getByRole("navigation", { name: "Help contents" });
+  const general = contents.getByText("General", { exact: true });
+  const topic = contents.getByRole("link", { name: "Find your way around Prism3D" });
+  const card = page.getByRole("region", { name: "General" });
+  await expect(card.getByRole("listitem").first()).toBeVisible();
+  await expect(topic).toBeHidden();
+  await general.press("Enter");
+  await expect(topic).toBeVisible();
+  await general.click();
+  await expect(topic).toBeHidden();
+  await expect(card).toBeVisible();
+  await page.getByRole("searchbox").fill("sidebar");
+  await page.getByRole("link", { name: "Find your way around Prism3D · General" }).click();
+  await expect(topic).toHaveAttribute("aria-current", "page");
+  await expect(topic).toBeVisible();
+  await general.press("Space");
+  await expect(topic).toBeHidden();
+  await expect(page.getByRole("article")).toBeVisible();
+  const search = page.getByRole("searchbox");
+  await search.fill("sidebar");
+  await expect(page.getByRole("status")).toBeVisible();
+  await search.clear();
+  await expect(page.getByRole("article")).toBeVisible();
+  await expect(topic).toBeHidden();
+});
+
 for (const width of [1356, 390]) {
   test(`Help keyboard search opens an article and returns to its group at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });

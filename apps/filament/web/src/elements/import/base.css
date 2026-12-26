@@ -11,7 +11,7 @@ filament-import {
 filament-import .filament-import-body {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 filament-import .filament-import-body[hidden] {
@@ -21,7 +21,7 @@ filament-import .filament-import-body[hidden] {
 filament-import .filament-import-steps {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -30,7 +30,7 @@ filament-import .filament-import-steps {
 filament-import .filament-import-step {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--muted);
   font: var(--type-body);
 }
@@ -38,7 +38,7 @@ filament-import .filament-import-step {
 filament-import .filament-import-step:not(:first-child)::before {
   width: 40px;
   height: 1px;
-  margin-right: 4px;
+  margin-right: var(--space-4);
   background: var(--line);
   content: "";
 }
@@ -73,15 +73,15 @@ filament-import .filament-import-step-dot[data-status="current"] {
 filament-import .filament-import-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 24px;
+  gap: var(--space-12);
+  padding: var(--space-24);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
 }
 
 filament-import .filament-import-file-card {
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 filament-import .filament-import-filament-list,
@@ -103,7 +103,7 @@ filament-import .filament-import-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 filament-import .filament-import-foot {
@@ -124,7 +124,7 @@ filament-import .filament-import-link {
 
 filament-import .filament-import-kinds {
   display: flex;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 filament-import .filament-import-kind {
@@ -132,8 +132,8 @@ filament-import .filament-import-kind {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px;
+  gap: var(--space-6);
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: 12px;
   cursor: pointer;
@@ -149,7 +149,7 @@ filament-import .filament-import-kind-title,
 filament-import .filament-import-check {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   font: var(--type-body-strong);
 }
 
@@ -167,8 +167,8 @@ filament-import .filament-import-tick {
 filament-import .filament-import-file {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
+  gap: var(--space-16);
+  padding: var(--space-20);
   border: 1px dashed var(--line);
   border-radius: 12px;
 }
@@ -178,7 +178,7 @@ filament-import .filament-import-row-name {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   font: var(--type-body-strong);
 }
 
@@ -196,14 +196,14 @@ filament-import .filament-import-terms,
 filament-import .filament-import-over {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
   margin: 0;
 }
 
 filament-import .filament-import-term {
   display: flex;
   align-items: baseline;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 filament-import .filament-import-term-name,
@@ -222,13 +222,13 @@ filament-import .filament-import-term-detail {
 filament-import .filament-import-prices {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 filament-import .filament-import-field {
-  padding: 9px 12px;
+  padding: 9px var(--space-12);
   border: 1px solid var(--field);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
@@ -237,7 +237,7 @@ filament-import .filament-import-field {
 filament-import .filament-import-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-import .filament-import-rows {
@@ -265,7 +265,7 @@ filament-import .filament-import-refill {
 
 filament-import .filament-import-place,
 filament-import .filament-import-refill {
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 filament-import .filament-import-filament-field {

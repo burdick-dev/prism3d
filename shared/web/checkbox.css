@@ -4,9 +4,7 @@ label.checkbox {
   align-items: center;
   gap: var(--space-8);
   color: var(--ink);
-  font: var(--type-body);
-  /* The Figma label is Body's size and weight, but has automatic line height. */
-  line-height: initial;
+  font: var(--type-checkbox-label);
 }
 
 label.checkbox:has(> input:disabled) {
@@ -36,6 +34,24 @@ label.checkbox > input[type="checkbox"] {
   label.checkbox > input:checked {
     border-width: 0;
     background: var(--accent);
+  }
+
+  label.checkbox:hover > input:enabled {
+    border-color: var(--field);
+    background: var(--bg);
+  }
+
+  label.checkbox:active > input:enabled {
+    border-color: var(--ink);
+    background: var(--sunken);
+  }
+
+  label.checkbox:hover > input:enabled:checked {
+    background: var(--accent-hover);
+  }
+
+  label.checkbox:active > input:enabled:checked {
+    background: var(--accent-pressed);
   }
 
   label.checkbox > input:disabled {

@@ -20,8 +20,7 @@ printers-fleet .printers-fleet-count {
 
 printers-fleet .printers-fleet-count[aria-pressed="true"] {
   color: var(--ink);
-  /* allow-raw-type: Selected Fleet status fixes Secondary at Bold (Figma 1243:193800); no bold Secondary token. */
-  font-weight: 700;
+  font: var(--type-secondary-bold);
   background: var(--sunken);
   box-shadow: inset 0 0 0 1px var(--ink);
   border-color: var(--ink);

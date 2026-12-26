@@ -278,6 +278,96 @@
           "fill": "muted",
           "text": "Body strong"
         }
+      },
+      "kind=primary, state=hover": {
+        "root": {
+          "fill": "accent-hover",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "on-accent",
+          "text": "Body strong"
+        }
+      },
+      "kind=secondary, state=hover": {
+        "root": {
+          "fill": "bg",
+          "stroke": "field",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      },
+      "kind=text, state=hover": {
+        "root": {
+          "fill": "bg",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/2", "space/10", "space/2"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      },
+      "kind=primary, state=pressed": {
+        "root": {
+          "fill": "accent-pressed",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "on-accent",
+          "text": "Body strong"
+        }
+      },
+      "kind=secondary, state=pressed": {
+        "root": {
+          "fill": "sunken",
+          "stroke": "ink",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/16", "space/10", "space/16"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
+      },
+      "kind=text, state=pressed": {
+        "root": {
+          "fill": "sunken",
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/2", "space/10", "space/2"],
+          "gap": 0
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        }
       }
     },
     "Badge": {
@@ -409,6 +499,74 @@
           "width": 18,
           "height": 18
         }
+      },
+      "checked=true, state=hover": {
+        "root": {
+          "fill": "accent-hover",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "on-accent",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      },
+      "checked=false, state=hover": {
+        "root": {
+          "fill": "accent-pressed",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "surface",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      },
+      "checked=true, state=pressed": {
+        "root": {
+          "fill": "accent-pressed",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "on-accent",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
+      },
+      "checked=false, state=pressed": {
+        "root": {
+          "fill": "accent-hover",
+          "stroke": null,
+          "width": 40,
+          "height": 24,
+          "radius": "radius/pill",
+          "padding": [0, "space/4", 0, "space/4"],
+          "gap": 0
+        },
+        "knob": {
+          "fill": "surface",
+          "stroke": null,
+          "width": 18,
+          "height": 18
+        }
       }
     },
     "Field": {
@@ -500,6 +658,62 @@
           "fill": "muted",
           "text": "Body"
         }
+      },
+      "state=hover": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": 320,
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "input": {
+          "fill": "bg",
+          "stroke": "muted",
+          "width": "FILL",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/12", "space/10", "space/12"],
+          "gap": 0
+        },
+        "value": {
+          "fill": "muted",
+          "text": "Body"
+        }
+      },
+      "state=pressed": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": 320,
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/6"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Body strong"
+        },
+        "input": {
+          "fill": "surface",
+          "stroke": "ink",
+          "width": "FILL",
+          "height": "HUG",
+          "radius": "radius/lg",
+          "padding": ["space/10", "space/12", "space/10", "space/12"],
+          "gap": 0
+        },
+        "value": {
+          "fill": "muted",
+          "text": "Body"
+        }
       }
     },
     "Checkbox": {
@@ -515,7 +729,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Checkbox label"
         },
         "box": {
           "fill": "accent",
@@ -546,7 +760,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Checkbox label"
         },
         "box": {
           "fill": "surface",
@@ -570,7 +784,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Checkbox label"
         },
         "box": {
           "fill": "accent",
@@ -606,7 +820,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Checkbox label"
         },
         "box": {
           "fill": "surface",
@@ -635,7 +849,7 @@
         },
         "label": {
           "fill": "muted",
-          "text": null
+          "text": "Checkbox label"
         },
         "box": {
           "fill": "sunken",
@@ -666,11 +880,121 @@
         },
         "label": {
           "fill": "muted",
-          "text": null
+          "text": "Checkbox label"
         },
         "box": {
           "fill": "sunken",
           "stroke": "line",
+          "width": "HUG",
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        }
+      },
+      "checked=true, state=hover": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Checkbox label"
+        },
+        "box": {
+          "fill": "accent-hover",
+          "stroke": null,
+          "width": 18,
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        },
+        "tick": {
+          "fill": null,
+          "stroke": "on-accent",
+          "width": 12,
+          "height": 12,
+          "radius": 0
+        }
+      },
+      "checked=false, state=hover": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Checkbox label"
+        },
+        "box": {
+          "fill": "bg",
+          "stroke": "field",
+          "width": "HUG",
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        }
+      },
+      "checked=true, state=pressed": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Checkbox label"
+        },
+        "box": {
+          "fill": "accent-pressed",
+          "stroke": null,
+          "width": 18,
+          "height": 18,
+          "radius": "radius/sm",
+          "padding": [0, 0, 0, 0],
+          "gap": 0
+        },
+        "tick": {
+          "fill": null,
+          "stroke": "on-accent",
+          "width": 12,
+          "height": 12,
+          "radius": 0
+        }
+      },
+      "checked=false, state=pressed": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 0,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/8"
+        },
+        "label": {
+          "fill": "ink",
+          "text": "Checkbox label"
+        },
+        "box": {
+          "fill": "sunken",
+          "stroke": "ink",
           "width": "HUG",
           "height": 18,
           "radius": "radius/sm",
@@ -861,7 +1185,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -999,7 +1323,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1024,7 +1348,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1049,7 +1373,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1074,7 +1398,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1099,7 +1423,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1237,7 +1561,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1262,7 +1586,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1287,7 +1611,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",
@@ -1312,7 +1636,7 @@
         },
         "label": {
           "fill": "ink",
-          "text": null
+          "text": "Secondary bold"
         },
         "value": {
           "fill": "ink",

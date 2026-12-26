@@ -40,6 +40,17 @@ input.text-field:enabled:not(:placeholder-shown) {
   color: var(--ink);
 }
 
+.text-field > :is(input, textarea, select):enabled:hover,
+input.text-field:enabled:hover {
+  border-color: var(--muted);
+}
+
+.text-field > :is(input, textarea, select):enabled:active,
+input.text-field:enabled:active {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
 .text-field > :is(input, textarea, select):focus-visible,
 input.text-field:focus-visible {
   outline: var(--space-2) solid var(--accent);

@@ -20,6 +20,34 @@ button[data-action="text"] {
   color: var(--status-printing);
 }
 
+button[data-action="primary"]:enabled:hover {
+  background: var(--accent-hover);
+}
+
+button[data-action="primary"]:enabled:active {
+  background: var(--accent-pressed);
+}
+
+button[data-action="secondary"]:enabled:hover {
+  background: var(--bg);
+  border-color: var(--field);
+}
+
+button[data-action="secondary"]:enabled:active {
+  background: var(--sunken);
+  border-color: var(--ink);
+}
+
+button[data-action="text"]:enabled:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+button[data-action="text"]:enabled:active {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
 button[data-action]:disabled {
   background: var(--sunken);
   color: var(--muted);

@@ -333,6 +333,24 @@
           }
         }
       }
+    },
+    "accent-hover": {
+      "$value": "#414d60",
+      "$description": "Hover on a primary action or checked control. Also the pressed track of an off switch.",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#d0d7e1"
+        }
+      }
+    },
+    "accent-pressed": {
+      "$value": "#515f74",
+      "$description": "Pressed primary action or checked control. Also the hover track of an off switch.",
+      "$extensions": {
+        "app.prism3d.modes": {
+          "Dark": "#b6c1d0"
+        }
+      }
     }
   },
   "type": {
@@ -531,6 +549,50 @@
         }
       },
       "$description": "A reading in a dense card",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "checkbox-label": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 400,
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 17,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "Checkbox labels beside an 18px box.",
+      "$extensions": {
+        "app.prism3d.textCase": "ORIGINAL"
+      }
+    },
+    "secondary-bold": {
+      "$value": {
+        "fontFamily": "Figtree",
+        "fontWeight": 700,
+        "fontSize": {
+          "value": 12,
+          "unit": "px"
+        },
+        "lineHeight": {
+          "value": 16,
+          "unit": "px"
+        },
+        "letterSpacing": {
+          "value": 0,
+          "unit": "%"
+        }
+      },
+      "$description": "Selected fleet status labels in tiles and pills.",
       "$extensions": {
         "app.prism3d.textCase": "ORIGINAL"
       }

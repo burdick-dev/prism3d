@@ -102,7 +102,7 @@ test.each([
 });
 
 test.each([
-  "https://github.com/burdick-dev/prism3d/blob/main/docs/guides/alpha.md",
+  "https://github.com/burdick-dev/prism3d/blob/main/deploy/alpha/README.md",
   "https://github.com/burdick-dev/prism3d/tree/main/docs",
   "https://raw.githubusercontent.com/burdick-dev/prism3d/main/compose.yaml",
   "HTTPS://github.com:443/burdick-dev/prism3d/blob/main/README.md",

@@ -3,7 +3,7 @@
 Pick **one product per installation**. The workshop runs Filament inside
 `prism3d`; standalone has its own `filament` image. This guide builds from a
 checkout. For a tagged prerelease, use the
-[public alpha packages](alpha.md) instead of building locally. Home Assistant App packaging is
+[public alpha packages](README.md) instead of building locally. Home Assistant App packaging is
 separate from using Home Assistant sensors.
 
 | Product | Compose | Helm | Sign-in owner |
@@ -125,12 +125,12 @@ containers or expose another way to reach the socket. Projects still uses
 Caddy's forward-auth check and its own upstream.
 
 Before creating accounts or labels, choose the final
-[HTTPS origin](https-address.md), without a path. Set `PRISM3D_PUBLIC_URL`
+[HTTPS origin](https://prism3d.app/docs/help/https-address/), without a path. Set `PRISM3D_PUBLIC_URL`
 for the workshop, `FILAMENT_STANDALONE_PUBLIC_URL` for standalone Compose
 or `publicUrl` for either chart. This controls callback and QR destinations,
 not TLS installation. Changing domains can invalidate passkeys and labels.
 
-Use the newest private setup code to [make the first Admin](first-sign-in.md).
+Use the newest private setup code to [make the first Admin](https://prism3d.app/docs/help/first-sign-in/).
 Enable **Require sign-in** before opening access outside a trusted network.
 Until then Guests can monitor but not edit. Passkeys need no provider.
 For [optional providers](sign-in-providers.md), mount `providers.toml` and
@@ -238,10 +238,10 @@ Compose includes SearXNG; Helm does not ship a local search engine.
 [Discover](discover.md) and [Library](projects-library.md). The reduced
 profile removes Projects services, not the alpha shell's existing links;
 an authenticated request for an omitted app returns 404. A service outage
-is different. The [read-only queue](../development/production-queue.md) runs inside
+is different. The [read-only queue](../../docs/development/production-queue.md) runs inside
 `prism3d`, not in a Production process. There are no
 independent slicer or CAD processes to enable today; see
-[ADR 0010](../adr/0010-running-services.md#the-services).
+[ADR 0010](../../docs/adr/0010-running-services.md#the-services).
 
 In workshop Compose, `workshop-schema` opens the same private SQLite files as
 the running Workshop; when using the disposable PostgreSQL overlay it waits

@@ -249,7 +249,7 @@ class PullRequestMerge(unittest.TestCase):
 
     def test_docs_only_selects_only_the_docs_check_without_asking_codecov_for_the_exact_base(self) -> None:
         self.git("switch", "-qc", "docs", self.base)
-        self.write_source("docs/guides/filament-standalone.md", "# Filament deployment\n")
+        self.write_source("deploy/alpha/filament-standalone.md", "# Filament deployment\n")
         checkout, env = self.merge_checkout("docs", self.commit("Edit the guide"))
         with chdir(checkout), patch.dict(os.environ, env):
             self.assertEqual(select_suites([]), 0)

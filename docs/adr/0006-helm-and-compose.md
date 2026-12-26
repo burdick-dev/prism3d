@@ -59,7 +59,7 @@ Provide [Storage](0029-managed-storage.md) with a dedicated persistent directory
 
 Under the [proposed SQLite policy](0001-runtime-baseline.md#decision-outcome), each app's SQLite file sits in a place of its own on local persistent storage: the App's data folder, a Compose volume, or a Helm volume mounted by one pod. It never sits on a network share. One process owns the file, and an upgrade stops the old process before the new one opens it, as Helm's recreate strategy does.
 
-Postgres, object storage, identity providers and optional [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry) are deployment configuration, not a cluster API. The [current alpha](../guides/deployment.md#workshop-profiles-and-health) can start an optional health collector in Compose and Helm. The target is for Prism3D to export directly to an operator's destination. No distribution bundles or requires a collector or observability platform in that design. Exporter connectivity is not a startup, readiness or liveness check.
+Postgres, object storage, identity providers and optional [OpenTelemetry export](0001-runtime-baseline.md#operational-telemetry) are deployment configuration, not a cluster API. The [current alpha](../../deploy/alpha/deployment.md#workshop-profiles-and-health) can start an optional health collector in Compose and Helm. The target is for Prism3D to export directly to an operator's destination. No distribution bundles or requires a collector or observability platform in that design. Exporter connectivity is not a startup, readiness or liveness check.
 
 Aurora may later install the chart. That installation is not the definition of the release.
 

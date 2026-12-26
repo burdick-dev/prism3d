@@ -232,7 +232,7 @@ migrated `filament` container. Redeem the one-use code to make a new Admin;
 it does not transfer an existing profile.
 
 Client management requires an Admin and **Require sign-in**. The v1 API needs
-that policy and a scoped token. [Spoolman](spoolman-clients.md) uses a separate
+that policy and a scoped token. [Spoolman](https://prism3d.app/docs/filament/spoolman-clients/) uses a separate
 address allowlist. Neither receives browser cookies. Trust only outer proxies
 that set `X-Forwarded-For` from the real connection. Never allowlist a shared
 proxy or NAT address as a client.

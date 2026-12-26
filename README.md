@@ -2,7 +2,11 @@
 
 Filament 3D printing. Print, slice, model, and manage.
 
-**Alpha:** [Run the workshop or standalone Filament with Compose or Helm](docs/guides/deployment.md).
+[Prism3D overview](https://prism3d.app/) · [Install](https://prism3d.app/docs/install/) · [User guide](https://prism3d.app/docs/help/workshop/) · [Developer guides and API reference](https://prism3d.app/developers/)
+
+**Trying the alpha?** The public Install guides are coming with the beta. For now, use the
+[alpha packages and verification instructions](deploy/alpha/README.md) or
+[build from a checkout](deploy/alpha/deployment.md). In the app, open **Help** for instructions that match your installed version.
 
 [![Codecov](https://codecov.io/gh/burdick-dev/prism3d/graph/badge.svg?branch=main)](https://codecov.io/gh/burdick-dev/prism3d)
 [![Semgrep](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml)
@@ -26,6 +30,6 @@ The printer service's filament details also read the Open Filament Database dire
 
 The filament app links FilamentColors.xyz's swatch photos rather than copying them.
 
-[Set up Projects Discover](docs/guides/discover.md) to search model communities from Prism3D, or [import a 3MF with Projects Library](docs/guides/projects-library.md).
+[Set up Discover](https://prism3d.app/docs/projects/model-communities/) to search model communities, or [add files to Library](https://prism3d.app/docs/projects/import/).
 
-Developer documentation starts at [docs/README.md](docs/README.md).
+Working on Prism3D itself? Start with [Contributing](CONTRIBUTING.md) and the [repository docs](docs/README.md).

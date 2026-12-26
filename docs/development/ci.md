@@ -795,7 +795,7 @@ after recovering evidence; a superseded event must not publish against a stale h
 
 ### Package checks
 
-From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../guides/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
+From the repository root, use Docker Compose 2.24.4 or later, Helm with Kubernetes 1.33 support, Mike Farah's `yq` v4 and OpenSSL. These [alpha deployments](../../deploy/alpha/deployment.md) are separate from the Testcontainers databases used by `cargo test`.
 
 - `python3 -m tools.packaging.filament` and `python3 -m tools.packaging.workshop` validate Compose, lint and render the charts, check profile combinations, private ports, mounts, origin and Secret references, and reject incompatible settings. The workshop check also verifies that the migration gates are independent of app readiness and preserve the proxy's health check. Neither command contacts a cluster.
 - `python3 -m tools.packaging.health_telemetry` runs the pinned collector against synthetic HTTP failures and a private HTTPS OTLP receiver. No real collector is needed.
@@ -852,7 +852,7 @@ python3 -m tools.e2e.sandbox usb usb-camera.spec.ts
 
 The extra scenario sets **Maximum frame rate** to 2 fps, reloads and tests the pattern before saving a mock printer. It verifies a persisted quarter turn and measures the arrival times of four WebSocket messages. A separate check compares successive snapshot responses to confirm the picture changes. The scenario disables the camera and restores **Original**. `cargo test --locked -p prism3d --test camera frame_rate::` also exercises simultaneous limited and full-rate viewers with fakes.
 
-This does not validate camera firmware, the Linux UVC driver or permissions. For a physical acceptance check use an authorized Linux test host and the [USB overlay](../guides/discover.md#usb-cameras-on-the-prism3d-host). Verify that the intended view opens, a second viewer shares it, capture stops when both leave, disconnect does not switch to another feed, and reconnect plus retry restores it.
+This does not validate camera firmware, the Linux UVC driver or permissions. For a physical acceptance check use an authorized Linux test host and the [USB overlay](../../deploy/alpha/discover.md#usb-cameras-on-the-prism3d-host). Verify that the intended view opens, a second viewer shares it, capture stops when both leave, disconnect does not switch to another feed, and reconnect plus retry restores it.
 
 ## Temporary local-only E2E
 

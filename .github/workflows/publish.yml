@@ -177,7 +177,7 @@ jobs:
           sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --prerelease --latest=false --generate-notes --title "Prism3D $GITHUB_REF_NAME" \
-            --notes "Alpha build. See https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guides/alpha.md for installation and verification." \
+            --notes "Alpha build. See https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/deploy/alpha/README.md for installation and verification." \
             ./*.tgz ./*.tar.gz SHA256SUMS digests.json
 
   # Releases created with github.token don't emit a second workflow run.

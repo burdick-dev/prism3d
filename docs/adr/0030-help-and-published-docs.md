@@ -6,7 +6,7 @@
 
 ## Context and Problem Statement
 
-Prism3D has no documentation for the person using it. The guides in `docs/guides/` are read on GitHub, and nothing explains a screen from the screen itself. The beta needs a product page, user docs and a developer site on `prism3d.app`, and the same user docs inside the app, where they describe the installed version and work without internet.
+Before this decision, Prism3D's operator guides were read on GitHub, and nothing explained a screen from the screen itself. The beta needs a product page, user docs and a developer site on `prism3d.app`, and the same user docs inside the app, where they describe the installed version and work without internet.
 
 Who owns a help page, what may it contain, and how does one page reach both the app and the site without being written twice?
 

@@ -1,6 +1,6 @@
 # Find models in Library → Discover
 
-From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/library/discover`) and sign in with your [Prism3D profile](first-sign-in.md). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
+From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/library/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
 1. For built-in search, first choose engines in **Settings → Library → Search providers → SearXNG**. The selection is private to your profile. Saving it does not restart anything, and testing the connection uses only those engines. If a deployment change removes a selected engine, update the selection before searching again.
 2. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
@@ -246,7 +246,7 @@ This first integration verifies the grant only. MyMiniFactory describes its `bas
 2. Supply `PROJECT_MYMINIFACTORY_CLIENT_ID` and `PROJECT_MYMINIFACTORY_CLIENT_SECRET` through the Projects server's deployment environment. Generate a **separate** `PROJECT_COMMUNITY_KEY` once (32 random bytes in standard base64, e.g. `openssl rand -base64 32` sent directly to your secret manager). Keep it stable, back it up securely outside the repository and do not reuse `PROJECT_DISCOVER_KEY`. Losing it requires reconnecting.
 3. Recreate Projects with those variables and the same Compose files you normally use. Projects reads `PRISM3D_PUBLIC_URL` (default `http://localhost:8080`). For Tailscale or another HTTPS reverse proxy, set it to the exact public origin used for workshop sign-in. Keep request bodies, authorization headers and OAuth callback query strings out of proxy logs. Don't publish rendered Compose configuration containing secrets.
 
-An incomplete registration disables connection attempts without disabling search. If a workshop removes the integration, people can still disconnect stored grants. For the other communities, sign in on the original site. See the [permission decisions](../development/community-accounts.md).
+An incomplete registration disables connection attempts without disabling search. If a workshop removes the integration, people can still disconnect stored grants. For the other communities, sign in on the original site. See the [permission decisions](../../docs/development/community-accounts.md).
 
 ## Upgrading
 

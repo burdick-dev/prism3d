@@ -8,7 +8,7 @@
 
 The Spoolman-compatible API admits a printer by its address ([ADR 0014](0014-spoolman-compatible-api.md)). The filament service reads that address from one header, which the bundled proxy sets to the address the request came from. That is the printer's own address only when the printer reaches the bundled proxy directly.
 
-Many workshops put something in front of Prism3D: another reverse proxy with a certificate, or `tailscale serve` for a tailnet HTTPS name ([the https guide](../guides/https-address.md)). Then every request seems to come from that proxy. A printer behind it is refused. Listing the proxy's address would admit everyone who can reach the proxy. Docker Desktop and rootless Docker hide the address the same way.
+Many workshops put something in front of Prism3D: another reverse proxy with a certificate, or `tailscale serve` for a tailnet HTTPS name ([the HTTPS guide](https://prism3d.app/docs/help/https-address/)). Then every request seems to come from that proxy. A printer behind it is refused. Listing the proxy's address would admit everyone who can reach the proxy. Docker Desktop and rootless Docker hide the address the same way.
 
 The public filament API ([ADR 0021](0021-public-filament-api.md)) admits a client by its token, not its address. Its clients and their owners still need to know where a client called from, and any later rule about addresses needs the true address too.
 
@@ -108,7 +108,7 @@ Chosen option: "A trusted-proxy setting in the filament service, which follows `
 ## More Information
 
 - [ADR 0014](0014-spoolman-compatible-api.md) is changed in place to follow the address through trusted proxies.
-- [The Spoolman clients guide](../guides/spoolman-clients.md) changes when this lands.
+- [The Spoolman clients guide](https://prism3d.app/docs/filament/spoolman-clients/) explains when to trust a proxy.
 - Tailscale: [`tailscale serve`](https://tailscale.com/kb/1312/serve), [Docker](https://tailscale.com/kb/1282/docker), [the devices API](https://tailscale.com/api#tag/devices).
 
 ## Amendments

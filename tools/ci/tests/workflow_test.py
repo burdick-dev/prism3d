@@ -1,11 +1,14 @@
 import itertools
 import re
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tools.ci.changes import FULL, SERVICES, WEB
 from tools.ci.coverage.owners import read_owners
 from tools.ci.rust_owners import OWNER_PACKAGES
 from tools.ci.web_owners import OWNERS
+from tools.process import ROOT, output
 from tools.workflows import load, step
 
 UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
@@ -73,6 +76,26 @@ class EvidenceWorkflows(unittest.TestCase):
 
 
 class PublishWorkflow(unittest.TestCase):
+    def test_alpha_notes_link_to_the_install_guide_at_the_release_tag(self) -> None:
+        job = load(".github/workflows/publish.yml")["jobs"]["prerelease"]
+        announce = step(job, name="Announce the public alpha without making it latest")
+        tag = "v0.1.0-alpha.7"
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "dist").mkdir()
+            # Capture arguments without a registry, release credentials or network access.
+            client = root / "gh"
+            client.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            client.chmod(0o755)
+            env = {"PATH": str(root), "GITHUB_REPOSITORY": "example/workshop", "GITHUB_REF_NAME": tag}
+            args = output(
+                ["/bin/bash", "-ec", "sha256sum() { :; }\n" + announce["run"]], cwd=root, env=env
+            ).splitlines()
+        notes = args[args.index("--notes") + 1]
+        guide = "deploy/alpha/README.md"
+        self.assertIn(f"https://github.com/example/workshop/blob/{tag}/{guide}", notes.split())
+        self.assertTrue((ROOT / guide).is_file())
+
     def test_only_an_alpha_tag_push_starts_publication(self) -> None:
         workflow = load(".github/workflows/publish.yml")
         self.assertEqual(workflow["on"], {"push": {"tags": ["v*.*.*-alpha.*"]}})

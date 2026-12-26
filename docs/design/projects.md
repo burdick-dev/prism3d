@@ -62,7 +62,7 @@ For [#426](https://github.com/burdick-dev/prism3d/issues/426), use the [desktop 
 
 ## Review a Discover download
 
-Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](../guides/projects-library.md).
+Discover import for [#33](https://github.com/burdick-dev/prism3d/issues/33) and storage locations following [#15](https://github.com/burdick-dev/prism3d/issues/15). For setup, see the [Library guide](https://prism3d.app/docs/projects/storage-locations/).
 
 The [desktop dialog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=632-6303) works with the existing bucket. It doesn't depend on additional locations, an Inbox, an extension or a desktop app.
 
@@ -145,7 +145,7 @@ In [Storage locations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-
 
 ## Optional filesystem Inbox
 
-An [Inbox](../guides/projects-library.md#set-up-an-optional-inbox) is an **input** for ordinary files, not a storage location. The operator grants access to a named folder to specific profiles or to the whole workshop. Without an accessible Inbox, the local workflows don't change.
+An [Inbox](../../deploy/alpha/projects-library.md#set-up-an-optional-inbox) is an **input** for ordinary files, not a storage location. The operator grants access to a named folder to specific profiles or to the whole workshop. Without an accessible Inbox, the local workflows don't change.
 
 **Choose from Inbox** opens a list of completed 3MF candidates. The user can refresh the list and choose a file. Both Discover and **Add to Library** review the selected version before **Save to Library**. A changed file requires a fresh selection.
 

@@ -19,7 +19,7 @@ class Changes(unittest.TestCase):
 
     def test_docs_run_only_their_own_check_but_an_empty_diff_or_unknown_input_is_conservative(self) -> None:
         docs = self.plan(
-            "README.md", "docs/guides/filament-standalone.md", "apps/filament/service/migrations/README.md"
+            "README.md", "deploy/alpha/filament-standalone.md", "apps/filament/service/migrations/README.md"
         )
         self.assertEqual(docs, Selection(checks=frozenset({"docs"})))
         self.assertEqual(docs.tool_jobs, frozenset())

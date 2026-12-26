@@ -272,7 +272,7 @@ To rename the three supporting folders for **new imports only**, set `PROJECT_SU
 
 ## Revision policies
 
-Open **Settings → Library → Project configuration → Revision policies**. The category is **Library**, even though the address is `/settings?category=projects`. The [standalone Projects build](../development/README.md#projects-service) expects the host to provide `/settings`; it doesn't ship a separate settings screen.
+Open **Settings → Library → Project configuration → Revision policies**. The category is **Library**, even though the address is `/settings?category=projects`. The [standalone Projects build](../../docs/development/README.md#projects-service) expects the host to provide `/settings`; it doesn't ship a separate settings screen.
 
 1. In **Policy scope**, choose **Workshop**, a storage location by name, or **Project**. Any signed-in workshop member can set workshop or storage-location rules. For **Project**, explicitly select a project you can write to; you don't need to change the workshop defaults.
 2. Choose a **File kind**: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every settled edit to CAD sources on your NAS but keep STEP exports manual.

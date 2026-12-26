@@ -38,13 +38,13 @@ export function connectionForm(form: Form) {
       }
       ${tokenField(form)}
       ${form.notice}
-      <div class="actions settings-page-ha-actions">
+      <div class="actions">
         ${
           editing
-            ? html`<button type="button" class="secondary settings-page-ha-secondary" ?disabled=${busy} @click=${form.cancel}>Cancel</button>`
+            ? html`<button type="button" data-action="secondary" ?disabled=${busy} @click=${form.cancel}>Cancel</button>`
             : nothing
         }
-        <button type="submit" class="settings-page-ha-primary" ?disabled=${busy}>${busy ? "Checking…" : "Test and save"}</button>
+        <button type="submit" data-action="primary" ?disabled=${busy}>${busy ? "Checking…" : "Test and save"}</button>
       </div>
     </form>`;
 }

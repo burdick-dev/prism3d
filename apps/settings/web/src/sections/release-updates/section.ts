@@ -91,9 +91,9 @@ export class SettingsReleaseUpdates extends LocalSettingsSection {
           <h2 class="settings-page-card-title">Release updates</h2>
           <span class="settings-page-scope">Workshop</span>
         </div>
+        ${learnMore(settingsHelp["release-updates"], this.helpLabel())}
       </header>
       <div class="settings-page-release-body">${this.content()}</div>
-      ${learnMore(settingsHelp["release-updates"], this.helpLabel())}
     </section>`;
   }
 

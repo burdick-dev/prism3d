@@ -115,6 +115,7 @@ test("capture every General card an Admin sees", async ({ page }, info) => {
   const shared = [
     `${root}/elements/page/page.css`,
     "shared/web/document.css",
+    "shared/web/settings-card.css",
     "shared/web/help-controls.css",
     "shared/web/links.css",
   ];

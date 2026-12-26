@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { replaceSource, withDryer } from "./place-sensors";
 import { required } from "./required";
+import { expectSettingsCard } from "./settings-card";
 import { signIn } from "./sign-in";
 
 function categories(page: Page) {
@@ -22,6 +23,7 @@ function settingsCards(page: Page, names: readonly string[]) {
 }
 
 async function expectPacked(cards: Locator[]) {
+  for (const card of cards) await expectSettingsCard(card, 20);
   await expect(async () => {
     const [first, second, ...rest] = await Promise.all(cards.map(cardBox));
     const left = required(first, "a first settings card");
@@ -40,6 +42,7 @@ async function expectPacked(cards: Locator[]) {
 }
 
 async function expectStacked(cards: Locator[]) {
+  for (const card of cards) await expectSettingsCard(card, 16);
   await expect(async () => {
     const stacked = await Promise.all(cards.map(cardBox));
     for (const [index, card] of stacked.entries()) {

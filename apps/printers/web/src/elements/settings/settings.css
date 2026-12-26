@@ -48,10 +48,14 @@ printers-settings .printers-settings-dialog::backdrop {
 }
 
 printers-settings .printers-settings-dialog-body,
-printers-settings .printers-settings-options,
-printers-settings .printers-settings-controls {
+printers-settings .printers-settings-options {
   display: grid;
   gap: 0.875rem;
+}
+
+printers-settings .printers-settings-controls {
+  display: grid;
+  gap: var(--space-12);
 }
 
 printers-settings .printers-settings-dialog-body {
@@ -131,8 +135,4 @@ printers-settings .printers-settings-switch[aria-checked="true"] {
 printers-settings .printers-settings-switch[aria-checked="true"]::before {
   inset-inline: auto 0.15rem;
   background: var(--surface);
-}
-
-printers-settings .printers-settings-help {
-  margin-block-start: var(--space-12);
 }

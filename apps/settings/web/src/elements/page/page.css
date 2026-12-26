@@ -82,43 +82,6 @@ settings-page .settings-page-columns[data-packed] {
   row-gap: 0;
 }
 
-settings-page .settings-page-card {
-  min-width: 0;
-  padding: var(--space-16);
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--surface);
-}
-
-settings-page .settings-page-card-head {
-  margin-block: 0 var(--space-16);
-}
-
-settings-page .settings-page-heading-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem var(--space-12);
-}
-
-settings-page .settings-page-card-title {
-  color: var(--ink);
-  font: var(--type-card-title);
-  text-transform: none;
-  letter-spacing: normal;
-}
-
-settings-page .settings-page-scope {
-  padding: var(--space-4) var(--space-8);
-  border-radius: var(--radius-sm);
-  background: var(--sunken);
-  color: var(--muted);
-  font: var(--type-label);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 settings-page .settings-page-unavailable {
   margin-bottom: var(--space-16);
   color: var(--muted);
@@ -209,12 +172,12 @@ settings-page .settings-page-appearance-option:focus-within {
 }
 
 @container settings (min-width: 52rem) {
+  settings-page .settings-page-card {
+    padding: var(--space-20);
+  }
+
   settings-page .settings-page-columns {
     --columns: 2;
     --settings-gap: 1.25rem;
-  }
-
-  settings-page .settings-page-card {
-    padding: var(--space-20);
   }
 }

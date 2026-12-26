@@ -1,14 +1,6 @@
 projects-settings .projects-settings-community,
 projects-settings .projects-settings-list {
-  display: grid;
-  gap: var(--space-12);
-  min-width: 0;
-  overflow-wrap: anywhere;
   font: var(--type-body);
-}
-
-projects-settings .projects-settings-community-header {
-  display: block;
 }
 
 projects-settings .projects-settings-card-title {
@@ -17,17 +9,6 @@ projects-settings .projects-settings-card-title {
   font: var(--type-card-title);
   text-transform: none;
   letter-spacing: normal;
-}
-
-projects-settings .projects-settings-community-detail {
-  margin-top: var(--space-12);
-  color: var(--muted);
-}
-
-projects-settings .projects-settings-form {
-  display: grid;
-  gap: var(--space-12);
-  max-width: none;
 }
 
 projects-settings .projects-settings-input {
@@ -52,6 +33,7 @@ projects-settings .projects-settings-community-fields {
 
 projects-settings .projects-settings-field {
   flex: 1 1 12rem;
+  min-width: 0;
 }
 
 projects-settings .projects-settings-built-in {
@@ -207,7 +189,7 @@ projects-settings .projects-settings-default-picker {
   display: grid;
   min-width: 0;
   max-width: none;
-  gap: 0.875rem;
+  gap: var(--space-12);
 }
 
 projects-settings .projects-settings-default-picker,

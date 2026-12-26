@@ -33,7 +33,7 @@ filament-my-spools .filament-my-spools-past-stock {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 filament-my-spools .filament-my-spools-spool-group {
@@ -41,7 +41,7 @@ filament-my-spools .filament-my-spools-spool-group {
   padding: var(--space-16) var(--space-20) var(--space-10);
 }
 filament-my-spools .filament-my-spools-past-stock {
-  gap: 14px;
+  gap: var(--space-12);
   padding: var(--space-24);
 }
 filament-my-spools .filament-my-spools-spool-group-head,
@@ -88,15 +88,12 @@ filament-my-spools .filament-my-spools-spool-row:not(:first-child) {
 }
 filament-my-spools .filament-my-spools-used-row,
 filament-my-spools .filament-my-spools-order-row {
-  gap: 14px;
-  padding: 14px 0;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
   border-bottom: 1px solid var(--line);
 }
 filament-my-spools .filament-my-spools-used-row:first-child {
   padding-top: 0;
-}
-filament-my-spools .filament-my-spools-order-row {
-  padding: var(--space-12) 0;
 }
 filament-my-spools .filament-my-spools-spool-name {
   min-width: 0;
@@ -158,6 +155,6 @@ filament-my-spools .filament-my-spools-order-actions {
 @media (max-width: 719px) {
   filament-my-spools .filament-my-spools-spool-group {
     gap: var(--space-2);
-    padding: 14px var(--space-16) var(--space-6);
+    padding: var(--space-16) var(--space-16) var(--space-6);
   }
 }

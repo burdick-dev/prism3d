@@ -13,7 +13,7 @@ filament-spool-detail .filament-spool-detail-link-head {
 }
 
 filament-spool-detail .filament-spool-detail-link-row {
-  padding-top: 18px;
+  padding-top: var(--space-16);
   border-top: 1px solid var(--line);
 }
 
@@ -54,7 +54,7 @@ filament-spool-detail .filament-spool-detail-choose-match {
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-12) 14px;
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -96,7 +96,7 @@ filament-spool-detail .filament-spool-detail-start-results {
 }
 
 filament-spool-detail .filament-spool-detail-start-result {
-  padding: 9px var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border-radius: var(--radius-md);
   cursor: pointer;
 }

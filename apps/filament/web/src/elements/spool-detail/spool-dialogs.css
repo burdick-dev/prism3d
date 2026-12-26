@@ -3,7 +3,7 @@ filament-spool-detail .filament-spool-detail-dialog {
   max-height: calc(100% - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
@@ -19,8 +19,8 @@ filament-spool-detail .filament-spool-detail-dialog.put-on {
 filament-spool-detail .filament-spool-detail-dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 28px;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 filament-spool-detail .filament-spool-detail-dialog-title {
@@ -42,7 +42,7 @@ filament-spool-detail .filament-spool-detail-link-form {
   display: flex;
   max-width: none;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   padding: 0;
   border: 0;
   background: none;
@@ -63,7 +63,7 @@ filament-spool-detail .filament-spool-detail-field {
 filament-spool-detail .filament-spool-detail-input {
   box-sizing: border-box;
   width: 100%;
-  padding: 9px var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -95,7 +95,7 @@ filament-spool-detail .filament-spool-detail-pill {
   display: inline-flex;
   flex: none;
   align-items: center;
-  padding: 9px var(--space-16);
+  padding: var(--space-10) var(--space-16);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -130,7 +130,7 @@ filament-spool-detail .filament-spool-detail-reason {
 }
 
 filament-spool-detail .filament-spool-detail-finished {
-  padding-top: 18px;
+  padding-top: var(--space-16);
   border-top: 1px solid var(--line);
 }
 
@@ -148,11 +148,11 @@ filament-spool-detail .filament-spool-detail-finish-row {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-10) var(--space-16);
-  padding-top: 14px;
+  padding-top: var(--space-12);
 }
 
 filament-spool-detail .filament-spool-detail-finish-row:not(:last-child) {
-  padding-bottom: 14px;
+  padding-bottom: var(--space-12);
   border-bottom: 1px solid var(--line);
 }
 
@@ -169,7 +169,7 @@ filament-spool-detail .filament-spool-detail-reusable-option {
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-12) 14px;
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   color: var(--ink);
@@ -198,7 +198,7 @@ filament-spool-detail .filament-spool-detail-details-field {
 
 filament-spool-detail .filament-spool-detail-reusable-add {
   width: 100%;
-  padding: var(--space-12) 14px;
+  padding: var(--space-12) var(--space-16);
   border: 1px dashed var(--line);
   border-radius: var(--radius-lg);
   background: none;
@@ -212,7 +212,7 @@ filament-spool-detail .filament-spool-detail-move-spot {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: 14px;
+  padding: var(--space-12);
   border-radius: var(--radius-lg);
   background: var(--sunken);
   font: var(--type-body-strong);
@@ -249,12 +249,11 @@ filament-spool-detail .filament-spool-detail-details-grid {
     width: 100%;
     max-width: none;
     margin: auto 0 0;
-    border-radius: 20px 20px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
 
   filament-spool-detail .filament-spool-detail-dialog-body {
-    gap: var(--space-16);
-    padding: var(--space-12) var(--space-20) 28px;
+    padding: var(--space-12) var(--space-20) var(--space-24);
   }
 
   filament-spool-detail .filament-spool-detail-sheet-handle {
@@ -262,7 +261,7 @@ filament-spool-detail .filament-spool-detail-details-grid {
     width: 40px;
     height: 4px;
     align-self: center;
-    border-radius: 2px;
+    border-radius: var(--radius-pill);
     background: var(--line);
   }
 

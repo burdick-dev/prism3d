@@ -54,7 +54,7 @@ filament-filament-detail .filament-filament-detail-panel {
   gap: var(--space-12);
   padding: var(--space-20);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 filament-filament-detail .filament-filament-detail-panel-title {
@@ -163,7 +163,7 @@ filament-filament-detail .filament-filament-detail-stores {
 
 @media (max-width: 719px) {
   filament-filament-detail {
-    gap: 18px;
+    gap: var(--space-16);
   }
   filament-filament-detail .filament-filament-detail-heading {
     flex-direction: column;

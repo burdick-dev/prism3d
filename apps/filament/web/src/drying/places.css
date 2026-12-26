@@ -56,7 +56,7 @@ filament-places .filament-places-drying-chip-detail {
 }
 
 filament-places .filament-places-drying-pick {
-  padding: var(--space-10) 14px;
+  padding: var(--space-10) var(--space-16);
   border: 1px dashed var(--line);
   border-radius: var(--radius-lg);
   background: none;
@@ -74,7 +74,7 @@ filament-places .filament-places-drying-timing {
 filament-places .filament-places-drying-suggestion {
   display: grid;
   gap: var(--space-4);
-  padding: 14px;
+  padding: var(--space-12);
   border-radius: var(--radius-lg);
   background: var(--sunken);
 }

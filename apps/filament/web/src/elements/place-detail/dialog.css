@@ -1,9 +1,10 @@
 filament-place-detail .filament-place-detail-dialog {
-  width: min(640px, calc(100% - 32px));
+  /* Match the same form opened from Places. */
+  width: min(582px + 2 * var(--space-24) + 2px, 100% - 32px);
   max-height: calc(100% - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
@@ -14,8 +15,8 @@ filament-place-detail .filament-place-detail-dialog::backdrop {
 filament-place-detail .filament-place-detail-dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 28px;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 filament-place-detail .filament-place-detail-dialog-title {
   display: flex;
@@ -35,10 +36,11 @@ filament-place-detail .filament-place-detail-sheet-handle {
     width: 100%;
     max-width: none;
     max-height: 90dvh;
-    border-radius: 18px 18px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
   filament-place-detail .filament-place-detail-dialog-body {
-    padding: 18px var(--space-16) max(var(--space-16), env(safe-area-inset-bottom));
+    gap: var(--space-12);
+    padding: var(--space-16) var(--space-16) max(var(--space-16), env(safe-area-inset-bottom));
   }
   filament-place-detail .filament-place-detail-sheet-handle {
     display: block;

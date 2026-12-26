@@ -33,11 +33,11 @@ filament-settings .filament-settings-primary,
 filament-settings .filament-settings-secondary,
 filament-settings .filament-settings-danger {
   min-height: 2.25rem;
-  padding: 0.45rem 0.8rem;
+  padding: var(--space-8) var(--space-12);
   color: var(--on-accent);
   background: var(--accent);
   border: 1px solid var(--accent);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-lg);
   font: var(--type-body-strong);
   cursor: pointer;
   text-decoration: none;
@@ -81,7 +81,7 @@ filament-settings .filament-settings-quiet {
 
 filament-settings .filament-settings-alert {
   margin: 0;
-  padding: 0.6rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border-radius: var(--radius-md);
   background: var(--danger-bg);
   color: var(--danger);
@@ -98,9 +98,9 @@ filament-settings .filament-settings-rows {
 }
 
 filament-settings .filament-settings-well {
-  padding: 0.9rem var(--space-16);
+  padding: var(--space-16);
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
+  border-radius: var(--radius-xl);
   background: var(--sunken);
 }
 
@@ -112,7 +112,7 @@ filament-settings .filament-settings-code {
 
 filament-settings .filament-settings-field {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   color: var(--ink);
   font: var(--type-body-strong);
 }
@@ -125,7 +125,7 @@ filament-settings .filament-settings-input {
   color: var(--ink);
   border: 1px solid var(--field);
   border-radius: var(--radius-md);
-  padding: 0.4rem 0.6rem;
+  padding: var(--space-6) var(--space-10);
   font: var(--type-body);
 }
 
@@ -142,8 +142,8 @@ filament-settings .filament-settings-area {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 3.5rem 3.5rem;
   align-items: center;
-  gap: 0.6rem;
-  padding-block: 0.6rem;
+  gap: var(--space-10);
+  padding-block: var(--space-10);
   border-block-end: 1px solid var(--line);
 }
 
@@ -154,7 +154,7 @@ filament-settings .filament-settings-area:last-child {
 filament-settings .filament-settings-tick {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--space-6);
 }
 
 filament-settings .filament-settings-checkbox {
@@ -171,7 +171,7 @@ filament-settings .filament-settings-row {
   gap: var(--space-12);
   padding: var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
 }
 
 filament-settings .filament-settings-eyebrow {
@@ -188,9 +188,9 @@ filament-settings .filament-settings-model {
   justify-content: space-between;
   gap: var(--space-4) var(--space-12);
   width: 100%;
-  padding: 0.65rem;
+  padding: var(--space-10);
   border: 1px solid var(--line);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body-strong);
@@ -208,7 +208,7 @@ filament-settings .filament-settings-model-error {
 filament-settings .filament-settings-model-group {
   padding: var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
 }
 
 filament-settings .filament-settings-list {
@@ -222,7 +222,7 @@ filament-settings .filament-settings-confirm {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
 }
 
 filament-settings .filament-settings-confirm::backdrop {

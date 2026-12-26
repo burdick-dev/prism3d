@@ -1,7 +1,7 @@
 filament-invoice {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-16);
   max-width: 980px;
 }
 
@@ -25,12 +25,8 @@ filament-invoice .filament-invoice-context,
 filament-invoice .filament-invoice-lines {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
   min-width: 0;
-}
-
-filament-invoice .filament-invoice-lines {
-  gap: 13px;
 }
 
 filament-invoice .filament-invoice-card,
@@ -42,11 +38,6 @@ filament-invoice .filament-invoice-line {
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
-}
-
-filament-invoice .filament-invoice-line {
-  gap: 11px;
-  padding: 18px 15px;
 }
 
 filament-invoice .filament-invoice-card-title,
@@ -87,14 +78,14 @@ filament-invoice .filament-invoice-options {
 }
 
 filament-invoice .filament-invoice-options {
-  gap: 11px;
+  gap: var(--space-12);
 }
 
 filament-invoice .filament-invoice-repeat {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: 14px;
+  padding: var(--space-12);
   border-radius: var(--radius-xl);
   background: var(--sunken);
 }
@@ -113,7 +104,7 @@ filament-invoice .filament-invoice-swatch-unknown {
   flex: none;
   width: 54px;
   height: 54px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   border: 2px dashed var(--field);
   background: var(--bg);
 }
@@ -234,7 +225,7 @@ filament-invoice .filament-invoice-drop-zone {
   margin: 0;
   padding: var(--space-20);
   border: 2px dashed var(--field);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   text-align: center;
   cursor: pointer;
@@ -248,8 +239,8 @@ filament-invoice .filament-invoice-drop-zone[data-over="true"] {
 
 filament-invoice .filament-invoice-warning {
   margin: 0;
-  padding: var(--space-12) 14px;
-  border-radius: 12px;
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   color: var(--status-paused);
 }
@@ -289,6 +280,6 @@ filament-invoice .filament-invoice-mark-still {
 @media (max-width: 719px) {
   filament-invoice .filament-invoice-columns {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    gap: var(--space-16);
   }
 }

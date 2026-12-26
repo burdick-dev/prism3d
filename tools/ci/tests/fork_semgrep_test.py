@@ -81,19 +81,27 @@ class ForkSemgrep(unittest.TestCase):
                 patch.object(fork_semgrep, "output", return_value=checkout),
                 patch.object(fork_semgrep, "run") as run,
             ):
+                output_file = Path(self.enterContext(TemporaryDirectory())) / "output"
                 with self.assertRaises(ScanRejectionError) as error:
-                    fork_semgrep.scan(PR, SOURCE, env)
+                    fork_semgrep.scan(PR, SOURCE, env | {"GITHUB_OUTPUT": str(output_file)})
                 self.assertEqual(error.exception.reason, reason)
+                if reason == Rejection.TOKEN:
+                    values = dict(line.split("=") for line in output_file.read_text().splitlines())
+                    self.assertEqual(values, {"merge": MERGE})
+                else:
+                    self.assertFalse(output_file.exists())
                 run.assert_not_called()
 
     def test_symlinks_are_rejected_before_the_scanner_receives_the_token(self) -> None:
+        output_file = Path(self.enterContext(TemporaryDirectory())) / "output"
         with (
             patch.object(fork_semgrep, "output", side_effect=[f"{MERGE} {BASE} {HEAD}", "100644\x00120000\x00"]),
             patch.object(fork_semgrep, "run") as run,
         ):
             with self.assertRaises(ScanRejectionError) as error:
-                fork_semgrep.scan(PR, SOURCE, ENV)
+                fork_semgrep.scan(PR, SOURCE, ENV | {"GITHUB_OUTPUT": str(output_file)})
             self.assertEqual(error.exception.reason, Rejection.SYMLINK)
+            self.assertEqual(dict(line.split("=") for line in output_file.read_text().splitlines()), {"merge": MERGE})
             run.assert_not_called()
 
     def test_only_trusted_main_can_scan_or_publish(self) -> None:

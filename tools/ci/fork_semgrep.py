@@ -41,16 +41,17 @@ def fetch(pr: PullHead, source: Path) -> None:
 def scan(pr: PullHead, source: Path, env: Mapping[str, str]) -> None:
     scan_env = dict(env)
     token = scan_env.pop("SEMGREP_APP_TOKEN", "")
-    if not token:
-        raise ScanRejectionError(Rejection.TOKEN)
     commit = output(["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=source, env=scan_env).split()
     if len(commit) != 3 or commit[2] != pr.head:
         raise ScanRejectionError(Rejection.CHECKOUT)
+    # Once the checkout is identified, policy failures can report against that exact merge.
+    with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
+        print(f"merge={commit[0]}", file=outputs)
+    if not token:
+        raise ScanRejectionError(Rejection.TOKEN)
     modes = output(["git", "ls-tree", "-r", "-z", "--format=%(objectmode)", "HEAD"], cwd=source, env=scan_env)
     if "120000" in modes.split("\0"):
         raise ScanRejectionError(Rejection.SYMLINK)
-    with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
-        print(f"merge={commit[0]}", file=outputs)
     # No dependency installation, local builds, checkout hooks or PR tooling. The pinned scanner
     # reads source and lockfiles. Give it the tested first parent, not a moving main ref.
     run(

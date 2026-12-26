@@ -11,7 +11,7 @@ from tools.ci.tests.site_workflow_test import selected
 from tools.ci.visual_review import __main__ as workflow
 from tools.ci.visual_review import comment, evidence, github
 from tools.ci.visual_review.github import Document, MergeHead
-from tools.ci.visual_review.rules import Finding, Reason, Review, Verdict, classify
+from tools.ci.visual_review.rules import Finding, Note, Reason, Review, Verdict, classify
 from tools.ci.visual_review.tests.evidence_test import PR
 from tools.ci.visual_review.tests.rules_test import COLOR, UNCHANGED
 from tools.process import ToolError
@@ -42,7 +42,7 @@ STATUS = {
 REPLY = {"user": {"login": "writer", "type": "User"}, "body": f"/visual intended {COLOR.key}"}
 ADVISORY = f"commits/{PR.merge}/check-runs?check_name=Visual%20review&filter=all&per_page=100"
 PUBLISHED = f"commits/{PR.merge}/check-runs?check_name=Visual%20review%20published&filter=all&per_page=100"
-STATUSES = f"commits/{PR.head}/statuses?per_page=100"
+STATUSES = f"commits/{PR.head}/statuses?per_page=100&page=1"
 PULLS = f"commits/{PR.head}/pulls?per_page=100"
 TESTED = MergeHead(PR.number, PR.head, PR.merge)
 
@@ -211,6 +211,20 @@ class Workflow(unittest.TestCase):
         self.run_prs[other] = 17
         self.assertIsNone(evidence.target(TESTED))
 
+    def test_a_shared_head_searches_past_a_full_page_of_another_prs_statuses(self) -> None:
+        other = "e" * 32
+        self.run_prs[other] = 18
+        page2 = f"commits/{PR.head}/statuses?per_page=100&page=2"
+        self.reads[STATUSES] = [STATUS | {"target_url": github.RWX_URL + other}] * 100
+        self.reads[page2] = [STATUS]
+        with patch.object(evidence, "rwx", wraps=self.run_metadata) as metadata:
+            self.assertEqual(evidence.target(TESTED), PR)
+            self.assertEqual([entry.args[1] for entry in metadata.call_args_list], [other, PR.run_id])
+
+    def test_a_full_page_with_a_pending_run_for_this_pr_does_not_read_older_pages(self) -> None:
+        self.reads[STATUSES] = [STATUS | {"state": "pending"}] * 100
+        self.assertIsNone(evidence.target(TESTED))
+
     def test_only_a_standalone_reply_from_a_current_writer_can_neutralize_that_one_difference(self) -> None:
         entries = [REPLY]
         actual = comment.intended(entries)
@@ -280,6 +294,18 @@ class Workflow(unittest.TestCase):
         with patch.object(workflow, "monotonic", side_effect=[0, workflow.WAIT_SECONDS]):
             self.assertEqual(workflow.main(["publish"]), 1)
         self.assertEqual(self.writes, [])
+
+    def test_unreadable_terminal_run_metadata_blocks_publication_until_it_recovers(self) -> None:
+        with (
+            patch.object(evidence, "rwx", side_effect=ValueError),
+            patch.object(workflow, "monotonic", side_effect=[0, workflow.WAIT_SECONDS]),
+        ):
+            self.assertEqual(workflow.main(["publish"]), 1)
+        self.assertEqual(self.writes, [])
+        with patch.object(evidence, "review", return_value=Review(note=Note.REPORT)):
+            self.assertEqual(workflow.main(["publish"]), 0)
+        verdict, _, receipt = (payload for _, _, payload in self.writes)
+        self.assertEqual((verdict["conclusion"], receipt["conclusion"]), ("neutral", "success"))
 
     def test_rwx_retry_during_review_never_publishes_the_superseded_result(self) -> None:
         old = Review((Finding(COLOR, Reason.UNEXPLAINED),))

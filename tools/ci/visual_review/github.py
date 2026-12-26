@@ -132,15 +132,28 @@ def linked(pr: Target) -> Document:
     return pull
 
 
+def statuses(head: str) -> Iterator[Document]:
+    for page in range(1, 11):
+        batch = listing(f"commits/{head}/statuses?per_page=100&page={page}")
+        yield from batch
+        if len(batch) < 100:
+            return
+    raise ToolError("Visual review: too many commit statuses to identify the RWX run safely")
+
+
 def candidates(pr: MergeHead) -> Iterator[tuple[Target, bool]]:
-    statuses = listing(f"commits/{pr.head}/statuses?per_page=100")
-    for status in statuses:
+    seen: set[str] = set()
+    for status in statuses(pr.head):
         if (status["context"], status["creator"]["login"]) != ("RWX: Prism3D", "rwx-integration[bot]"):
             continue
         match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", status["target_url"] or "")
         if match is None:
             return  # Cannot tell whether this status supersedes an older run for this PR.
-        yield Target(pr.number, pr.head, pr.merge, match[1]), status["state"] in ("success", "failure", "error")
+        run_id = match[1]
+        if run_id in seen:
+            continue
+        seen.add(run_id)
+        yield Target(pr.number, pr.head, pr.merge, run_id), status["state"] in ("success", "failure", "error")
 
 
 def comments(number: int) -> list[Document]:

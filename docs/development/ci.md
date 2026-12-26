@@ -650,7 +650,9 @@ the upstream's public merge ref without credentials. The pinned scanner then get
 Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
 The scan rejects symlinks and does not install dependencies or run scripts from the fork. A
 separate job publishes `semgrep/ci` on the tested merge only if GitHub still reports that merge
-for the same open PR and head. A failed or skipped scan cannot pass the gate.
+for the same open PR and head. Once that merge is identified, scan policy rejections are reported
+as failures on it. A checkout that cannot be verified does not get a check, and a failed or
+skipped scan cannot pass the gate.
 The existing `semgrep.yml` job is named `Semgrep fork handoff` on forks so its skip cannot
 satisfy `semgrep/ci`.
 
@@ -1001,8 +1003,12 @@ jobs check out `refs/heads/main` without persisted credentials. Neither checks o
 The read-only job identifies an open PR to `main` by its source repository, branch and exact head.
 Writers serialize per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from
 `rwx-integration[bot]` for that PR to go terminal. They use RWX metadata to distinguish PRs that
-share a head; an unverified or pending run does not allow fallback past it. They stop if the PR
-closes or its head changes. If the wait times out, rerun the reviewer after RWX finishes.
+share a head, checking newer statuses first across up to ten pages. An unverified or pending run
+does not allow fallback past it. They stop if the PR closes or its head changes.
+An evidence failure after the reviewer verifies which terminal RWX run belongs to the PR can
+produce a neutral advisory. If the reviewer cannot identify that run, it times out without
+publishing a comment or receipt. Before rerunning the reviewer, check that RWX finished and
+restore read access to its run metadata or rerun RWX for the PR.
 The writer reuses the `main`-only `main-coverage` environment because it already holds
 `RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
 GitHub's workflow token reads contents, issues and statuses and writes pull requests

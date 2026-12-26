@@ -54,7 +54,10 @@ def publish(number: int, head: str) -> None:
                 return
         remaining = deadline - monotonic()
         if remaining <= 0:
-            raise ToolError("Visual review: timed out waiting for a stable RWX result; rerun after RWX finishes")
+            raise ToolError(
+                "Visual review: timed out waiting for a verifiable RWX result for this PR; "
+                "check that RWX finished and the run metadata is readable before rerunning the reviewer"
+            )
         sleep(min(POLL_SECONDS, remaining))
 
 

@@ -19,14 +19,16 @@ fn directory() -> tempfile::TempDir {
     builder.tempdir().unwrap()
 }
 
-async fn limited(root: &Path) -> Files {
-    let root = root.canonicalize().unwrap();
-    Files {
-        _lease: Arc::new(Arc::new(Mutex::new(())).lock_owned().await),
-        root: root.to_owned(),
-        path: root.join("output.image"),
-        scratch: root.join("output.partial"),
-        limit: 1,
+impl Files {
+    pub(crate) async fn for_test(root: &Path, limit: u64) -> Self {
+        let root = root.canonicalize().unwrap();
+        Self {
+            _lease: Arc::new(Arc::new(Mutex::new(())).lock_owned().await),
+            path: root.join("output.image"),
+            scratch: root.join("output.partial"),
+            root,
+            limit,
+        }
     }
 }
 
@@ -60,7 +62,7 @@ fn a_private_directory_cannot_be_selected_by_traversal_or_symlink() {
 
 async fn rejects_oversize(db: Database) {
     let root = directory();
-    let files = limited(root.path()).await;
+    let files = Files::for_test(root.path(), 1).await;
     let schema = Schema {
         module: Module::Host,
         tables: &["_sqlx_migrations", "sample"],
@@ -80,7 +82,7 @@ async fn rejects_oversize(db: Database) {
 #[tokio::test]
 async fn replaced_scratch_cannot_import_a_linked_file_into_the_image() {
     let root = directory();
-    let files = limited(root.path()).await;
+    let files = Files::for_test(root.path(), 1).await;
     let external = tempfile::NamedTempFile::new().unwrap();
     fs::write(external.path(), [1]).unwrap();
     for link in [
@@ -144,7 +146,7 @@ async fn bounded_exports_never_publish_a_prefix() {
 #[tokio::test]
 async fn an_oversized_partial_cannot_be_sealed_or_left_behind_after_release() {
     let root = directory();
-    let files = limited(root.path()).await;
+    let files = Files::for_test(root.path(), 1).await;
     files.start().await.unwrap();
     fs::write(&files.scratch, [0u8; 2]).unwrap();
     assert_eq!(
@@ -158,7 +160,7 @@ async fn an_oversized_partial_cannot_be_sealed_or_left_behind_after_release() {
 #[tokio::test]
 async fn a_failed_read_is_not_reported_as_a_successful_eof() {
     let root = directory();
-    let write_only = limited(root.path()).await.start().await.unwrap();
+    let write_only = Files::for_test(root.path(), 1).await.start().await.unwrap();
     let mut reader = Reader(tokio::fs::File::from_std(write_only));
     assert_eq!(
         reader.read(&mut [0; 1]).await,

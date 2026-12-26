@@ -78,3 +78,6 @@ fn backup_database(source: &Path, files: Files, tables: &[&str]) -> Result<(), E
     }
     Ok(())
 }
+
+#[cfg(all(test, unix))]
+mod tests;

@@ -2,6 +2,10 @@
 {{- $db := .Values.database -}}
 {{- $sqlite := or (has "sqlite" (list $db.host $db.machines $db.filament)) (and .Values.workflow (eq $db.production "sqlite")) -}}
 {{- $claim := printf "%s-databases" (include "prism3d.name" .) -}}
+{{- $clips := .Values.managedClips.enabled -}}
+{{- if and $clips .Values.projects.enabled }}
+{{- fail "managedClips requires projects.enabled=false" }}
+{{- end }}
 {{- if and .Values.workflow (not .Values.projects.enabled) }}
 {{- fail "workflow requires projects.enabled" }}
 {{- end }}
@@ -27,12 +31,24 @@ spec:
         {{- end }}
     spec:
       automountServiceAccountToken: false
-      {{- if or .Values.projects.enabled $sqlite }}
+      {{- if or .Values.projects.enabled $sqlite $clips }}
       securityContext:
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
       {{- end }}
       initContainers:
+        {{- if $clips }}
+        - name: clip-storage-directory
+          image: {{ .Values.image | quote }}
+          command: ["install", "-d", "-m", "0700", "/storage/private", "/storage/private/clips"]
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: clip-storage
+              mountPath: /storage
+        {{- end }}
         {{- if .Values.projects.enabled }}
         - name: project-storage-directory
           image: {{ .Values.projects.image | quote }}
@@ -106,6 +122,10 @@ spec:
               value: {{ required "Set publicUrl to the browser origin" .Values.publicUrl | quote }}
             - name: PRISM3D_BIND
               value: "127.0.0.1:8082"
+            {{- if $clips }}
+            - name: PRISM3D_CLIP_STORAGE_DIR
+              value: /var/lib/prism3d/storage
+            {{- end }}
             - name: PRISM3D_FILAMENT_PROXY_SOCKET
               value: /run/prism3d/ingress/workshop.sock
             - name: PRISM3D_SESSION_KEY
@@ -132,6 +152,11 @@ spec:
             timeoutSeconds: 7
             periodSeconds: 5
           volumeMounts:
+            {{- if $clips }}
+            - name: clip-storage
+              mountPath: /var/lib/prism3d/storage
+              subPath: private
+            {{- end }}
             {{- if $sqlite }}
             {{- include "prism3d.sqliteMount" . | nindent 12 }}
             {{- end }}
@@ -198,6 +223,11 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        {{- if $clips }}
+        - name: clip-storage
+          persistentVolumeClaim:
+            claimName: {{ include "prism3d.name" . }}-clips
+        {{- end }}
         {{- if $sqlite }}
         - name: workshop-databases
           persistentVolumeClaim:

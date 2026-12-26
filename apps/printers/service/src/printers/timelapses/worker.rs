@@ -34,7 +34,12 @@ pub(crate) async fn run_with_storage(
 ) {
     tokio::join!(
         work(pool, sessions, true, storage),
-        work(pool, sessions, false, storage)
+        work(pool, sessions, false, storage),
+        async {
+            if let Some(storage) = storage {
+                storage.retirements(pool).await;
+            }
+        }
     );
 }
 

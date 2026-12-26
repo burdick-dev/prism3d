@@ -178,7 +178,15 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
         .take();
     let history: Vec<String> =
         query_pool!(&db.pool, statement, query_scalar_with, fetch_all).unwrap();
-    assert_eq!(history, ["machines", "change journal", "clip storage"]);
+    assert_eq!(
+        history,
+        [
+            "machines",
+            "change journal",
+            "clip storage",
+            "clip retirement"
+        ]
+    );
     let tables: Vec<String> = match &db.pool {
         Pool::Postgres(pool) => {
             sqlx::query_scalar("select tablename::text from pg_tables where schemaname = 'public'")

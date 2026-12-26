@@ -2,7 +2,9 @@ use prism3d_contracts::storage::objects_v1::StorageError;
 use sea_query::{BinOper, CaseStatement, Expr, ExprTrait, LockType, Query};
 use uuid::Uuid;
 
-use super::super::managed::{ClipStorage, ClipStorageError, Publication, Purpose, Selection};
+use super::super::managed::{
+    ClipStorage, ClipStorageError, Publication, Purpose, Selection, lock_render,
+};
 use super::Movie;
 use crate::database::{Pool, Transaction, expressions, query_pool, query_tx};
 
@@ -178,22 +180,22 @@ pub(super) async fn edit(
         tx.rollback().await?;
         return fail_edit(pool, clip, id, "The source timelapse changed.").await;
     }
-    let delete = Query::delete()
-        .from_table("timelapse_renders")
-        .and_where(Expr::col("id").eq(id))
-        .and_where(Expr::col("clip_id").eq(clip))
-        .and_where(Expr::col("state").eq("running"))
-        .take();
-    let removed = query_tx!(&mut tx, delete, query_with, execute)?;
-    if removed.rows_affected() == 0 {
+    if !lock_render(&mut tx, clip, id).await? {
         // Cancellation won the race with the encoder, or a new edit replaced it.
-        return Ok(());
+        return tx.rollback().await;
     }
+    // Link before consuming the render so the retirement trigger only sees
+    // abandoned outputs. The exact running render is locked until commit.
     if replace {
         replace_clip(&mut tx, clip, payload, duration).await?;
     } else {
         copy_clip(&mut tx, clip, payload, duration).await?;
     }
+    let delete = Query::delete()
+        .from_table("timelapse_renders")
+        .and_where(Expr::col("id").eq(id))
+        .take();
+    query_tx!(&mut tx, delete, query_with, execute)?;
     tx.commit().await
 }
 

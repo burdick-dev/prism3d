@@ -1,0 +1,11 @@
+# Apply after no-projects.yaml. Keep this local volume and the Machines
+# database together through upgrades and restores.
+services:
+  prism3d:
+    environment:
+      PRISM3D_CLIP_STORAGE_DIR: /var/lib/prism3d/storage
+    volumes:
+      - clip_storage:/var/lib/prism3d/storage
+
+volumes:
+  clip_storage:

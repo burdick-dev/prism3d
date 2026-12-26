@@ -23,6 +23,12 @@ sqlite:
   size: 1Gi
   storageClassName: ""
 
+# Without Projects only. Dedicated local disk for the Storage catalog and clips.
+managedClips:
+  enabled: false
+  size: 10Gi
+  storageClassName: ""
+
 projects:
   enabled: true
   image: ""

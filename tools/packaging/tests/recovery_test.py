@@ -518,7 +518,7 @@ class WorkshopRecovery(unittest.TestCase):
             if args[:2] == ("exec", "-T"):
                 service = args[2]
                 if args[-1].startswith("SELECT version,"):
-                    count = {"machines": 3, "filament": 2}.get(stores[service], 1)
+                    count = {"machines": 4, "filament": 2}.get(stores[service], 1)
                     return "".join(f"{version}|t|{'a' * 96}\n" for version in range(1, count + 1))
                 checked.add(service)
                 return "" if service == unmigrated else "\n".join(OWNER_TABLES[stores[service]] | {"_sqlx_migrations"})

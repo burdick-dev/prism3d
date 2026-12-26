@@ -9,6 +9,8 @@ use sqlx::PgPool;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdout, Command};
 
+#[path = "filament_release/clips.rs"]
+mod clips;
 mod common;
 
 use common::MachinesDatabase;

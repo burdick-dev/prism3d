@@ -1,5 +1,6 @@
 //! Machines owns the write intent, clip identity and decision to link bytes.
 //! Storage owns placement, verification and the immutable publication.
+mod retirement;
 mod store;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) mod tests;
@@ -16,6 +17,10 @@ use uuid::Uuid;
 
 use super::MAX_VIDEO;
 use crate::database::{Pool, Transaction};
+pub(super) use store::lock_render;
+
+// Stable within a Storage installation, independent of every job and printer.
+const MACHINES: Uuid = Uuid::from_u128(0x9eb4a214_7070_4fa8_85a2_d71d92d9c7ef);
 
 /// A release-scoped capability, never a clip ID, user credential or saved grant.
 pub struct ClipStorage {
@@ -84,8 +89,6 @@ impl ClipStorage {
         location: LocationId,
         objects: impl FnOnce(OwnerAccess) -> Arc<dyn ManagedObjects>,
     ) -> Self {
-        // Stable within a Storage installation, independent of every job and printer.
-        const MACHINES: Uuid = Uuid::from_u128(0x9eb4a214_7070_4fa8_85a2_d71d92d9c7ef);
         let (grant, access) = bind_owner(MACHINES.into());
         Self {
             lineage,

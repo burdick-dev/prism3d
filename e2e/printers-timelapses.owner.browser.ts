@@ -102,4 +102,24 @@ test("physical print history and playable layer capture survive reload and rende
   await page.reload();
   expect(await clips(page)).toEqual([expect.objectContaining({ kind: "edited", state: "ready" }), original]);
   expect(printHistory()).toEqual([recording]);
+  const retained = () =>
+    ownerRows(
+      machines,
+      () => `select t.kind, case when t.video is null and m.retirement = 0 then 1 else 0 end as managed
+             from timelapses t join timelapse_media m on m.object_id = t.media_id
+             where t.printer_name = 'Timelapse fixture' order by t.kind`,
+    );
+  expect(retained()).toEqual([
+    { kind: "edited", managed: 1 },
+    { kind: "layers", managed: 1 },
+  ]);
+  expect((await page.request.delete(`${api}/${original.id}`)).status()).toBe(204);
+  await expect
+    .poll(() => ownerRows(machines, () => "select retirement from timelapse_media where purpose = 'capture'"), {
+      timeout: 30000,
+    })
+    .toEqual([{ retirement: 2 }]);
+  expect(retained()).toEqual([{ kind: "edited", managed: 1 }]);
+  const copy = required((await clips(page))[0], "retained edit");
+  expect((await page.request.get(`${api}/${copy.id}/video?download=true`)).status()).toBe(200);
 });

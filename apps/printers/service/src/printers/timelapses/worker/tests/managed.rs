@@ -174,6 +174,8 @@ async fn a_copy_and_a_replacement_keep_independent_objects_and_admitted_readers(
     assert_ne!(edited.0, revision);
     assert_eq!(edited.1, None);
     assert_ne!(edited.2, original.2);
+    assert!(storage.replay(&db.pool, None).await.unwrap().is_some());
+    assert!(storage.replay(&db.pool, None).await.unwrap().is_none());
     assert_eq!(prior.next().await.unwrap().unwrap(), b"ourc");
     assert_eq!(read(&db.pool, &storage, clip).await, b"edited");
     assert_eq!(read(&db.pool, &storage, other).await, b"source");

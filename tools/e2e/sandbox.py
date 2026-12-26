@@ -108,6 +108,7 @@ SUITES = {
         files=(
             *BUNDLED.files,
             "deploy/compose/no-projects.yaml",
+            "deploy/compose/managed-clips.yaml",
             "e2e/camera-test.compose.yaml",
             "e2e/workshop-without-filament.compose.yaml",
         ),

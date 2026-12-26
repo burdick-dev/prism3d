@@ -37,6 +37,16 @@
         "storageClassName": { "type": "string" }
       }
     },
+    "managedClips": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "size", "storageClassName"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "size": { "type": "string", "minLength": 1 },
+        "storageClassName": { "type": "string" }
+      }
+    },
     "projects": {
       "type": "object",
       "additionalProperties": false,

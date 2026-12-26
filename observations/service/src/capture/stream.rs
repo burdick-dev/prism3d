@@ -184,24 +184,29 @@ struct Baseline {
 }
 
 impl Baseline {
-    fn sample(&mut self, input: Observation, interval: Option<TimeDelta>) -> Decision {
-        let at = input.observed_at;
+    // Compare consecutive arrivals inside a delayed batch, but also
+    // preserve the first change when event time catches up again.
+    fn edge(&self, input: Observation, interval: Option<TimeDelta>) -> bool {
         let changed = |last| match interval {
             None => last != input.reading,
             Some(_) => (last == Reading::Unavailable) != (input.reading == Reading::Unavailable),
         };
-        // Compare consecutive arrivals inside a delayed batch, but also
-        // preserve the first change when event time catches up again.
-        let current = self.newest.is_none_or(|(time, _)| at >= time);
-        let edge = self.arrival.is_none_or(changed)
-            || (current && self.newest.is_some_and(|(_, last)| changed(last)));
+        self.arrival.is_none_or(changed)
+            || self
+                .newest
+                .is_some_and(|(time, last)| input.observed_at >= time && changed(last))
+    }
+
+    fn sample(&mut self, input: Observation, interval: Option<TimeDelta>) -> Decision {
+        let at = input.observed_at;
+        let edge = self.edge(input, interval);
         let due = self
             .newest
             .zip(interval)
             .is_some_and(|((time, _), span)| at - time >= span);
         let keep = edge || due;
         self.arrival = Some(input.reading);
-        if current && (keep || interval.is_none()) {
+        if (keep || interval.is_none()) && self.newest.is_none_or(|(time, _)| at >= time) {
             self.newest = Some((at, input.reading));
         }
         // A late edge may reveal that a previously skipped observation

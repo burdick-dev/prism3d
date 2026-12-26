@@ -248,12 +248,10 @@ filament-places .filament-places-return {
   color: var(--muted);
   font: var(--type-secondary);
 }
-
 filament-places .filament-places-return-home,
 filament-places .filament-places-order-name {
   flex: 1;
 }
-
 filament-places .filament-places-return-action {
   font: var(--type-body-strong);
   font-size: 12px;
@@ -261,13 +259,16 @@ filament-places .filament-places-return-action {
 }
 filament-places .filament-places-reusable {
   position: relative;
+  container-type: inline-size;
 }
-filament-places .filament-places-reusable-type {
-  position: absolute;
-  top: 28px;
-  right: 16px;
+/* The description and + Type need about 15.5rem side by side. Otherwise keep the action in flow. */
+@container (min-width: 15.5rem) {
+  filament-places .filament-places-reusable-type {
+    position: absolute;
+    top: 28px;
+    right: 16px;
+  }
 }
-
 filament-places .filament-places-reusable-item {
   display: flex;
   flex-direction: column;

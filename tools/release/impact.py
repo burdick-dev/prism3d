@@ -31,12 +31,12 @@ SHARED_INPUTS = {
     "tools/release/products.py",
     "crates/contracts/Cargo.toml",
     "shared/contracts/Cargo.toml",
+    "observations/service/Cargo.toml",  # Only the manifest enters the Docker build until a product links it.
 }
 SHARED_TREES = (
     "host/service/",
     "host/web/",
     "storage/service/",
-    "observations/service/",
     "crates/host-db/",
     "crates/identity/",
     "crates/ai/",
@@ -103,6 +103,7 @@ NON_PRODUCT_TREES = (
     "crates/observations-bench/",
     "crates/test-support/",
     "host/service/examples/",
+    "observations/service/",
 )
 
 

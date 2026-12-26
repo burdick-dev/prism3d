@@ -65,7 +65,7 @@ FLOOR = Totals(hits=90, lines=100)
 TARGET = Totals(hits=95, lines=100)
 
 _RUST_SOURCE = re.compile(
-    r"(?:(?:crates|shared)/[^/]+|(?:host|storage)/service|apps/[^/]+/service)/src/.*\.rs", re.DOTALL
+    r"(?:(?:crates|shared)/[^/]+|(?:host|observations|storage)/service|apps/[^/]+/service)/src/.*\.rs", re.DOTALL
 )
 _RUST_TEST = re.compile(r"[/_]tests(?:\.rs$|/)")
 WEB_SOURCE_ROOTS = ("apps/*/web/src", "host/web/src", "shared/web/src")

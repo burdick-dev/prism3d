@@ -30,6 +30,7 @@ OWNER_PACKAGES = {
     "shared": (
         "prism3d-contracts",
         "prism3d-http",
+        "prism3d-observations",
         "prism3d-snapshots",
         "prism3d-home-assistant-protocol",
         "test-support",

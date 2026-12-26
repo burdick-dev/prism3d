@@ -50,7 +50,7 @@ projects-my-designs .projects-my-designs-button,
 projects-my-designs .projects-my-designs-chip,
 projects-my-designs .projects-my-designs-open {
   min-height: 2.75rem;
-  padding: 0.55rem var(--space-16);
+  padding: var(--space-8) var(--space-16);
   font: var(--type-body-strong);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
@@ -114,12 +114,12 @@ projects-my-designs .projects-my-designs-form {
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
 }
 
 projects-my-designs .projects-my-designs-notice {
   padding-inline: var(--space-12);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-lg);
   background: var(--danger-bg);
   color: var(--danger);
 }
@@ -137,9 +137,9 @@ projects-my-designs .projects-my-designs-choice {
   width: 100%;
   gap: var(--space-4);
   margin: 0;
-  padding: 0.85rem;
+  padding: var(--space-12);
   border: 0;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   text-align: left;
   color: var(--ink);
   background: var(--bg);
@@ -193,10 +193,10 @@ projects-my-designs .projects-my-designs-control {
   min-width: 0;
   min-height: 2.75rem;
   border: 1px solid var(--field);
-  border-radius: 0.7rem;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--ink);
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   font: var(--type-body);
 }
 
@@ -207,7 +207,7 @@ projects-my-designs .projects-my-designs-control:focus-visible {
 
 projects-my-designs .projects-my-designs-field {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   min-width: 0;
   width: 100%;
   font: var(--type-body);
@@ -232,7 +232,7 @@ projects-my-designs .projects-my-designs-textarea {
 }
 
 projects-my-designs .projects-my-designs-order {
-  padding-inline-start: 2.25rem;
+  padding-inline-start: var(--space-40);
   color: var(--muted);
 }
 
@@ -247,7 +247,7 @@ projects-my-designs .projects-my-designs-cover {
   aspect-ratio: 2 / 1;
   place-items: center;
   background: var(--sunken);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
 }
 
 projects-my-designs .projects-my-designs-cover-image {
@@ -262,7 +262,7 @@ projects-my-designs .projects-my-designs-recent {
   gap: var(--space-12);
   justify-self: stretch;
   padding: var(--space-12);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   color: var(--ink);
   font: var(--type-body-strong);

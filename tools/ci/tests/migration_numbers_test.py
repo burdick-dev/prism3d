@@ -53,11 +53,13 @@ class MigrationNumbers(unittest.TestCase):
         unnumbered = self.add("apps/projects/service", "missing_number.sql")
         self.assertEqual(check_repository(self.root), [Unnumbered(unnumbered)])
 
-    def test_host_requires_numbered_pairs_in_separate_histories(self) -> None:
-        postgres = self.add("host/service", "postgres/0001_host.sql")
-        self.assertEqual(check_repository(self.root), [MissingPair(1, postgres.parent.parent / "sqlite")])
-        self.add("host/service", "sqlite/0001_host.sql")
-        self.assertEqual(check_repository(self.root), [])
+    def test_host_and_observations_require_numbered_pairs_in_separate_histories(self) -> None:
+        for service in ("host/service", "observations/service"):
+            with self.subTest(service=service):
+                postgres = self.add(service, "postgres/0001_initial.sql")
+                self.assertEqual(check_repository(self.root), [MissingPair(1, postgres.parent.parent / "sqlite")])
+                self.add(service, "sqlite/0001_initial.sql")
+                self.assertEqual(check_repository(self.root), [])
 
     def test_every_conflicting_path_is_reported_and_renumbering_clears_it(self) -> None:
         shipped = self.add("crates/prism3d", "0043_accounts.sql")

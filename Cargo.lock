@@ -5292,6 +5292,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism3d-observations"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "prism3d-contracts",
+ "prism3d-snapshots",
+ "rusqlite",
+ "sea-query",
+ "sea-query-sqlx",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "test-support",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "prism3d-snapshots"
 version = "0.1.0"
 dependencies = [

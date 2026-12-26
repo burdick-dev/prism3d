@@ -77,7 +77,7 @@ and repeat with `HOST_TEST_ENGINE=postgres`. The suite uses real Host images,
 the SQLite Storage pin port, and **test-only** peer images, including an
 Observations inventory. It does not authorize production snapshots. [#613](https://github.com/burdick-dev/prism3d/issues/613)
 and [#620](https://github.com/burdick-dev/prism3d/issues/620) supply Observations
-and its archive inventory. [#604](https://github.com/burdick-dev/prism3d/issues/604)
+and its archive inventory. [#478](https://github.com/burdick-dev/prism3d/issues/478)
 tests installed recovery.
 
 ## Release custody and deferred cleanup
@@ -139,6 +139,7 @@ guard, original cut and release journal.
 | [Projects](../../apps/projects/service/src/library/accounting/snapshot.rs) | Every committed revision and retained private upload, including originals and decoded package parts. Resolve each digest once per location and verify the recorded size. Exclude unlinked writes and pending releases. |
 | [Filament](../../apps/filament/service/src/migrations/snapshot.rs) | Inventory, integration state, pending notices, history and identity counters. Identify the separate versioned catalog through recovery configuration. |
 | [Production](../../apps/production/service/src/store/snapshot.rs) | Queue, reservations, ordering and input preparation. Projects owns the bytes and reports them once; a queue reference does not authorize another copy. |
+| [Observations](../../observations/service/src/store/start.rs) | Installation history, source generations, series and ordered measurements. The captured view must match the admitted history. No managed archives exist in this schema; #620 adds their committed references. |
 
 Use `Config` (also exposed as `HostImage`) to declare the private staging
 directory, namespace and non-secret prerequisites. Machines and Projects use
@@ -173,6 +174,10 @@ does **not** contain unsaved files in an editable directory.
   partial work after failure.
 
 ### Evidence for release integration
+
+`cargo test --locked -p prism3d-observations --test snapshots` exercises the
+real Observations participant independently on both engines. This is not a
+replacement for the installed archive and recovery drill.
 
 Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots`
 and repeat with `MACHINES_TEST_ENGINE=postgres`. The [Workshop test](../../crates/prism3d/tests/installation_snapshots.rs)

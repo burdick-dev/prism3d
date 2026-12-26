@@ -155,6 +155,13 @@ proves that an attempted execution can release its input.
 
 [`observations::measurements_v1`](../../crates/contracts/src/observations/measurements_v1.rs) publishes separate submission, history, and recovery ports under [ADR 0013](../adr/0013-sampled-readings.md). [Measurement scope and recovery](observations-measurements-v1.md) specifies the authority and order rules. The separate [dryer inputs v1](observations-dryer-inputs-v1.md) preserves scoped, commit-ordered power and optional correlated energy evidence through outages and rebinding; it neither joins graphs nor gives a device control right. These are not [#613](https://github.com/prism3d-app/prism3d/issues/613)'s owner or database, [#589](https://github.com/prism3d-app/prism3d/issues/589)'s provider model, or [#590](https://github.com/prism3d-app/prism3d/issues/590)'s routing.
 
+## Observations capture v1
+
+[`observations::capture_v1`](../../crates/contracts/src/observations/capture_v1.rs)
+defines per-state capture settings and their impact. The [capture policy](observations-capture-v1.md)
+uses measurement identities and Host Admin authorization. Selection happens
+before optional recording; a selection is neither a receipt nor a live safety check.
+
 ## Storage managed objects v1
 
 [`storage::objects_v1`](../../crates/contracts/src/storage/objects_v1.rs) defines the owner-facing byte lifecycle in [ADR 0029](../adr/0029-managed-storage.md) for [#616](https://github.com/prism3d-app/prism3d/issues/616): exact placement reservation, staging and verification, publication of a readable reference, range reads, release and recovery. [Storage lifecycle and conformance](storage-objects-v1.md) specifies authority, retries, restore and pin semantics. It has no database/image operations; [snapshot pin and read](#installation-snapshots-v1) use a distinct scope. This is not #616's registry, credentials, migrations or adapters, #617's caller/move migration, or #618's quota or reclaim engine. It does not add a network API.

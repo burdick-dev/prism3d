@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::observations::measurements_v1::{
     CoverageGap, Finite, GapReason, HistoryPoint, HistorySlice, Observation, Quality, ReadError,
     Reading, Summary, TimeRange,
@@ -8,7 +9,7 @@ use prism3d_contracts::observations::measurements_v1::{
 /// Project one authorized series in observation-time and acceptance order.
 ///
 /// # Errors
-/// Returns `PointBudget` if the raw samples and outage spans do not all fit.
+/// Returns `PointBudget` if even the reduced graph and outage spans cannot fit.
 pub(crate) fn project(
     rows: Vec<Observation>,
     range: TimeRange,
@@ -37,18 +38,19 @@ pub(crate) fn project(
         record_outage(start, range.end());
     }
 
-    if rows.len() + gaps.len() > usize::try_from(budget.get()).unwrap_or(usize::MAX) {
-        return Err(ReadError::PointBudget);
-    }
+    let slots = usize::try_from(budget.get())
+        .unwrap_or(usize::MAX)
+        .checked_sub(gaps.len())
+        .ok_or(ReadError::PointBudget)?;
     Ok(HistorySlice {
         summary: summary(&rows),
-        points: rows.into_iter().map(HistoryPoint::Sample).collect(),
+        points: display(&rows, range, slots)?,
         gaps,
     })
 }
 
-fn summary(rows: &[Observation]) -> Option<Summary> {
-    let measured = rows.iter().filter_map(|row| match row.reading {
+fn measured(row: &Observation) -> Option<Finite> {
+    match row.reading {
         Reading::Available {
             quality: Quality::Measured,
             value,
@@ -59,7 +61,133 @@ fn summary(rows: &[Observation]) -> Option<Summary> {
             ..
         }
         | Reading::Unavailable => None,
+    }
+}
+
+enum Run<'a> {
+    Exact(&'a [Observation]),
+    Measured {
+        rows: &'a [Observation],
+        times: usize,
+    },
+}
+
+fn runs(rows: &[Observation]) -> impl Iterator<Item = Run<'_>> {
+    // Match Machines' graph break, not a capture or outage policy.
+    const MAX_STEP: TimeDelta = TimeDelta::seconds(150);
+    rows.chunk_by(|a, b| b.observed_at - a.observed_at <= MAX_STEP)
+        .flat_map(quality_runs)
+}
+
+// A timestamp containing an estimate or outage stays entirely raw: a
+// half-open mean cannot express the acceptance order within that instant.
+fn quality_runs(mut rows: &[Observation]) -> impl Iterator<Item = Run<'_>> {
+    let mut times = rows
+        .chunk_by(|a, b| a.observed_at == b.observed_at)
+        .peekable();
+    let eligible = |group: &&[Observation]| group.iter().all(|row| measured(row).is_some());
+    std::iter::from_fn(move || {
+        let first = times.next()?;
+        if !eligible(&first) {
+            return Some(Run::Exact(rows.split_off(..first.len())?));
+        }
+        let mut len = first.len();
+        let mut distinct = 1;
+        while let Some(group) = times.next_if(eligible) {
+            len += group.len();
+            distinct += 1;
+        }
+        Some(Run::Measured {
+            rows: rows.split_off(..len)?,
+            times: distinct,
+        })
+    })
+}
+
+fn display(
+    rows: &[Observation],
+    range: TimeRange,
+    slots: usize,
+) -> Result<Vec<HistoryPoint>, ReadError> {
+    if rows.len() <= slots {
+        return Ok(rows.iter().copied().map(HistoryPoint::Sample).collect());
+    }
+    // Only distinct timestamps can use separate slots in a measured run.
+    // Count the capacity up front so ties cannot starve an earlier run.
+    let (minimum, mut possible) = runs(rows).fold((0, 0), |(min, spare), run| match run {
+        Run::Exact(group) => (min + group.len(), spare),
+        Run::Measured { times, .. } => (min + 1, spare + (times - 1)),
     });
+    let mut extra = slots
+        .checked_sub(minimum)
+        .ok_or(ReadError::PointBudget)?
+        .min(possible);
+    let mut points = Vec::with_capacity(slots);
+    let mut offset = 0;
+    for run in runs(rows) {
+        match run {
+            Run::Exact(group) => {
+                points.extend(group.iter().copied().map(HistoryPoint::Sample));
+                offset += group.len();
+            }
+            Run::Measured { rows: group, times } => {
+                // Both factors are bounded by the graph input limit.
+                let share = (extra * (times - 1)).checked_div(possible).unwrap_or(0);
+                possible -= times - 1;
+                extra -= share;
+                for bucket in buckets(group, times, share + 1) {
+                    offset += bucket.len();
+                    let next = rows.get(offset).map_or(range.end(), |row| row.observed_at);
+                    points.push(point(bucket, next));
+                }
+            }
+        }
+    }
+    Ok(points)
+}
+
+fn buckets(
+    mut run: &[Observation],
+    mut times: usize,
+    slots: usize,
+) -> impl Iterator<Item = &[Observation]> {
+    let mut groups = run.chunk_by(|a, b| a.observed_at == b.observed_at);
+    (1..=slots).rev().map(move |remaining| {
+        let count = times.div_ceil(remaining);
+        let len = groups.by_ref().take(count).map(|group| group.len()).sum();
+        times -= count;
+        run.split_off(..len)
+            .expect("groups partition the measured run")
+    })
+}
+
+fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
+    let first = bucket.first().expect("display buckets are nonempty");
+    if bucket.len() == 1 {
+        return HistoryPoint::Sample(*first);
+    }
+    let last = bucket.last().expect("display buckets are nonempty");
+    // Include the final sample, but do not claim the silence after it.
+    // A following leap second can precede Chrono's next ordinary instant.
+    let end = last
+        .observed_at
+        .checked_add_signed(TimeDelta::nanoseconds(1))
+        .unwrap_or(next)
+        .min(next);
+    HistoryPoint::Mean {
+        over: TimeRange::new(first.observed_at, end).expect("the next timestamp is distinct"),
+        value: summary(bucket)
+            .expect("only measured samples are reduced")
+            .mean,
+        last_target: bucket.iter().rev().find_map(|row| match row.reading {
+            Reading::Available { target, .. } => target,
+            Reading::Unavailable => None,
+        }),
+    }
+}
+
+fn summary(rows: &[Observation]) -> Option<Summary> {
+    let measured = rows.iter().filter_map(measured);
     let mut values = measured.clone();
     let mut min = values.next()?;
     let mut max = min;
@@ -67,7 +195,7 @@ fn summary(rows: &[Observation]) -> Option<Summary> {
     for value in values {
         count = count
             .checked_add(1)
-            .expect("every sample fits the u32 budget");
+            .expect("the graph input limit fits u32");
         if value.get() < min.get() {
             min = value;
         }
@@ -111,6 +239,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    mod reduction;
 
     fn at(second: i64) -> DateTime<Utc> {
         DateTime::from_timestamp_secs(second).unwrap()

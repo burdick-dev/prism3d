@@ -67,7 +67,7 @@ printers-editor .printers-editor-dialog[open] {
 }
 
 printers-editor .printers-editor-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
 }
 
 printers-editor .printers-editor-panel-title,
@@ -265,7 +265,7 @@ printers-editor .printers-editor-pick-list {
   z-index: 2;
   top: 100%;
   padding: var(--space-6);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 
 printers-editor .printers-editor-option {

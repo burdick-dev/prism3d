@@ -52,6 +52,7 @@ printers-filament .printers-filament-band {
 }
 
 printers-filament .printers-filament-band.light {
+  /* allow-raw-color: textOn compares pure white (luminance 1) with --on-band-light over the reported color in both themes. */
   color: #fff;
 }
 
@@ -78,14 +79,14 @@ printers-filament .printers-filament-brand {
   display: inline-block;
   padding: var(--space-2) var(--space-6);
   border-radius: var(--radius-sm);
-  background: rgb(255 255 255 / 18%);
+  background: color-mix(in srgb, var(--on-scrim) 18%, transparent);
   color: inherit;
   font-size: 0.72rem;
   font-weight: 500;
 }
 
 printers-filament .printers-filament-brand.dark {
-  background: rgb(0 0 0 / 8%);
+  background: color-mix(in srgb, var(--on-band-light) 8%, transparent);
 }
 
 printers-filament .printers-filament-rows {

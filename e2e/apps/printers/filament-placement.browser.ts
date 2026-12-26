@@ -20,6 +20,36 @@ async function openSlot(page: Page) {
   return atlas.getByRole("region", { name: "Filament in External 1", exact: true });
 }
 
+for (const [colorScheme, color, text, wash] of [
+  ["light", "#0056B8", "rgb(255, 255, 255)", "color(srgb 1 0.992157 0.972549 / 0.18)"],
+  ["dark", "#F8F81C", "rgb(35, 38, 45)", "color(srgb 0.137255 0.14902 0.176471 / 0.08)"],
+  ["dark", null, "rgb(236, 238, 241)", "color(srgb 1 0.992157 0.972549 / 0.18)"],
+] as const) {
+  test(`filament title and brand for ${color ?? "unreported color"} in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const filament = {
+      brand: "Fixture Brand",
+      name: "PLA",
+      color_name: null,
+      id: null,
+      nozzle_min: null,
+      nozzle_max: null,
+      k: null,
+    };
+    await workshopApi(page, () => [
+      printer("atlas", "Atlas", {
+        slots: [{ index: 1, loaded: true, material: "PLA", color, external: true, holder: "external:1", filament }],
+      }),
+    ]);
+    await page.goto("/");
+    const details = await openSlot(page);
+    await expect(details.getByRole("heading")).toHaveCSS("color", text);
+    const brand = details.getByText(filament.brand, { exact: true });
+    await expect(brand).toHaveCSS("color", text);
+    await expect(brand).toHaveCSS("background-color", wash);
+  });
+}
+
 test("without Filament the real printer card keeps its slot details and makes no Filament requests", async ({
   page,
 }) => {

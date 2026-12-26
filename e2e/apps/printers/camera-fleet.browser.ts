@@ -6,6 +6,36 @@ const frame =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#655851"/><rect x="28" y="24" width="104" height="42" fill="#e1944d"/></svg>';
 const camera: Camera = { kind: "mjpeg", shown: "http://printer.invalid/camera" };
 
+for (const width of [1280, 390]) {
+  test(`camera notices keep a contrasting label on the danger fill across themes at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const atlas = printer("atlas", "Atlas", {
+      camera,
+      errors: [
+        {
+          message: "fixture.notice",
+          category: "camera",
+          level: "check",
+          place: "camera",
+          title: "Camera notice",
+          detail: "Check the camera",
+        },
+      ],
+    });
+    await workshopApi(page, () => [atlas], { layout: "cameras", liveFeeds: "paused" });
+    await page.goto("/");
+    const notice = page.getByRole("button", { name: "1 notice, Atlas" });
+    await expect(notice).toBeVisible();
+    // On phones the pill is painted inside a larger, transparent tap target.
+    const pill = width === 390 ? ({ pseudo: "before" } as const) : {};
+    await expect(notice).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(notice).toHaveCSS("background-color", "rgb(180, 35, 24)", pill);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(notice).toHaveCSS("color", "rgb(31, 36, 44)");
+    await expect(notice).toHaveCSS("background-color", "rgb(242, 128, 122)", pill);
+  });
+}
+
 async function openCameras(page: Page, liveFeeds: "limited" | "paused" = "limited", rotateLab = false) {
   const fleet = [
     printer("atlas", "Atlas", { camera, job_state: "printing", job_progress: 0.62, light_on: false }),

@@ -143,8 +143,8 @@ class PlaceForm extends LitElement {
       </button>`
           : nothing
       }
-      <button type="button" class="filament-inventory-pill pill secondary" ?disabled=${this.busy} @click=${this.close}>Cancel</button>
-      <button type="submit" class="filament-inventory-pill pill primary" ?disabled=${this.busy}>
+      <button type="button" data-action="secondary" ?disabled=${this.busy} @click=${this.close}>Cancel</button>
+      <button type="submit" data-action="primary" ?disabled=${this.busy}>
         ${this.busy ? "Saving…" : this.place ? "Save" : "Add place"}
       </button>
     </div>`;

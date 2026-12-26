@@ -84,7 +84,12 @@ test("cancelling a revision copy restores the device chooser and focuses its inv
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await screen.findByLabelText("Choose files");
   await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "From a saved revision" })),
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", {
+        name: "From a saved revision",
+        description: "Start a project or a new model from a file already in Library.",
+      }),
+    ),
   );
   expect(api.sent("POST", savedRevision)).toEqual([]);
 });

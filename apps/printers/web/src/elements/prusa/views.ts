@@ -167,8 +167,8 @@ export function editDialog(view: EditDialog) {
         ${editFields({ ...view, busy })}
         ${notice(feedback)}
         <div class="printers-prusa-dialog-actions">
-          <button type="button" class="secondary" ?disabled=${busy} @click=${cancel}>Cancel</button>
-          <button type="submit" ?disabled=${busy || !editChanges(printer, draft)}>${busy ? "Saving…" : "Save changes"}</button>
+          <button type="button" data-action="secondary" ?disabled=${busy} @click=${cancel}>Cancel</button>
+          <button type="submit" data-action="primary" ?disabled=${busy || !editChanges(printer, draft)}>${busy ? "Saving…" : "Save changes"}</button>
         </div>
       </form>
       ${
@@ -176,7 +176,7 @@ export function editDialog(view: EditDialog) {
           ? html`<button type="button" class="link danger printers-prusa-link" ?disabled=${busy}
           @click=${unlink}>Unlink Prusa Connect</button>`
           : printer.can_add_local === true
-            ? html`<button type="button" class="link printers-prusa-link" ?disabled=${busy}
+            ? html`<button type="button" class="printers-prusa-link" data-action="text" ?disabled=${busy}
             @click=${addLocal}>Add local connection</button>`
             : nothing
       }

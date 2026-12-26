@@ -69,6 +69,14 @@ export function checked(event: Event) {
   return event.currentTarget instanceof HTMLInputElement && event.currentTarget.checked;
 }
 
-export function button(label: string, action: (event: MouseEvent) => void, disabled = false, style = "secondary") {
-  return html`<button class=${`printers-editor-button pe-${style}`} type="button" ?disabled=${disabled} @click=${action}>${label}</button>`;
+export function button(
+  label: string,
+  action: (event: MouseEvent) => void,
+  disabled = false,
+  style: "primary" | "secondary" | "link" | "danger-link" = "secondary",
+) {
+  const variant = style === "link" ? "text" : style;
+  return html`<button type="button" data-action=${variant === "danger-link" ? nothing : variant}
+    class=${variant === "danger-link" ? "printers-editor-button pe-danger-link" : nothing}
+    ?disabled=${disabled} @click=${action}>${label}</button>`;
 }

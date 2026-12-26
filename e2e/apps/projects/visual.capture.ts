@@ -148,13 +148,20 @@ test("capture the ways to add files to the Library", async ({ page }, info) => {
   const choose = page.getByRole("button", { name: "Choose files" });
   await expect(choose).toBeVisible();
   const element = `${root}/elements/import-project`;
-  const sources = [`${element}/import-project.ts`, `${element}/import-project.css`, `${root}/intake/ui.ts`, shared];
+  const sources = [
+    `${element}/import-project.ts`,
+    `${element}/import-project.css`,
+    `${root}/intake/device-picker.ts`,
+    `${root}/intake/inbox-picker.ts`,
+    "shared/web/action.css",
+    shared,
+  ];
   const panel = (label: string) => page.locator("projects-import-project .card").filter({ hasText: label });
   await capture(page, info, "add-to-library", {
     "device-panel": { locator: panel("From this device"), sources },
     "drop-zone": {
       locator: page.locator(".projects-import-project-drop-zone"),
-      sources: [`${root}/intake/device-picker.ts`, ...sources],
+      sources,
     },
     "choose-files": { locator: choose, sources },
     "choose-inbox": { locator: page.getByRole("button", { name: "Choose from Inbox" }), sources },

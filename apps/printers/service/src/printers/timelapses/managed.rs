@@ -18,11 +18,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::MAX_VIDEO;
-use crate::database::{Pool, Transaction};
+use crate::database::{MACHINES, Pool, Transaction};
 pub(super) use store::lock_render;
-
-// Stable within a Storage installation, independent of every job and printer.
-const MACHINES: Uuid = Uuid::from_u128(0x9eb4a214_7070_4fa8_85a2_d71d92d9c7ef);
 
 /// A release-scoped capability, never a clip ID, user credential or saved grant.
 pub struct ClipStorage {

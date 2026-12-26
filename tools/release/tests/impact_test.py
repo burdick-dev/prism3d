@@ -50,6 +50,7 @@ class ImpactTest(unittest.TestCase):
             "crates/home-assistant/src/observations.rs",
             "storage/service/migrations/postgres/0001_local_locations.sql",
             "shared/http/src/lib.rs",
+            "shared/snapshots/src/lib.rs",
             "shared/web/foundation-tokens.css",
             "Cargo.lock",
             "bun.lock",

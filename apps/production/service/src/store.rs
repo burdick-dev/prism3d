@@ -1,5 +1,6 @@
 mod preparation;
 mod queue;
+mod snapshot;
 
 use std::{path::Path, time::Duration};
 
@@ -12,6 +13,8 @@ pub use preparation::{PreparationError, RequestInputRecovery};
 pub use queue::Entry;
 
 const DATABASE_WAIT: Duration = Duration::from_secs(5);
+static POSTGRES: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/postgres");
+static SQLITE: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/sqlite");
 
 /// The Production owner's database, never a peer's pool.
 #[derive(Clone)]
@@ -88,7 +91,7 @@ impl Store {
         if !dedicated {
             return Err(StartError::NotDedicated);
         }
-        sqlx::migrate!("./migrations/postgres")
+        POSTGRES
             .run(&mut *connection)
             .await
             .map_err(StartError::Migrate)?;
@@ -137,7 +140,7 @@ impl Store {
         if journal != "wal" {
             return Err(StartError::JournalMode);
         }
-        sqlx::migrate!("./migrations/sqlite")
+        SQLITE
             .run(&mut *connection)
             .await
             .map_err(StartError::Migrate)?;

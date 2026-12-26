@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use prism3d_contracts::storage::objects_v1::{
     Content, LocationId, ObjectId, ObjectRef, ReleaseRequest, VERSION, WriteRequest,
 };
-use sea_query::{Expr, ExprTrait, LockType, NullOrdering, OnConflict, Order, Query, Returning};
+use sea_query::{
+    Expr, ExprTrait, LockType, NullOrdering, OnConflict, Order, Query, Returning, SelectStatement,
+};
 use uuid::Uuid;
 
 use super::{BindError, Error, ManagedStorage};
@@ -19,7 +21,14 @@ const SETTINGS: &str = "project_storage_settings";
 const LOCATIONS: &str = "project_storage_locations";
 
 // Even a release journal INSERT binds at most three values per digest.
-const DIGEST_BATCH: usize = 256;
+pub(in crate::library) const DIGEST_BATCH: usize = 256;
+
+pub(in crate::library) fn binding() -> SelectStatement {
+    Query::select()
+        .columns(["lineage", "contract_version"])
+        .from(MANAGED_STORAGE)
+        .take()
+}
 
 pub(super) async fn bind(pool: &Pool, storage: Option<&ManagedStorage>) -> Result<(), BindError> {
     let lineage = storage.map(|storage| storage.lineage);
@@ -28,11 +37,7 @@ pub(super) async fn bind(pool: &Pool, storage: Option<&ManagedStorage>) -> Resul
     if let Some(lineage) = lineage {
         bind_lineage(&mut tx, lineage).await?;
     }
-    let query = Query::select()
-        .columns(["lineage", "contract_version"])
-        .from(MANAGED_STORAGE)
-        .take();
-    let saved: Option<(Uuid, i32)> = query_tx!(&mut tx, query, query_as_with, fetch_optional)?;
+    let saved: Option<(Uuid, i32)> = query_tx!(&mut tx, binding(), query_as_with, fetch_optional)?;
     if saved != lineage.map(|id| (id, i32::from(VERSION))) {
         return Err(BindError::History);
     }
@@ -241,6 +246,25 @@ fn requested_digests(keys: &[BlobKey]) -> Expr {
     Expr::col("digest").is_in(keys.iter().map(|key| key.bytes().to_vec()))
 }
 
+pub(in crate::library) fn published(location: LocationId, keys: &[BlobKey]) -> SelectStatement {
+    Query::select()
+        .columns(["digest", "size", "object_id"])
+        .from(OBJECTS)
+        .and_where(Expr::col("location_id").eq(Uuid::from(location)))
+        .and_where(requested_digests(keys))
+        .and_where(Expr::col("object_id").is_not_null())
+        .take()
+}
+
+pub(in crate::library) fn publication(
+    (digest, size, object): (Vec<u8>, i64, Uuid),
+) -> Result<ObjectRef, Error> {
+    Ok(ObjectRef {
+        object: object.into(),
+        content: stored_content(digest, size)?,
+    })
+}
+
 pub(super) async fn parts(
     pool: &Pool,
     location: LocationId,
@@ -252,23 +276,11 @@ pub(super) async fn parts(
     let mut tx = pool.read().await?;
     let mut parts = BTreeMap::new();
     for batch in keys.chunks(DIGEST_BATCH) {
-        let query = Query::select()
-            .columns(["digest", "size", "object_id"])
-            .from(OBJECTS)
-            .and_where(Expr::col("location_id").eq(Uuid::from(location)))
-            .and_where(requested_digests(batch))
-            .and_where(Expr::col("object_id").is_not_null())
-            .take();
-        let rows: Vec<(Vec<u8>, i64, Uuid)> = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
-        for (digest, size, object) in rows {
-            let content = stored_content(digest, size)?;
-            parts.insert(
-                content.sha256,
-                ObjectRef {
-                    object: object.into(),
-                    content,
-                },
-            );
+        let query = published(location, batch);
+        let rows = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
+        for row in rows {
+            let reference = publication(row)?;
+            parts.insert(reference.content.sha256, reference);
         }
     }
     tx.commit().await?;

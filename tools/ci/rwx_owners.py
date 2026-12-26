@@ -29,6 +29,7 @@ RUST_INPUTS = [
     "host/service",
     "storage/service",
     "shared/http",
+    "shared/snapshots",
     "shared/home-assistant",
     "e2e/fixtures/inbox",
 ]

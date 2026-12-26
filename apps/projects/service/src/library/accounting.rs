@@ -1,6 +1,7 @@
 //! Referenced payloads, not disk space or a deletion plan. Projects store
 //! originals and decoded package parts in the same per-location namespace.
 mod removal;
+mod snapshot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +20,7 @@ use crate::Profile;
 use crate::database::{Pool, Transaction, query_tx};
 use crate::three_mf::{BlobKey, Manifest};
 pub use removal::{Blocker, Preview, Removal, preview};
+pub(crate) use snapshot::snapshot;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -166,18 +168,34 @@ async fn inventory_at(
     revisions: Option<SelectStatement>,
     artifact: Option<Uuid>,
 ) -> Result<Inventory, Error> {
-    let artifacts = Query::select()
-        .columns(["original", "manifest", "manifest_sha256"])
-        .expr(Expr::val(false))
-        .expr(matches_id(Expr::col("id"), artifact))
-        .from("project_artifacts")
+    let artifacts = artifact_inputs(artifact)
         .and_where(Expr::col("location_id").is_in(locations.iter().copied()))
         .take();
     let selected = revisions.map_or_else(
         || Expr::val(false),
         |revisions| Expr::col(("r", "id")).in_subquery(revisions),
     );
-    let query = Query::select()
+    let query = revision_inputs(selected)
+        .and_where(Expr::col(("p", "location_id")).is_in(locations.iter().copied()))
+        .union(UnionType::All, artifacts)
+        .take();
+    let rows = query_tx!(tx, query, query_as_with, fetch);
+    Inventory::read(rows).await
+}
+
+fn artifact_inputs(artifact: Option<Uuid>) -> SelectStatement {
+    Query::select()
+        .columns(["original", "manifest", "manifest_sha256"])
+        .expr_as(Expr::val(false), "in_branch")
+        .expr_as(matches_id(Expr::col("id"), artifact), "selected")
+        .from("project_artifacts")
+        .and_where(Expr::col("location_id").is_not_null())
+        .take()
+}
+
+fn revision_inputs(selected: Expr) -> SelectStatement {
+    // Keep broken parent links visible to a full installation inventory.
+    Query::select()
         .columns([
             ("r", "original"),
             ("r", "manifest"),
@@ -185,24 +203,20 @@ async fn inventory_at(
         ])
         .expr_as(Expr::val(false), "in_branch")
         .expr_as(selected, "selected")
-        .from_as("projects", "p")
+        .from_as("project_file_revisions", "r")
         .join_as(
-            JoinType::InnerJoin,
+            JoinType::LeftJoin,
             "project_files",
             "f",
-            Expr::col(("f", "project_id")).equals(("p", "id")),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            "project_file_revisions",
-            "r",
             Expr::col(("r", "file_id")).equals(("f", "id")),
         )
-        .and_where(Expr::col(("p", "location_id")).is_in(locations.iter().copied()))
-        .union(UnionType::All, artifacts)
-        .take();
-    let rows = query_tx!(tx, query, query_as_with, fetch);
-    Inventory::read(rows).await
+        .join_as(
+            JoinType::LeftJoin,
+            "projects",
+            "p",
+            Expr::col(("f", "project_id")).equals(("p", "id")),
+        )
+        .take()
 }
 
 /// The blobs that no revision or upload at these locations uses. The caller must

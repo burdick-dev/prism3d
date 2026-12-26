@@ -11,6 +11,7 @@ rules:
       include:
         - "**/library/storage.rs"
         - "**/library/storage/filesystem.rs"
+        - "shared/snapshots/src/**"
         - "storage/service/src/**"
     pattern-either:
       - patterns:

@@ -221,7 +221,7 @@ impl Fixture {
             },
             host: HostImage {
                 namespace: id(1).into(),
-                directory: self.directory.path().to_owned(),
+                directory: self.directory.path().canonicalize().unwrap(),
                 requirements: vec![
                     ExternalRequirement::Key(id(10).into()),
                     ExternalRequirement::Data(id(11).into()),

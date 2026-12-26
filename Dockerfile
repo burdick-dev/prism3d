@@ -17,7 +17,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p printer-service -p production-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts; \
+    cargo clean --release -p prism3d -p printer-service -p production-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-contracts -p prism3d-snapshots; \
     rm -r crates host apps shared storage
 
 # Cargo parses every workspace member even when building only one service.
@@ -33,9 +33,9 @@ RUN set -eu; \
 # Select the same packages as the dependency build to preserve Cargo's feature
 # resolution. --bin needs only that service's sources and the shared libraries.
 FROM rust-source AS printer-rust
-COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=host/service/tests --exclude=apps/*/service/tests --exclude=storage/service/tests \
+COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=host/service/tests --exclude=apps/*/service/tests --exclude=storage/service/tests --exclude=shared/snapshots/tests \
     crates/prism3d crates/host-db crates/identity crates/ai crates/home-assistant crates/filament apps/filament/service crates/contracts \
-    host/service apps/printers/service apps/production/service shared/http shared/home-assistant storage/service ./
+    host/service apps/printers/service apps/production/service shared/http shared/home-assistant shared/snapshots storage/service ./
 # Use the release build's version in the host as well as in About. Never trust
 # a browser-supplied version, or use the workspace crate version for updates.
 ARG VITE_PRISM3D_VERSION
@@ -43,25 +43,25 @@ ARG VITE_PRISM3D_PUBLISHED
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust
-COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=apps/filament/service/tests --exclude=storage/service/tests \
+COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=apps/filament/service/tests --exclude=storage/service/tests --exclude=shared/snapshots/tests \
     apps/filament/service crates/host-db crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
-    host/service shared/http shared/home-assistant storage/service ./
+    host/service shared/http shared/home-assistant shared/snapshots storage/service ./
 ARG VITE_PRISM3D_VERSION
 ARG VITE_PRISM3D_PUBLISHED
 RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
 
 # Projects enables another rustls provider. Keep its feature set separate.
 FROM rust-source AS project-rust
-COPY --parents --exclude=apps/projects/service/tests --exclude=crates/contracts/tests --exclude=storage/service/tests \
-    apps/projects/service crates/contracts storage/service ./
+COPY --parents --exclude=apps/projects/service/tests --exclude=crates/contracts/tests --exclude=storage/service/tests --exclude=shared/snapshots/tests \
+    apps/projects/service crates/contracts shared/snapshots storage/service ./
 RUN cargo build --release --locked -p project-service
 
 # Cargo examples also build Host's development dependencies, including Storage
 # and test-support, which embeds the Machines PostgreSQL migrations.
 FROM rust-source AS projects-fixture-rust
-COPY --parents --exclude=crates/*/tests --exclude=host/service/tests --exclude=storage/service/tests \
+COPY --parents --exclude=crates/*/tests --exclude=host/service/tests --exclude=storage/service/tests --exclude=shared/snapshots/tests \
     crates/host-db crates/identity crates/ai crates/home-assistant crates/filament crates/contracts crates/test-support \
-    host/service shared/http shared/home-assistant storage/service apps/printers/service/migrations/postgres ./
+    host/service shared/http shared/home-assistant shared/snapshots storage/service apps/printers/service/migrations/postgres ./
 RUN cargo build --release --locked -p prism3d-host --example projects_host
 
 # Match the runtime COPY instructions below. --link makes each executable an

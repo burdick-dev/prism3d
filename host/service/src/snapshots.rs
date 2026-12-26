@@ -40,22 +40,7 @@ pub trait Deployment: Send + Sync + 'static {
     ) -> Operation<'a, Self::Cut>;
 }
 
-/// A registered owner that is down stays registered with an unavailable port.
-pub struct Participant {
-    pub owner: RegisteredOwner,
-    pub port: Arc<dyn SnapshotOwner>,
-    pub issuer: ScopeIssuer<OwnerScope>,
-}
-
-impl Participant {
-    fn grant(&self, key: SnapshotKey, action: OwnerAction) -> Grant<OwnerScope> {
-        self.issuer.issue(OwnerScope {
-            key,
-            owner: self.owner.namespace,
-            action,
-        })
-    }
-}
+pub use prism3d_snapshots::{Config as HostImage, Participant};
 
 /// Storage has separate audiences for its database image and pin custody.
 pub struct Pins {
@@ -67,12 +52,10 @@ pub struct Pins {
 /// others are private ports, never handles to peer databases.
 pub struct Registration {
     pub release: Release,
-    pub host: image::HostImage,
+    pub host: HostImage,
     pub peers: Vec<Participant>,
     pub pins: Pins,
 }
-
-pub use image::HostImage;
 
 pub struct Coordinator<D> {
     pool: HostPool,
@@ -104,7 +87,7 @@ impl<D: Deployment> Coordinator<D> {
             mut peers,
             pins,
         } = registration;
-        peers.push(host.participant(pool.clone()));
+        peers.push(image::participant(&pool, host));
         peers.sort_by_key(|p| Uuid::from(p.owner.namespace));
         let roster: Vec<_> = peers.iter().map(|p| p.owner).collect();
         let modules: std::collections::HashSet<_> = roster.iter().map(|r| r.module).collect();

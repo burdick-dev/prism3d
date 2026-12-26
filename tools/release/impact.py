@@ -42,6 +42,7 @@ SHARED_TREES = (
     "crates/ai/",
     "crates/home-assistant/",
     "shared/http/",
+    "shared/snapshots/",
     "shared/home-assistant/",
     "shared/web/",
 )

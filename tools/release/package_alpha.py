@@ -16,10 +16,12 @@ from typing import Any
 
 from tools import process
 from tools.process import ToolError
+from tools.release import products
 from tools.release.calver import alpha_key
+from tools.release.products import ALL
 
-REGISTRY = "ghcr.io/burdick-dev"
-SOURCE = "https://github.com/burdick-dev/prism3d"
+REGISTRY = products.REGISTRY
+SOURCE = products.SOURCE
 KUBERNETES = "1.33.0"
 SITE = "publicUrl=https://check.invalid,existingSecret=check-auth"
 
@@ -29,7 +31,8 @@ class Reason(enum.Enum):
 
     USAGE = "usage: python3 -m tools.release.package_alpha VERSION OUT_DIR [INPUT_ROOT]"
     NOT_AN_ALPHA_VERSION = "expected a calendar alpha version such as 2026.12.0-alpha.1"
-    MISSING_CHART = "missing workshop chart"
+    INVALID_SELECTION = "expected known release units including at least one application"
+    MISSING_CHART = "missing selected chart"
     WRONG_YQ = "requires mikefarah/yq v4"
     UNSAFE_OUTPUT = "expected a private output directory"
     OUTPUT_NOT_EMPTY = "output directory must be empty"
@@ -173,14 +176,9 @@ def parse_version(text: str) -> str:
     return text
 
 
-def images(version: str) -> dict[str, str]:
+def images(version: str, units: frozenset[str] = ALL) -> dict[str, str]:
     """Return the published image each staged file must name."""
-    return {
-        "PRINTER": f"{REGISTRY}/prism3d:{version}",
-        "FILAMENT": f"{REGISTRY}/prism3d-filament:{version}",
-        "PROJECTS": f"{REGISTRY}/prism3d-projects:{version}",
-        "USB": f"{REGISTRY}/prism3d-usb:{version}",
-    }
+    return {image.variable: image.reference(version) for image in products.images(units)}
 
 
 def overlays(bundle: Bundle) -> list[str]:
@@ -253,7 +251,7 @@ def edit_yaml(path: Path, expression: str, env: Mapping[str, str]) -> None:
 def package_chart(chart: Chart, version: str, root: Path, work: Path, dist: Path, env: Mapping[str, str]) -> None:
     """Stage one chart, point it at the published images, package it and render the archive."""
     staged = work / chart.name
-    archive = dist / f"{chart.name}-{version}.tgz"
+    archive = dist / products.chart_archive(chart.name, version)
     stage_files(root / "deploy" / "charts" / chart.source, staged, ("Chart.yaml", "values.yaml", *chart.files))
     edit_yaml(staged / "Chart.yaml", f'.annotations."org.opencontainers.image.source" = "{SOURCE}"', env)
     if chart.images:
@@ -332,7 +330,7 @@ def verify_bundle_archive(stage: Path, files: Sequence[str], archive: Path) -> N
 def package_compose(bundle: Bundle, version: str, root: Path, work: Path, dist: Path, env: Mapping[str, str]) -> None:
     """Stage one Compose download, point it at the published images, archive it and render it."""
     stage = work / f"{bundle.product}-compose"
-    archive = dist / f"{bundle.product}-compose-{version}.tar.gz"
+    archive = dist / products.compose_archive(bundle.product, version)
     stage_files(root, stage, bundle.files)
     for name, expression in bundle.edits.items():
         edit_yaml(stage / name, expression, env)
@@ -356,15 +354,21 @@ def private_output(text: str) -> Path:
     return out
 
 
-def package(version_text: str, out_text: str, root_text: str = ".") -> None:
-    """Stage every chart and Compose download for a version into an empty output directory."""
+def package(version_text: str, out_text: str, root_text: str = ".", units: frozenset[str] = ALL) -> None:
+    """Stage only the selected charts and Compose downloads into an empty output directory."""
     version = parse_version(version_text)
+    if not products.valid_selection(units):
+        raise PackagingError(Reason.INVALID_SELECTION)
     root = Path(os.path.realpath(root_text))
-    if not (root / "deploy" / "charts" / "prism3d" / "Chart.yaml").is_file():
-        raise PackagingError(Reason.MISSING_CHART, str(root / "deploy" / "charts"))
+    charts = [chart for chart in CHARTS if chart.name in products.charts(units)]
+    bundles = [bundle for bundle in BUNDLES if bundle.product in products.bundles(units)]
+    for chart in charts:
+        path = root / "deploy" / "charts" / chart.source / "Chart.yaml"
+        if not path.is_file():
+            raise PackagingError(Reason.MISSING_CHART, str(path))
     if not re.search(r"mikefarah.*yq.*version v4\.", process.output(["yq", "--version"])):
         raise PackagingError(Reason.WRONG_YQ)
-    env = {**os.environ, "LC_ALL": "C", "KUBECONFIG": "/dev/null", "COPYFILE_DISABLE": "1", **images(version)}
+    env = {**os.environ, "LC_ALL": "C", "KUBECONFIG": "/dev/null", "COPYFILE_DISABLE": "1", **images(version, units)}
     env.pop("TAR_OPTIONS", None)
     previous = os.umask(0o077)
     try:
@@ -373,12 +377,14 @@ def package(version_text: str, out_text: str, root_text: str = ".") -> None:
             work = Path(stage)
             dist = work / "dist"
             dist.mkdir()
-            for chart in CHARTS:
+            for chart in charts:
                 package_chart(chart, version, root, work, dist, env)
-            for bundle in BUNDLES:
+            for bundle in bundles:
                 package_compose(bundle, version, root, work, dist, env)
-            (dist / "SHA256SUMS").write_text(checksum_lines(list(dist.iterdir())))
-            for path in dist.iterdir():
+            archives = [dist / name for name in products.archives(version, units)]
+            checksums = dist / "SHA256SUMS"
+            checksums.write_text(checksum_lines(archives))
+            for path in [*archives, checksums]:
                 path.rename(out / path.name)
     finally:
         os.umask(previous)
@@ -390,7 +396,7 @@ def main(argv: Sequence[str]) -> int:
     def task() -> None:
         if len(argv) not in (2, 3):
             raise PackagingError(Reason.USAGE)
-        package(*argv)
+        package(argv[0], argv[1], argv[2] if len(argv) == 3 else ".")
 
     return process.exit_status(task)
 

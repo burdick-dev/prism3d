@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Library } from "../../../apps/printers/web/src/elements/timelapses/library";
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
-import { checkComponent } from "../figma/check";
+import { checkComponent, verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
 import { cards, openFleet } from "./figma-fleet";
 import { card, workshopApi } from "./workshop-fixture";
@@ -181,3 +181,5 @@ test("timelapse printer filters distinguish selected and unselected chips", asyn
     ],
   });
 });
+
+test("Printers agrees with the Figma difference budget", verifyBudget);

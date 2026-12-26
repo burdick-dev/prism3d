@@ -180,7 +180,8 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
     """Select the narrowest checks that can verify a changed boundary."""
     published = frozenset(publication_owners(path, consumers))
     if published:
-        return Selection(web=published, browser=published, composed=COMPOSED_BACKENDS)
+        inventory = {"printers"} if path == "apps/production/web/manifest.json" else set()
+        return Selection(web=published, browser=published | inventory, composed=COMPOSED_BACKENDS)
     modules = module_owners(path)
     if modules is not None:
         if not modules:

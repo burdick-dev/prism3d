@@ -14,6 +14,10 @@ const budget = readFileSync(new URL("./ratchet.txt", import.meta.url), "utf8")
   .split("\n")
   .filter((line) => line.startsWith(`${owner}-`));
 
+// Each owner finishes with an explicit budget test. If a scenario fails, skip that
+// test rather than reporting the discarded worker's missing measurements as fixes.
+test.describe.configure({ mode: "serial" });
+
 test.beforeEach(async ({ page, baseURL }) => {
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort(),
@@ -28,7 +32,7 @@ function publications(app: string): string[] {
   return readAppManifest(manifest).elements.map(({ tag }) => tag);
 }
 
-test.afterAll(() => {
+export function verifyBudget() {
   if (!owner) throw new Error("Missing app selection");
   const unmapped = publications(owner).filter((tag) => !elements.has(tag));
   console.log(`Unmapped ${owner} publications: ${unmapped.join(", ")}`);
@@ -50,7 +54,7 @@ test.afterAll(() => {
     added: [],
     stale: [],
   });
-});
+}
 
 function measurement(name: string, id: string) {
   if (name !== "Field" && name !== "Checkbox") return id;
@@ -77,7 +81,12 @@ async function settle(page: Page) {
     if (document.getElementById("figma-motion")) return;
     const style = document.createElement("style");
     style.id = "figma-motion";
-    style.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+    // Chromium otherwise rounds each glyph advance differently on Linux and macOS.
+    style.textContent = `*, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+      text-rendering: geometricPrecision !important;
+    }`;
     document.head.append(style);
     await document.fonts.load('16px "Figtree Variable"');
     await document.fonts.ready;

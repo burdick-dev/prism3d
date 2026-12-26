@@ -13,6 +13,7 @@ function colors(group: object, prefix = ""): string[] {
 function probes() {
   const properties = new Map<string, string>();
   const names = new Map<string, string>();
+  const alternate = new Map<string, string>();
   colors(tokens.color).forEach((key, i) => {
     const color = `rgb(71, 93, ${i})`;
     properties.set(key, color);
@@ -26,14 +27,18 @@ function probes() {
       const size = 19 + i;
       const line = 30 + i;
       properties.set(key, `italic ${weight} ${size}px/${line}px Probe${i}`);
-      names.set(`italic ${weight} ${size}px ${line}px Probe${i}`, key);
+      alternate.set(key, `normal ${weight + 100} ${size + 1}px/${line + 1}px Second${i}`);
+      const first = `italic ${weight} ${size}px ${line}px Probe${i}`;
+      const second = `normal ${weight + 100} ${size + 1}px ${line + 1}px Second${i}`;
+      names.set(`${first}|${second}`, key);
     });
-  const rules = Array.from(properties, ([key, value]) => `${key}:${value}!important;`).join("");
+  const rules = (map: Map<string, string>) =>
+    `:root{${Array.from(map, ([key, value]) => `${key}:${value}!important;`).join("")}}`;
   names.set("rgba(0, 0, 0, 0)", "none");
-  return { css: `:root{${rules}}`, names };
+  return { css: rules(properties), second: rules(alternate), names };
 }
 
-const { css, names } = probes();
+const { css, second, names } = probes();
 const color = (value: string) => names.get(value) ?? value;
 const gap = (value: string) => (value === "normal" ? "0px" : value);
 
@@ -44,6 +49,7 @@ function stroke(borders: readonly string[], widths: readonly string[]) {
 
 interface Probe {
   readonly css: string;
+  readonly second: string;
   readonly part: string;
   readonly tag: string;
   readonly pseudo: string | null;
@@ -51,7 +57,7 @@ interface Probe {
 }
 
 // Runs inside Chromium, so all inputs apart from the DOM come from the argument.
-function readStyles(target: HTMLElement | SVGElement, { css, part, tag, pseudo, useLabel }: Probe) {
+function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, pseudo, useLabel }: Probe) {
   if (!target.closest(tag)) throw new Error(`Control is not in ${tag}`);
   // Labelled native controls expose their label, not the template's DOM structure.
   let node = target;
@@ -80,7 +86,7 @@ function readStyles(target: HTMLElement | SVGElement, { css, part, tag, pseudo, 
   probe.textContent = css;
   document.head.append(probe);
   try {
-    return {
+    const first = {
       ...geometry,
       fill: style.backgroundColor,
       strokes: [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor],
@@ -88,9 +94,12 @@ function readStyles(target: HTMLElement | SVGElement, { css, part, tag, pseudo, 
       outlineStyle: style.outlineStyle,
       ring: style.outlineColor,
       foreground: style.color,
-      probed: font(),
       original,
     };
+    // A literal longhand may happen to equal the first probe (notably italic).
+    const signature = font();
+    probe.textContent = second;
+    return { ...first, probed: `${signature}|${font()}` };
   } finally {
     probe.remove();
   }
@@ -100,6 +109,7 @@ export async function measure(locator: Locator, part: string, tag: string) {
   const pseudo = part === "knob" ? (tag === "printers-settings" ? "::before" : "::after") : null;
   const facts = await locator.evaluate(readStyles, {
     css,
+    second,
     part,
     tag,
     pseudo,

@@ -1,5 +1,6 @@
 import { test } from "@playwright/test";
 import { places } from "../../../apps/filament/web/src/places/__tests__/answers";
+import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
 import { fixture, json } from "./api";
 
@@ -26,3 +27,5 @@ test("Filament place controls match the Figma components", async ({ context, pag
     ],
   });
 });
+
+test("Filament agrees with the Figma difference budget", verifyBudget);

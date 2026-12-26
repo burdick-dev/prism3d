@@ -1,5 +1,6 @@
 import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
 import type { Project } from "../../../apps/projects/web/src/screen/library";
+import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
 import { answerRead, importHeaders, libraryApi, test } from "./fixtures";
 
@@ -78,3 +79,5 @@ test("Project file filters, snapshot controls and file type match the Figma comp
     badge: page.getByText("3MF", { exact: true }),
   });
 });
+
+test("Projects agrees with the Figma difference budget", verifyBudget);

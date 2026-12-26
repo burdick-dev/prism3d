@@ -272,6 +272,7 @@ class Changes(unittest.TestCase):
             self.assertFalse(plan.visual)
             self.assertEqual(plan.web, set())
         self.assertEqual(self.plan("e2e/apps/help/figma.browser.ts").browser, {"help"})
+        self.assertEqual(self.plan("apps/production/web/manifest.json").browser, {"production", "printers"})
 
     def test_help_pages_and_images_check_links_and_build_only_their_own_publications(self) -> None:
         for app in APPS:

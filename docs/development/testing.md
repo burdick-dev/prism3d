@@ -224,6 +224,12 @@ printer cards have no summary readings, so neither summary tile is mapped. The b
 native checkbox's tick. An input with no wrapping label has no group to measure; an ARIA name
 alone has no text layer. These parts are reported, not replaced by test markup.
 
+Only in the isolated test document, the suite requests reduced motion, disables animations and
+transitions, waits for bundled Figtree and sets `text-rendering: geometricPrecision` on elements
+and their pseudo-elements. Text-sized controls are measured with unhinted glyph advances so
+the same CSS does not acquire different widths on Linux and macOS. A fixed Figma width is
+still compared even when the control sizes itself to its text.
+
 The [measurement](../../e2e/apps/figma/measure.ts) takes geometry before substituting distinct colors
 and font shorthands for all tokens, then removes the probe. The [comparison](../../e2e/apps/figma/compare.ts)
 requires the same token, checks all padding sides, gap and corner radius in CSS pixels without

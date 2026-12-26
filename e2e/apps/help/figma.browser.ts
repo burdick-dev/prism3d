@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { verifyBudget } from "../figma/check";
 import { compare } from "../figma/compare";
 import { checkControls } from "../figma/controls";
 import { measure } from "../figma/measure";
@@ -44,4 +45,14 @@ test("equal-valued colors and type shorthands do not stand in for one another", 
     { property: "text", design: "--type-body", actual: "--type-body-strong" },
   ]);
   expect(compare({ fill: "status/failed", text: "Body strong" }, facts)).toEqual([]);
+  await control.evaluate((node) => {
+    if (node instanceof HTMLElement) node.style.fontStyle = "italic";
+  });
+  const override = await measure(control, "label", "help-library");
+  if (!override) throw new Error("Missing field");
+  expect(compare({ fill: "status/failed", text: "Body strong" }, override).map(({ property }) => property)).toEqual([
+    "text",
+  ]);
 });
+
+test("Help agrees with the Figma difference budget", verifyBudget);

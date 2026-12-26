@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { SettingsRoute } from "../../../shared/web/src/settings";
+import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
 import { openSettings } from "./fixture";
 
@@ -89,3 +90,5 @@ test("the sensor picker matches both Figma chip selections", async ({ page }) =>
     ],
   });
 });
+
+test("Settings agrees with the Figma difference budget", verifyBudget);

@@ -1,9 +1,10 @@
 use prism3d_contracts::storage::objects_v1::{
-    ByteStream, Content, LocationId, Operation, WriteRequest,
+    ByteStream, Content, LocationId, Operation, OwnerId, WriteRequest,
 };
 use prism3d_storage::registry::LocalRegistry;
 use prism3d_storage::registry::{
-    PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit,
+    PlacementPolicy, PolicySubject, TierPreview, TierTransition, TierTrigger, TierUnit,
+    TransferRequest, TransferStatus,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
@@ -112,67 +113,70 @@ async fn tiering_preview_checks_bucket_custody_and_budget_without_uploading() {
     .await;
 }
 
-#[tokio::test]
-async fn transfer_verification_reopens_the_same_bucket_candidate_after_restart() {
+async fn bucket_copy(fixture: &Fixture, bucket: &BucketFixture) -> (OwnerId, TransferRequest) {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use prism3d_storage::registry::{PolicySubject, TransferRequest, TransferStatus};
+    let (registry, destination) = registry(fixture, bucket, TEST_BUDGET).await;
+    let source = registry
+        .register(super::super::ROOT, "Local")
+        .await
+        .unwrap()
+        .id;
+    let (issuer, audience) = bind_caller_audience();
+    let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+    let policy = PlacementPolicy {
+        initial: source,
+        transition: Some(TierTransition {
+            destination,
+            trigger: TierTrigger::Age(Duration::ZERO),
+        }),
+    };
+    let saved = registry
+        .admin(&Host(audience))
+        .save_policy(&caller, None, "Cold", policy)
+        .await
+        .unwrap();
+    let owner = Uuid::new_v4().into();
+    let (grant, access) = bind_owner(owner);
+    let objects = registry.objects(access);
+    let key = PolicySubject(Uuid::new_v4());
+    let assignment = objects
+        .assign_policy(&grant, key, None, saved.version)
+        .await
+        .unwrap();
+    let write = request(source, FULL_BUCKET);
+    objects.reserve(&grant, write).await.unwrap();
+    objects
+        .stage(&grant, write.id, &mut Slice(FULL_BUCKET))
+        .await
+        .unwrap();
+    objects.verify(&grant, write.id).await.unwrap();
+    let reference = objects.publish(&grant, write.id).await.unwrap();
+    let copy = TransferRequest {
+        id: Uuid::new_v4().into(),
+        assignment,
+        reference,
+        finalized_at: UNIX_EPOCH,
+    };
+    objects
+        .reserve_transfer(&grant, copy, UNIX_EPOCH)
+        .await
+        .unwrap();
+    objects.copy_transfer(&grant, copy).await.unwrap();
+    assert_eq!(
+        objects.transfer_status(&grant, copy).await,
+        Ok(TransferStatus::Verified)
+    );
+    (owner, copy)
+}
 
+#[tokio::test]
+async fn transfer_verification_reopens_the_same_bucket_candidate_after_restart() {
     on_both_engines(async |fixture| {
         let bucket = BucketFixture::fresh().await;
-        let (registry, destination) = registry(&fixture, &bucket, TEST_BUDGET).await;
-        let source = registry
-            .register(super::super::ROOT, "Local")
-            .await
-            .unwrap()
-            .id;
-        let (issuer, audience) = bind_caller_audience();
-        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
-        let policy = PlacementPolicy {
-            initial: source,
-            transition: Some(TierTransition {
-                destination,
-                trigger: TierTrigger::Age(Duration::ZERO),
-            }),
-        };
-        let saved = registry
-            .admin(&Host(audience))
-            .save_policy(&caller, None, "Cold", policy)
-            .await
-            .unwrap();
-        let owner = Uuid::new_v4().into();
-        let (grant, access) = bind_owner(owner);
-        let objects = registry.objects(access);
-        let key = PolicySubject(Uuid::new_v4());
-        let assignment = objects
-            .assign_policy(&grant, key, None, saved.version)
-            .await
-            .unwrap();
-        let write = request(source, FULL_BUCKET);
-        objects.reserve(&grant, write).await.unwrap();
-        objects
-            .stage(&grant, write.id, &mut Slice(FULL_BUCKET))
-            .await
-            .unwrap();
-        objects.verify(&grant, write.id).await.unwrap();
-        let reference = objects.publish(&grant, write.id).await.unwrap();
-        let copy = TransferRequest {
-            id: Uuid::new_v4().into(),
-            assignment,
-            reference,
-            finalized_at: UNIX_EPOCH,
-        };
-        objects
-            .reserve_transfer(&grant, copy, UNIX_EPOCH)
-            .await
-            .unwrap();
-        objects.copy_transfer(&grant, copy).await.unwrap();
-        assert_eq!(
-            objects.transfer_status(&grant, copy).await,
-            Ok(TransferStatus::Verified)
-        );
+        let (owner, copy) = bucket_copy(&fixture, &bucket).await;
+        let reference = copy.reference;
         let key = bucket.object_key().await;
-        drop(registry);
 
         let restarted = fixture
             .connect()
@@ -185,6 +189,10 @@ async fn transfer_verification_reopens_the_same_bucket_candidate_after_restart()
             objects.copy_transfer(&grant, copy).await,
             Err(StorageError::Unverified)
         );
+        assert_eq!(
+            objects.switch_transfer(&grant, copy).await,
+            Err(StorageError::Unverified)
+        );
         assert_eq!(bucket.object_key().await, key);
         let range = ByteRange {
             offset: 0,
@@ -194,6 +202,45 @@ async fn transfer_verification_reopens_the_same_bucket_candidate_after_restart()
         let mut byte = [0];
         assert_eq!(reader.read(&mut byte).await.unwrap(), 1);
         assert_eq!(byte, [0x35]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn switch_to_a_bucket_keeps_the_link_but_never_substitutes_the_local_copy() {
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (owner, copy) = bucket_copy(&fixture, &bucket).await;
+        let registry = fixture
+            .connect()
+            .await
+            .with_s3(bucket.deployment(DEPLOYMENT_KEY, &bucket.name));
+        let (grant, access) = bind_owner(owner);
+        let objects = registry.objects(access);
+        objects.switch_transfer(&grant, copy).await.unwrap();
+        let range = ByteRange {
+            offset: 8191,
+            length: 1,
+        };
+        let mut reader = objects
+            .open_range(&grant, copy.reference, range)
+            .await
+            .unwrap();
+        bucket.custody.0.store(true, Ordering::Release);
+        assert_eq!(
+            objects
+                .open_range(&grant, copy.reference, range)
+                .await
+                .err(),
+            Some(StorageError::Uncertain)
+        );
+        let mut byte = [0];
+        assert_eq!(reader.read(&mut byte).await.unwrap(), 1);
+        assert_eq!(byte, [0x35]);
+        assert_eq!(
+            objects.transfer_status(&grant, copy).await,
+            Ok(TransferStatus::Switched)
+        );
     })
     .await;
 }

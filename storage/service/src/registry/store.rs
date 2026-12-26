@@ -84,7 +84,7 @@ mod capacity;
 mod policies;
 mod writes;
 pub(super) use capacity::Usage;
-pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Write};
+pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Transfer, Write};
 
 impl Store {
     // Reclamation must never bootstrap a missing history.

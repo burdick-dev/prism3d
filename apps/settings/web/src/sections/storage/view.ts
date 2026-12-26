@@ -9,16 +9,13 @@ import { add, bucket, destination, destinations, mount } from "./destinations";
 import { defaultEditor } from "./placement";
 import { editPolicy, policies, policyDetail, reviewPolicy } from "./policies";
 
-const guides: Readonly<Record<string, string>> = settingsHelp;
-
 function overview(view: View) {
-  const guide = guides["storage"];
   return html`
     ${card(
       "Destinations",
       html`
       <p>Manage where files are kept. This does not grant access to them.</p>
-      ${guide ? learnMore(guide) : nothing}
+      ${learnMore(settingsHelp.storage)}
       ${destinations(view)}`,
     )}
     ${policies(view)}`;
@@ -42,7 +39,7 @@ function moves(view: View, installed: readonly InstalledSettingsOwner[]) {
       html`
       <p>Active readers keep their admitted version. Until the switch commits, the original stays authoritative.
         If verification fails, check identity and capacity. Do not delete either copy.</p>
-      <p>After the switch, restore the original destination. Never fall back to a stale source.
+      <p>After the switch, restore access to the new destination. Never fall back to a stale source.
         Only the owning app can reconcile an interrupted move.</p>`,
       false,
     )}`;
@@ -115,6 +112,13 @@ export function member(withProjects: boolean) {
     ${withProjects ? html`<p>If you can edit a project, open it in Library to review its storage. Your access is unchanged.</p>` : nothing}`,
     false,
   );
+}
+
+export function failedRead(saved: boolean, retry: () => void) {
+  return html`
+    <p role="alert" tabindex="-1" data-code="read_failed">Storage settings could not be loaded.
+      ${saved ? "The change was saved." : ""} Saved readings may be out of date.</p>
+    <button type="button" data-action="secondary" @click=${retry}>Retry</button>`;
 }
 
 export function failedSave(action: Change["action"], status: number): Problem {

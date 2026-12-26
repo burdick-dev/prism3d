@@ -35,6 +35,19 @@ function recovery(item: Destination) {
   return html`<p>Restore the original disk and verify its identity before using it again.</p>`;
 }
 
+function actions(view: View, item: Destination) {
+  const data = verified(item);
+  return html`<div class="settings-page-storage-actions">
+    ${check(view)}
+    ${data ? action(view, "Edit warning", editWarning(item, data)) : nothing}
+    ${data ? action(view, "Edit quota", { kind: "quota", item, capacity: data }) : nothing}
+    ${item.kind === "s3" && view.data.can_add_s3 ? action(view, "Replace credentials", { kind: "rotate", item }) : nothing}
+    ${action(view, "Rename", { kind: "rename", item })}
+    ${item.removable ? action(view, "Remove destination", { kind: "remove", item, revision: view.data.projects?.revision ?? item.revision }) : nothing}
+    ${back(view, "Destinations")}
+  </div>`;
+}
+
 export function destination(view: View, item: Destination) {
   const data = verified(item);
   const full = data && blocked(item);
@@ -46,15 +59,7 @@ export function destination(view: View, item: Destination) {
       <p role="status" data-health=${item.health} data-low=${data?.low ?? nothing}>${summary(item)}</p>
       ${data ? readings(data) : recovery(item)}
       ${item.kind === "s3" ? html`<p>Credentials saved. Replacement requires a successful check.</p>` : nothing}
-      <div class="settings-page-storage-actions">
-        ${check(view)}
-        ${data ? action(view, "Edit warning", editWarning(item, data)) : nothing}
-        ${data ? action(view, "Edit quota", { kind: "quota", item, capacity: data }) : nothing}
-        ${item.kind === "s3" && view.data.can_add_s3 ? action(view, "Replace credentials", { kind: "rotate", item }) : nothing}
-        ${action(view, "Rename", { kind: "rename", item })}
-        ${item.removable ? action(view, "Remove destination", { kind: "remove", item, revision: view.data.projects?.revision ?? item.revision }) : nothing}
-        ${back(view, "Destinations")}
-      </div>
+      ${actions(view, item)}
       ${item.removable ? nothing : html`<p>This destination cannot be removed here. Check installation settings and dependencies.</p>`}
     `,
     )}
@@ -122,6 +127,13 @@ export function mount(view: View) {
   );
 }
 
+function validEndpoint(endpoint: string) {
+  const url = URL.parse(endpoint);
+  return (
+    url && !url.username && !url.password && !url.search && !url.hash && ["https:", "http:"].includes(url.protocol)
+  );
+}
+
 export function bucket(view: View, item?: Destination) {
   const fields = html`
     ${
@@ -146,22 +158,12 @@ export function bucket(view: View, item?: Destination) {
       };
       if (item) return { action: "rotate", id: item.id, revision: item.revision, ...keys };
       const endpoint = value(form, "endpoint") || null;
-      if (endpoint) {
-        const url = URL.parse(endpoint);
-        if (
-          !url ||
-          url.username ||
-          url.password ||
-          url.search ||
-          url.hash ||
-          !["https:", "http:"].includes(url.protocol)
-        ) {
-          return {
-            code: "endpoint",
-            field: "endpoint",
-            message: "Enter an endpoint URL without credentials, query or fragment.",
-          };
-        }
+      if (endpoint && !validEndpoint(endpoint)) {
+        return {
+          code: "endpoint",
+          field: "endpoint",
+          message: "Enter an endpoint URL without credentials, query or fragment.",
+        };
       }
       return {
         action: "add_s3",

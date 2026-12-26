@@ -55,6 +55,10 @@ export function readings(data: Capacity) {
 
 const invalidGib = "Enter a GiB amount that converts to a whole number of bytes.";
 
+function losesPercentBasis(data: Capacity, bytes: string | null) {
+  return bytes === null && !Number(data.deployment_limit_bytes) && data.warning.kind === "percent";
+}
+
 function quotaChange(item: Destination, data: Capacity, input: string): Change | Problem {
   const { id, revision } = item;
   const bytes = input === "" ? null : parseGib(input);
@@ -65,7 +69,7 @@ function quotaChange(item: Destination, data: Capacity, input: string): Change |
   if (bytes !== null && ceiling !== null && BigInt(bytes) > BigInt(ceiling)) {
     return { code: "ceiling", field: "quota", message: "The quota cannot exceed the deployment limit." };
   }
-  if (!bytes && !Number(ceiling) && data.warning.kind === "percent") {
+  if (losesPercentBasis(data, bytes)) {
     return {
       code: "limit",
       field: "quota",

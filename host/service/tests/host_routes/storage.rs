@@ -136,9 +136,10 @@ async fn storage_enrolls_only_the_operator_root_and_never_leaks_paths_or_s3_depl
     let view = read().await;
     assert_eq!(view["roots"], json!(["archive"]));
     assert_eq!(view["can_add_s3"], true);
-    assert!(!view.to_string().contains(path.to_str().unwrap()));
-    assert!(!view.to_string().contains("private-bucket"));
-    assert!(!view.to_string().contains(&"ad".repeat(32)));
+    let response = view.to_string();
+    assert!(!response.contains(path.to_str().unwrap())); // allow-text-assert: private operator path
+    assert!(!response.contains("private-bucket")); // allow-text-assert: deployment-only slot name
+    assert!(!response.contains(&"ad".repeat(32))); // allow-text-assert: S3 encryption key
     let edit = |root: &str| {
         request(&server, reqwest::Method::PUT)
             .json(&json!({"action":"add_filesystem","name":"Backup drive","root":root}))

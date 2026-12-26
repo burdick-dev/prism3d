@@ -10,12 +10,17 @@ export function banner(code: string, content: string) {
   return html`<p role="alert" class="banner project-banner" data-error=${code}>${content}</p>`;
 }
 
-export function denied(value: ReadValue<unknown> | undefined) {
+export function signedOut(value: ReadValue<unknown> | undefined) {
   return (
     value?.status === "signed-out" ||
-    (value?.status === "failed" &&
-      value.error instanceof LibraryReadError &&
-      [401, 403, 404].includes(value.error.status))
+    (value?.status === "failed" && value.error instanceof LibraryReadError && value.error.status === 401)
+  );
+}
+
+export function denied(value: ReadValue<unknown> | undefined) {
+  return (
+    signedOut(value) ||
+    (value?.status === "failed" && value.error instanceof LibraryReadError && [403, 404].includes(value.error.status))
   );
 }
 

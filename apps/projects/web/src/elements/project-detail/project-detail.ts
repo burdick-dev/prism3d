@@ -1,6 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
-import { LibraryReadError, type Project } from "../../screen/library";
+import type { Project } from "../../screen/library";
 import {
   ADD_DESIGN,
   LIBRARY,
@@ -19,7 +19,7 @@ import { type DetailContext, DetailDialogs } from "./dialogs";
 import { DetailFiles } from "./files";
 import { Placement } from "./placement/placement";
 import { Publication } from "./publication";
-import { banner, detailId, focusId, readFeedback } from "./ui";
+import { banner, denied, detailId, focusId, readFeedback, signedOut } from "./ui";
 import { DetailVisit } from "./visit";
 import "../../intake/file-actions.css";
 import "./project-detail.css";
@@ -116,8 +116,8 @@ class ProjectDetail extends LitElement {
   protected override render() {
     const { project, record } = this.visit;
     const value = project.value;
-    if (value?.status === "signed-out" || this.projectError(401)) return this.signIn();
-    if (this.projectError(403) || this.projectError(404)) return this.notFound();
+    if (signedOut(value)) return this.signIn();
+    if (denied(value)) return this.notFound();
     if (this.placement.active) return this.placement.render();
     return html`
       ${this.jumps(record)}
@@ -136,11 +136,6 @@ class ProjectDetail extends LitElement {
     return html`
       ${this.heading("Project not found", this.backLink())}
       ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}`;
-  }
-
-  private projectError(status: number) {
-    const value = this.visit.project.value;
-    return value?.status === "failed" && value.error instanceof LibraryReadError && value.error.status === status;
   }
 
   private signIn() {

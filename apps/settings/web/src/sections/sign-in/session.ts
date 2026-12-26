@@ -26,8 +26,7 @@ export abstract class LocalSettingsSection extends LitElement {
     if (!this.isConnected || !settings || (settings.ingressPath && scope === "local")) return;
     if (admin && settings.session.access.role !== "admin") return;
     const runtime = this.runtime ?? settingsRuntime(this);
-    const session = runtime.session;
-    return session && sameSession(session, settings.session) ? { runtime, session } : undefined;
+    return currentSession(runtime, settings.session);
   }
 
   protected isCurrent(lease: SectionSession | undefined) {
@@ -39,6 +38,11 @@ export abstract class LocalSettingsSection extends LitElement {
     const help = this.sectionSession()?.runtime.installed.find((app) => app.id === "help")?.help;
     return help?.ids.includes(id) ? learnMore(id, label) : nothing;
   }
+}
+
+function currentSession(runtime: BrowserRuntime, expected: SettingsSession) {
+  const session = runtime.session;
+  return session && sameSession(session, expected) ? { runtime, session } : undefined;
 }
 
 function sameSession(actual: Session, expected: SettingsSession) {

@@ -152,6 +152,15 @@ function root(value: unknown) {
   return key;
 }
 
+function projectDefaults(projects: unknown, withProjects: boolean) {
+  if (projects == null) return null;
+  requireValid(withProjects && record(projects));
+  return {
+    revision: label(projects["revision"]),
+    default_id: projects["default_id"] === null ? null : label(projects["default_id"]),
+  };
+}
+
 // Project only the public fields into the runtime cache, never raw provider or owner responses.
 function decode(value: unknown, withProjects: boolean): StorageSettings {
   requireValid(record(value));
@@ -159,17 +168,10 @@ function decode(value: unknown, withProjects: boolean): StorageSettings {
   requireValid(
     Array.isArray(locations) && Array.isArray(policies) && Array.isArray(roots) && typeof can_add_s3 === "boolean",
   );
-  requireValid(projects == null || (withProjects && record(projects)));
   requireValid(suggestion == null || record(suggestion));
   return {
     suggestion: suggestion == null ? null : { id: label(suggestion["id"]), revision: label(suggestion["revision"]) },
-    projects:
-      projects == null
-        ? null
-        : {
-            revision: label(projects["revision"]),
-            default_id: projects["default_id"] === null ? null : label(projects["default_id"]),
-          },
+    projects: projectDefaults(projects, withProjects),
     locations: locations.map(destination),
     policies: policies.map(policy),
     roots: roots.map(root),

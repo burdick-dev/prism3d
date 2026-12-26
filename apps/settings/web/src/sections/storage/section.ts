@@ -4,7 +4,7 @@ import { LocalSettingsSection, type SectionSession, SettingsReadError } from "..
 import { type Change, type StorageSettings, save, storageResource } from "./api";
 import { clearKeys, type Problem, type Screen, type View } from "./controls";
 import { syncPickers } from "./placement";
-import { failedSave, member, screen } from "./view";
+import { failedRead, failedSave, member, screen } from "./view";
 import "./storage.css";
 
 interface Binding extends SectionSession {
@@ -33,25 +33,28 @@ export class SettingsStorage extends LocalSettingsSection {
     this.bind();
     const value = this.reader.value;
     const error = value?.status === "failed" ? value.error : undefined;
+    this.recordFailure(error);
+    if (this.state === "checking" && value?.status === "ready" && !value.refreshing) this.state = "checked";
+  }
+
+  private recordFailure(error: Error | undefined) {
     if (error && error !== this.readError) this.focusKey = "alert";
     this.readError = error;
-    if (error instanceof SettingsReadError && [401, 403].includes(error.status)) {
-      this.deny();
-    } else if (this.state === "checking" && value?.status === "ready" && !value.refreshing) {
-      this.state = "checked";
-    }
+    if (error instanceof SettingsReadError && [401, 403].includes(error.status)) this.deny();
   }
 
   private bind() {
     if (!this.binding && !this.settings?.visible) return;
     const lease = this.sectionSession(true, "including-ingress");
-    const previous = this.binding;
-    if (!lease && !previous) return;
-    if (lease && previous?.session === lease.session && (previous.resource.owner.id === "projects") === this.projects)
-      return;
+    if (this.current(lease)) return;
     this.reset();
     this.binding = lease && { ...lease, resource: storageResource(this.projects) };
     this.reader.use(lease?.runtime, this.binding?.resource);
+  }
+
+  private current(lease: SectionSession | undefined) {
+    if (!lease) return !this.binding;
+    return this.binding?.session === lease.session && (this.binding.resource.owner.id === "projects") === this.projects;
   }
 
   override disconnectedCallback() {
@@ -78,6 +81,10 @@ export class SettingsStorage extends LocalSettingsSection {
     this.focusKey = "alert";
   }
 
+  private get needsReload() {
+    return this.problem?.code === "conflict" || this.problem?.code === "unconfirmed";
+  }
+
   private get editable() {
     const value = this.reader.value;
     return (
@@ -86,8 +93,7 @@ export class SettingsStorage extends LocalSettingsSection {
       this.binding.session === this.sectionSession(true, "including-ingress")?.session &&
       value?.status === "ready" &&
       !value.refreshing &&
-      this.problem?.code !== "conflict" &&
-      this.problem?.code !== "unconfirmed" &&
+      !this.needsReload &&
       this.state !== "saving" &&
       this.state !== "denied"
     );
@@ -198,11 +204,7 @@ export class SettingsStorage extends LocalSettingsSection {
     }
     if (!this.binding || !value) return nothing;
     if (value.status === "failed") {
-      return html`
-        <p role="alert" tabindex="-1" data-code="read_failed">Storage settings could not be loaded.
-          ${this.state === "saved" ? "The change was saved." : ""} Saved readings may be out of date.</p>
-        <button type="button" data-action="secondary" @click=${this.check}>Retry</button>
-        ${value.data ? this.content(value.data) : nothing}`;
+      return html`${failedRead(this.state === "saved", this.check)}${value.data ? this.content(value.data) : nothing}`;
     }
     if (value.status !== "ready") return html`<p role="status" tabindex="-1">Loading storage settings…</p>`;
     return html`${this.notice(value.refreshing)}${this.content(value.data)}`;
@@ -224,7 +226,7 @@ export class SettingsStorage extends LocalSettingsSection {
   }
 
   private content(data: StorageSettings) {
-    if (this.problem?.code === "conflict" || this.problem?.code === "unconfirmed") {
+    if (this.needsReload) {
       return html`<button type="button" data-action="primary" @click=${this.check}>Reload</button>`;
     }
     const view: View = {

@@ -1,26 +1,27 @@
 use std::os::unix::fs::PermissionsExt;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use filament_service::Database as Filament;
 use printer_service::database::Engine;
+use prism3d::custody::{Installation, Owners, Session};
 use prism3d_contracts::host::production_access_v1::RecordedSubmitter;
 use prism3d_contracts::snapshots_v1::{
     Artifact, ExternalRequirement, Grant, HandoffAction, HandoffScope, History,
-    InstallationSnapshots, Operation, Product, RegisteredOwner, Release, ReleaseBuild, ScopeIssuer,
-    SnapshotBytes, SnapshotError, SnapshotKey, StorageScope, bind_scope,
+    InstallationSnapshots, Product, Release, ReleaseBuild, ScopeIssuer, SnapshotBytes,
+    SnapshotError, SnapshotKey, bind_scope,
 };
-use prism3d_host::snapshots::{Coordinator, Deployment, HostImage, Pins, Registration};
-use prism3d_storage::registry::{LocalRegistry, PinMode, SnapshotCustody, SnapshotPermit};
+use prism3d_host::snapshots::{Coordinator, HostImage};
+use prism3d_storage::registry::LocalRegistry;
 use project_service::{Database as ProjectDatabase, Pool as Projects};
 use sqlx::sqlite::SqliteConnectOptions;
 use tempfile::TempDir;
 use test_support::{HostDatabase, Postgres, postgres};
-use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
 use uuid::Uuid;
 
 use crate::common::MachinesDatabase;
 use crate::fixture::{Database as Production, owner};
 use crate::observations::Archive;
+use crate::witness::Supervisor;
 
 pub(super) const RELEASE: Release = Release {
     product: Product::Workshop,
@@ -37,77 +38,25 @@ pub(super) fn point() -> SnapshotKey {
     }
 }
 
-// The test installation has one authorized point, one process and no
-// background tasks. The only live writer takes the shared side of this lock.
-pub(super) struct Fence {
-    lineage: Uuid,
-    accepted: OnceLock<()>,
-    pub(super) writers: Arc<RwLock<()>>,
-}
-
-impl Deployment for Fence {
-    type Guard = ();
-    type Cut = OwnedRwLockWriteGuard<()>;
-
-    fn hold(&self, scope: HandoffScope) -> Result<(History, ()), SnapshotError> {
-        if scope.key != point() {
-            return Err(SnapshotError::Forbidden);
-        }
-        Ok((point().history, ()))
-    }
-
-    fn confirm_unused(&self, _: SnapshotKey) -> Result<(), SnapshotError> {
-        self.accepted.set(()).map_err(|()| SnapshotError::Uncertain)
-    }
-
-    fn freeze<'a>(&'a self, _: SnapshotKey, _: &'a [RegisteredOwner]) -> Operation<'a, Self::Cut> {
-        Box::pin(async move {
-            self.writers
-                .clone()
-                .try_write_owned()
-                .map_err(|_busy| SnapshotError::Unavailable)
-        })
-    }
-}
-
-impl SnapshotCustody for Fence {
-    type Guard = ();
-
-    fn hold(&self, scope: &StorageScope) -> Result<SnapshotPermit<()>, SnapshotError> {
-        // Only freeze takes an exclusive lock, and it never queues. Losing
-        // the cut before pin acquisition therefore forces reconciliation.
-        let mode = match scope {
-            StorageScope::Pin(request)
-                if request.key() == point() && self.writers.try_read().is_err() =>
-            {
-                PinMode::Capture
-            }
-            StorageScope::Pin(_) | StorageScope::Open { .. } | StorageScope::Release(_) => {
-                PinMode::Reconcile
-            }
-        };
-        Ok(SnapshotPermit {
-            history: point().history,
-            lineage: self.lineage,
-            mode,
-            guard: (),
-        })
-    }
-}
-
 pub(super) struct Workshop {
     pub(super) machines: MachinesDatabase,
     host: HostDatabase,
-    storage: Arc<LocalRegistry>,
+    pub(super) installation: Installation<Supervisor>,
     production: Production,
     queue: production_service::Store,
     projects: Projects,
     filament: Filament,
     pub(super) archive: Arc<Archive>,
-    pub(super) fence: Arc<Fence>,
+    pub(super) supervisor: Arc<Supervisor>,
     pub(super) images: TempDir,
-    _files: TempDir,
+    pub(super) files: TempDir,
     _postgres: Vec<Postgres>,
+    pub(super) catalog: Catalog,
+}
+
+pub(super) enum Catalog {
+    Sqlite(sqlx::SqlitePool),
+    Postgres(sqlx::PgPool),
 }
 
 // CI selects Machines twice. Put Projects and Production on its
@@ -121,11 +70,14 @@ async fn databases(
     ProjectDatabase,
     Filament,
     LocalRegistry,
+    Catalog,
     Vec<Postgres>,
 ) {
     let managed = root.join("objects");
     tokio::fs::create_dir(&managed).await.unwrap();
-    let roots = [("primary".into(), managed)].into();
+    let archive = root.join("archive");
+    tokio::fs::create_dir(&archive).await.unwrap();
+    let roots = [("primary".into(), managed), ("archive".into(), archive)].into();
     match engine {
         Engine::Postgres => {
             let db = postgres().await;
@@ -143,7 +95,8 @@ async fn databases(
                 Filament::connect(None, &root.join("filament.sqlite"))
                     .await
                     .unwrap(),
-                LocalRegistry::sqlite(pool, roots).await.unwrap(),
+                LocalRegistry::sqlite(pool.clone(), roots).await.unwrap(),
+                Catalog::Sqlite(pool),
                 vec![db],
             )
         }
@@ -158,6 +111,7 @@ async fn databases(
                 LocalRegistry::postgres(catalog.pool.clone(), roots)
                     .await
                     .unwrap(),
+                Catalog::Postgres(catalog.pool.clone()),
                 vec![catalog, inventory],
             )
         }
@@ -169,7 +123,7 @@ impl Workshop {
         let machines = MachinesDatabase::new().await;
         let files = tempfile::tempdir().unwrap();
         let root = files.path().canonicalize().unwrap();
-        let (host, production, projects, filament, storage, databases) =
+        let (host, production, projects, filament, storage, catalog, databases) =
             databases(machines.pool.engine(), &root).await;
         let queue = production.open().await;
         production
@@ -179,11 +133,9 @@ impl Workshop {
             })
             .await;
         filament.migrate().await.unwrap();
-        let fence = Arc::new(Fence {
-            lineage: storage.installation().await.unwrap().lineage,
-            writers: Arc::default(),
-            accepted: OnceLock::new(),
-        });
+        // Record enrollment at first creation, before any recovery exercise.
+        let lineage = storage.installation().await.unwrap().lineage;
+        let supervisor = Arc::new(Supervisor::new(lineage));
         let images = tempfile::Builder::new()
             .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir()
@@ -194,17 +146,18 @@ impl Workshop {
             production,
             queue,
             filament,
-            fence,
+            supervisor: supervisor.clone(),
             images,
             projects: Projects::connect(&projects).await.unwrap(),
             archive: Arc::new(Archive::publish(&storage, &root).await),
-            storage: Arc::new(storage),
-            _files: files,
+            installation: Installation::new(storage, supervisor, point().history, lineage),
+            files,
+            catalog,
             _postgres: databases,
         }
     }
 
-    pub(super) fn connect(&self) -> Client {
+    pub(super) fn owners(&self) -> Owners {
         let config = |id| HostImage {
             namespace: Uuid::from_u128(id).into(),
             directory: self.images.path().canonicalize().unwrap(),
@@ -217,32 +170,30 @@ impl Workshop {
         filament
             .requirements
             .push(ExternalRequirement::Data(Uuid::from_u128(82).into()));
-        let (issuer, access) = bind_scope();
-        let registration = Registration {
+        Owners {
             release: RELEASE,
             host,
+            storage: config(2),
             peers: vec![
-                self.storage.snapshot(config(2), self.fence.lineage),
                 self.archive.participant(config(3)),
                 self.queue.snapshot(config(4)),
                 self.filament.snapshot(filament),
                 self.machines.pool.snapshot(config(6), None),
                 self.projects.snapshot(config(7), None),
             ],
-            pins: Pins {
-                port: Arc::new(self.storage.snapshots(access, self.fence.clone())),
-                issuer,
-            },
-        };
+        }
+    }
+
+    pub(super) fn bind(&self, owners: Owners) -> Result<Client, SnapshotError> {
         let (issuer, access) = bind_scope();
-        let port = Coordinator::new(
-            self.host.pool.clone(),
-            access,
-            self.fence.clone(),
-            registration,
-        )
-        .unwrap();
-        Client { port, issuer }
+        let port = self
+            .installation
+            .bind(self.host.pool.clone(), access, owners)?;
+        Ok(Client { port, issuer })
+    }
+
+    pub(super) fn connect(&self) -> Client {
+        self.bind(self.owners()).unwrap()
     }
 
     pub(super) async fn change_live_data(&self) {
@@ -263,12 +214,12 @@ impl Workshop {
             Filament::Sqlite(pool) => sqlx::query_scalar(update).fetch_one(pool).await.unwrap(),
         };
         assert_eq!(revision, 1);
-        self.archive.unlink(&self.storage).await;
+        self.archive.unlink(self.installation.storage()).await;
     }
 }
 
 pub(super) struct Client {
-    pub(super) port: Coordinator<Fence>,
+    pub(super) port: Arc<Coordinator<Session<Supervisor>>>,
     issuer: ScopeIssuer<HandoffScope>,
 }
 

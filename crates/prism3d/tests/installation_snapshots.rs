@@ -7,6 +7,12 @@ mod common;
 mod fixture;
 #[path = "installation_snapshots/observations.rs"]
 mod observations;
+#[path = "installation_snapshots/recovery.rs"]
+mod recovery;
+#[path = "installation_snapshots/retirement.rs"]
+mod retirement;
+#[path = "installation_snapshots/witness.rs"]
+mod witness;
 #[path = "installation_snapshots/workshop.rs"]
 mod workshop;
 
@@ -86,11 +92,11 @@ async fn capture_during_writes(workshop: &Workshop, client: &Client) -> Box<Mani
         client.port.status(&status, point()).await,
         Ok(Status::Capturing)
     );
-    let admission = workshop.fence.writers.read();
+    let admission = workshop.installation.writer(point().history);
     tokio::pin!(admission);
     assert!(futures::poll!(&mut admission).is_pending());
     let write = async {
-        let _guard = admission.await;
+        let _guard = admission.await.unwrap();
         workshop.change_live_data().await;
     };
     workshop.archive.resume.notify_one();

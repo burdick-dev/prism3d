@@ -77,9 +77,51 @@ and repeat with `HOST_TEST_ENGINE=postgres`. The suite uses real Host images,
 the SQLite Storage pin port, and **test-only** peer images, including an
 Observations inventory. It does not authorize production snapshots. [#613](https://github.com/burdick-dev/prism3d/issues/613)
 and [#620](https://github.com/burdick-dev/prism3d/issues/620) supply Observations
-and its archive inventory. [#975](https://github.com/burdick-dev/prism3d/issues/975)
-must establish deployment custody and register real participants before
-[#604](https://github.com/burdick-dev/prism3d/issues/604) tests installed recovery.
+and its archive inventory. [#604](https://github.com/burdick-dev/prism3d/issues/604)
+tests installed recovery.
+
+## Release custody and deferred cleanup
+
+[`Installation`](../../crates/prism3d/src/custody.rs) binds one Host coordinator
+and both Storage ports to **one** registry. Supply the independently enrolled
+history and Storage lineage, the exact product and build, and real peer image
+ports. Every product requires Host, Storage and Observations plus its own data
+owner. Workshop requires all seven owners. A missing port is `Unavailable`,
+not an empty export. Duplicate roles or namespaces cannot grant readiness.
+The private handoff issuer belongs to deployment admission, not a Storage Admin.
+
+The [deployment witness](../../crates/prism3d/src/custody/evidence.rs) must
+survive rollback of **all** of those stores. It must fence the installation
+against overlapping instances and restore, check authority on each operation,
+track accepted IDs durably, and independently compare expected and mounted
+generations for every owner. Neither a catalog UUID nor a checksum establishes
+freshness. Every mutation, including background replay, must retain a `writer`
+permit for its original history through completion. The capture excludes those
+writers until Storage pins that exact point. Reopening a point cannot select
+new pins. Stop admitting new work when Host shuts down; drain existing leases
+and backend work before replacement.
+
+| Observation | Recovery |
+| --- | --- |
+| `Forbidden`, `Unavailable` or missing participants | Restore authority or availability. Do not bypass admission. Check status with a fresh grant before retrying the same operation. |
+| `Failed(Interrupted)` | No complete cut was published. Explicitly release partial work; use a new request ID for a new capture. |
+| `Releasing` or a lost release reply | Retry release on the same key. Do not remove pins or files by hand. |
+| `Diverged` or an uncertain history | Stop replay and deletion. Drain the installation, preserve evidence and rotate the timeline under independent exclusion. Reconcile each owner's links and aliases, holds, outstanding writes and transfers, and every physical pin against the new history before rebinding. Old work and decisions are not valid on the new timeline. |
+| Removal returns `Conflict`, `Unavailable` or `Uncertain` | Keep the charge. Check readers, pins, owner decisions, destinations and both journals. Resume only the identical operation under a fresh fence once protections and uncertainty are resolved. Never infer success from file absence. |
+
+The [reclamation fence](../../crates/prism3d/src/custody/reclaim.rs) requires
+an independent committed decision for the exact physical version and history.
+An ordinary release does not cover a tier switch. Retiring its source and
+retiring its final backing require separate decisions. Only Storage's
+[confirmed local removal](../../storage/service/README.md#reclaiming-a-released-local-version)
+credits quota, once. No preview, timeout, switch or snapshot release does.
+
+**Not active in the split-process packages.** They have neither an independent
+witness nor a complete deployment writer fence. Do not open another registry,
+install a test witness or substitute a peer for Observations. Installed
+acceptance under [#478](https://github.com/burdick-dev/prism3d/issues/478)
+also needs the real Observations inventory and recovery tests with all real
+owners. There is no cleanup command, automatic sweep or S3 deletion.
 
 ## Owner images and inventories
 
@@ -136,7 +178,10 @@ Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installat
 and repeat with `MACHINES_TEST_ENGINE=postgres`. The [Workshop test](../../crates/prism3d/tests/installation_snapshots.rs)
 swaps the two groups of real owners, commits later writes, rebinds the ports
 and checks every copied image and the archived bytes. Only Observations uses
-a test schema. `cargo test --locked -p prism3d-snapshots` also changes the live
+a test schema. The test supervisor models independent generations, authority
+and recovery decisions. Tests also remove the original pin records and
+interrupt quota credit in disposable catalogs on both engines.
+`cargo test --locked -p prism3d-snapshots` also changes the live
 database during each engine's inventory read. The release still needs real
 deployment custody, a complete writer fence and the real Observations
 participant. Neither the test registration nor a successful package restart

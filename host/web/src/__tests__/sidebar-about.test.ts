@@ -17,8 +17,18 @@ async function openAbout(build: Build) {
   await mounted.updateComplete;
   const panel = screen.getByRole("region", { name: "About Prism3D" });
   const about = within(panel);
-  return { about, links: about.getAllByRole("link") };
+  return { mounted, about, links: about.getAllByRole("link") };
 }
+
+test("Escape on a GitHub link closes About without leaving the workshop", async () => {
+  const { mounted, about } = await openAbout({ published: true });
+  const notes = about.getByRole("link", { name: /Release notes/ });
+  notes.focus();
+  notes.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await mounted.updateComplete;
+  expect(screen.queryByRole("region", { name: "About Prism3D" })).toBeNull();
+  expect(screen.getByRole("button", { name: "About Prism3D" }).getAttribute("aria-expanded")).toBe("false");
+});
 
 test("a build without metadata shows only the issue chooser and license", async () => {
   const { about, links } = await openAbout({});

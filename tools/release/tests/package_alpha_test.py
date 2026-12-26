@@ -11,6 +11,7 @@ from typing import Any, ClassVar
 from unittest.mock import patch
 
 from tools import process
+from tools.packaging.checks import at, by_kind, helm_template, index
 from tools.process import ROOT
 from tools.release import package_alpha, products
 from tools.release.package_alpha import BUNDLES, PackagingError, Problem, Reason
@@ -133,6 +134,7 @@ class ComposeBundles(unittest.TestCase):
             package_alpha.overlays(workshop),
             [
                 "deploy/compose/external-db.yaml",
+                "deploy/compose/managed-clips.yaml",
                 "deploy/compose/no-projects.yaml",
                 "deploy/compose/no-searxng.yaml",
                 "deploy/compose/no-workflow.yaml",
@@ -346,7 +348,7 @@ class Downloads(unittest.TestCase):
         self.assertEqual(self.out.stat().st_mode & 0o777, 0o700)
 
     def test_each_chart_carries_only_its_own_files(self) -> None:
-        templates = ["_health.tpl", "_helpers.tpl", "proxy.yaml", "workshop.yaml"]
+        templates = ["_health.tpl", "_helpers.tpl", "clip-storage.yaml", "proxy.yaml", "workshop.yaml"]
         self.assertEqual(
             self.members(f"prism3d-{VERSION}.tgz"),
             sorted(
@@ -368,6 +370,34 @@ class Downloads(unittest.TestCase):
             self.members(f"prism3d-postgres-{VERSION}.tgz"),
             ["prism3d-postgres/Chart.yaml", "prism3d-postgres/templates/database.yaml", "prism3d-postgres/values.yaml"],
         )
+
+    def test_workshop_chart_creates_the_retained_claim_it_mounts_for_managed_clips(self) -> None:
+        values = (
+            f"{package_alpha.SITE},settingsKeySecret=settings,"
+            "projects.enabled=false,workflow=false,managedClips.enabled=true"
+        )
+        chart = self.out / f"prism3d-{VERSION}.tgz"
+        rendered = helm_template("check", chart, values, kube_version=package_alpha.KUBERNETES)
+        volumes = index(at(by_kind(rendered), "StatefulSet", "spec", "template", "spec", "volumes"))
+        claim = at(volumes, "clip-storage", "persistentVolumeClaim", "claimName")
+        self.assertEqual(claim, "prism3d-check-clips")
+        claims = [
+            obj
+            for obj in rendered
+            if at(obj, "kind") == "PersistentVolumeClaim" and at(obj, "metadata", "name") == claim
+        ]
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(at(claims[0], "metadata", "annotations", "helm.sh/resource-policy"), "keep")
+
+    def test_workshop_compose_mounts_managed_clips_without_projects(self) -> None:
+        files = ["compose.yaml", "deploy/compose/no-projects.yaml", "deploy/compose/managed-clips.yaml"]
+        services = package_alpha.render_compose(self.tmp, files)["services"]
+        self.assertNotIn("projects", services)
+        workshop = services["prism3d"]
+        directory = "/var/lib/prism3d/storage"
+        self.assertEqual(workshop["environment"]["PRISM3D_CLIP_STORAGE_DIR"], directory)
+        mounts = index(workshop["volumes"], "target")
+        self.assertEqual(at(mounts, directory, "source"), "clip_storage")
 
     def test_each_chart_is_named_versioned_and_traced_to_this_repository(self) -> None:
         for name in ("prism3d", "filament", "prism3d-postgres"):

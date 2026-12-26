@@ -93,6 +93,7 @@ CHARTS = (
             "health.yaml",
             "templates/_health.tpl",
             "templates/_helpers.tpl",
+            "templates/clip-storage.yaml",
             "templates/proxy.yaml",
             "templates/workshop.yaml",
         ),
@@ -115,6 +116,7 @@ BUNDLES = (
         (
             "compose.yaml",
             "deploy/compose/external-db.yaml",
+            "deploy/compose/managed-clips.yaml",
             "deploy/compose/no-projects.yaml",
             "deploy/compose/no-searxng.yaml",
             "deploy/compose/no-workflow.yaml",
@@ -280,7 +282,12 @@ def render_compose(directory: Path, files: Sequence[str]) -> dict[str, Any]:
 
 def check_compose(directory: Path, bundle: Bundle, overlay: str | None) -> None:
     """Refuse a bundle whose rendered configuration builds, exposes or mounts more than it should."""
-    files = [bundle.base] if overlay is None else [bundle.base, overlay]
+    files = [bundle.base]
+    if overlay == "deploy/compose/managed-clips.yaml":
+        # Projects must relinquish Storage before the Workshop can own the clip volume.
+        files.append("deploy/compose/no-projects.yaml")
+    if overlay is not None:
+        files.append(overlay)
     try:
         problems = compose_problems(render_compose(directory, files), directory, bundle.files)
     except ToolError as error:

@@ -3,7 +3,7 @@
 filament-color-detail {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-20);
 }
 filament-color-detail .filament-color-detail-back {
   align-self: flex-start;
@@ -15,7 +15,7 @@ filament-color-detail .filament-color-detail-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-16);
 }
 filament-color-detail .filament-color-detail-page-title {
   font: var(--type-page-title);
@@ -40,18 +40,18 @@ filament-color-detail .filament-color-detail-heading-text {
 filament-color-detail .filament-color-detail-actions {
   display: flex;
   flex: none;
-  gap: 8px;
+  gap: var(--space-8);
 }
 filament-color-detail .filament-color-detail-columns {
   display: flex;
   align-items: flex-start;
-  gap: 20px;
+  gap: var(--space-20);
 }
 filament-color-detail .filament-color-detail-main,
 filament-color-detail .filament-color-detail-side {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-20);
 }
 filament-color-detail .filament-color-detail-main {
   min-width: 0;
@@ -64,14 +64,14 @@ filament-color-detail .filament-color-detail-side {
 filament-color-detail .filament-color-detail-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 20px;
+  gap: var(--space-12);
+  padding: var(--space-20);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
 }
 filament-color-detail .filament-color-detail-compact {
-  gap: 10px;
+  gap: var(--space-10);
 }
 filament-color-detail .filament-color-detail-panel-title {
   font: var(--type-card-title);
@@ -80,7 +80,7 @@ filament-color-detail .filament-color-detail-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 filament-color-detail .filament-color-detail-panel-heading {
   flex: 1;
@@ -101,7 +101,7 @@ filament-color-detail .filament-color-detail-notes {
 filament-color-detail .filament-color-detail-swatches {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-16);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -110,7 +110,7 @@ filament-color-detail .filament-color-detail-swatch {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 filament-color-detail .filament-color-detail-block {
   display: block;
@@ -127,8 +127,8 @@ filament-color-detail .filament-color-detail-values {
 filament-color-detail .filament-color-detail-value-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 0;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
   border-top: 1px solid var(--line);
 }
 filament-color-detail .filament-color-detail-value-label {
@@ -149,15 +149,15 @@ filament-color-detail .filament-color-detail-value {
 filament-color-detail .filament-color-detail-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
 }
 filament-color-detail .filament-color-detail-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  gap: var(--space-2);
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 filament-color-detail .filament-color-detail-tile-label {
@@ -222,7 +222,7 @@ filament-color-detail .filament-color-detail-store-link {
   filament-color-detail .filament-color-detail-panel-head {
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: var(--space-2);
   }
   filament-color-detail .filament-color-detail-panel-note {
     text-align: left;

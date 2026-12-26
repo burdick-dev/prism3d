@@ -34,7 +34,7 @@ filament-spool > .filament-spool-action:is(:hover, :focus-visible) {
 filament-spool > .filament-spool-reading {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--muted);
   font: var(--type-body);
 }

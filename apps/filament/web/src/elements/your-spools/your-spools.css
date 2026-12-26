@@ -7,8 +7,8 @@ filament-your-spools:not(:has(.filament-your-spools-spool-group, [role="alert"])
 filament-your-spools .filament-your-spools-spool-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 20px;
+  gap: var(--space-4);
+  padding: var(--space-20);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -17,7 +17,7 @@ filament-your-spools .filament-your-spools-spool-group-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 filament-your-spools .filament-your-spools-spool-group-title {
   font: var(--type-card-title);
@@ -35,8 +35,8 @@ filament-your-spools .filament-your-spools-spool-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 0;
+  gap: var(--space-12);
+  padding: var(--space-10) 0;
 }
 filament-your-spools .filament-your-spools-spool-row:not(:first-child) {
   border-top: 1px solid var(--line);
@@ -76,12 +76,12 @@ filament-your-spools .filament-your-spools-spool-left {
   flex: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-4);
   font: var(--type-body-strong);
 }
 
 @media (max-width: 719px) {
   filament-your-spools .filament-your-spools-spool-group {
-    gap: 2px;
+    gap: var(--space-2);
   }
 }

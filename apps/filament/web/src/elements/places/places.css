@@ -2,14 +2,14 @@ filament-places .filament-places-actions,
 filament-places .filament-places-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-places .filament-places-columns {
   display: grid;
   align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 filament-places .filament-places-columns.single {
@@ -19,7 +19,7 @@ filament-places .filament-places-columns.single {
 filament-places .filament-places-column {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 filament-places .filament-places-label {
@@ -32,8 +32,8 @@ filament-places .filament-places-label {
 filament-places .filament-places-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: var(--space-10);
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -43,7 +43,7 @@ filament-places .filament-places-head,
 filament-places .filament-places-crowded {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-places .filament-places-head-text,
@@ -51,7 +51,7 @@ filament-places .filament-places-chip-label {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 filament-places .filament-places-head-text,
@@ -86,7 +86,7 @@ filament-places .filament-places-reusable-type {
 filament-places .filament-places-chips {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-places .filament-places-chips.dryer-layout {
@@ -102,10 +102,10 @@ filament-places .filament-places-chips:empty {
 filament-places .filament-places-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   min-width: 0;
-  padding: 8px 10px;
-  border-radius: 10px;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   color: var(--ink);
   text-decoration: none;
@@ -125,14 +125,14 @@ filament-places .filament-places-order-name {
 
 filament-places .filament-places-grid {
   display: grid;
-  gap: 10px 8px;
+  gap: var(--space-10) var(--space-8);
 }
 
 filament-places .filament-places-spot {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-places .filament-places-spot-label,
@@ -160,9 +160,9 @@ filament-places .filament-places-empty {
   height: 42px;
   align-items: center;
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   border: 1px dashed var(--field);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   color: var(--muted);
   font: var(--type-body);
 }
@@ -190,16 +190,16 @@ filament-places .filament-places-order-list {
 }
 
 filament-places .filament-places-materials {
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 filament-places .filament-places-material-link {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   margin: 0 -8px;
-  padding: 4px 8px;
-  border-radius: 8px;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
   color: inherit;
   font: var(--type-body);
   text-decoration: none;
@@ -230,7 +230,7 @@ filament-places .filament-places-overlap {
 }
 
 filament-places .filament-places-swatch-more {
-  margin-left: 12px;
+  margin-left: var(--space-12);
   color: var(--muted);
   font: var(--type-secondary);
 }
@@ -243,7 +243,7 @@ filament-places .filament-places-crowded-link {
 
 filament-places .filament-places-return {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   color: var(--muted);
   font: var(--type-secondary);
@@ -271,16 +271,16 @@ filament-places .filament-places-reusable-type {
 filament-places .filament-places-reusable-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 0;
+  gap: var(--space-2);
+  padding: var(--space-12) 0;
   border-top: 1px solid var(--line);
 }
 
 filament-places .filament-places-order-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
   border-top: 1px solid var(--line);
 }
 

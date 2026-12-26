@@ -102,21 +102,7 @@ async fn configured(profile: WorkshopProfile, directory: PathBuf) -> Result<Moun
     if !matches!(profile, WorkshopProfile::WithoutProjects) || !directory.is_absolute() {
         return Err(Error::Configuration);
     }
-    let mut roots = std::collections::BTreeMap::from([("clips".into(), directory.join("clips"))]);
-    if let Some(archive) = env::var_os(ARCHIVE).map(PathBuf::from) {
-        if !archive.is_absolute()
-            || archive.starts_with(&directory)
-            || directory.starts_with(&archive)
-            || archive
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-        {
-            return Err(Error::Archive);
-        }
-        // A deployment mapping is not enrollment or a move decision. In
-        // particular never create a local directory under a missing mount.
-        roots.insert("archive".into(), archive);
-    }
+    let roots = deployment_roots(&directory)?;
     let quota = env::var_os(QUOTA)
         .map(|value| {
             value
@@ -158,6 +144,28 @@ async fn configured(profile: WorkshopProfile, directory: PathBuf) -> Result<Moun
         storage: Arc::new(storage),
         _lock: lock,
     })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn deployment_roots(
+    directory: &std::path::Path,
+) -> Result<std::collections::BTreeMap<String, PathBuf>, Error> {
+    let mut roots = std::collections::BTreeMap::from([("clips".into(), directory.join("clips"))]);
+    if let Some(archive) = env::var_os(ARCHIVE).map(PathBuf::from) {
+        if !archive.is_absolute()
+            || archive.starts_with(directory)
+            || directory.starts_with(&archive)
+            || archive
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
+            return Err(Error::Archive);
+        }
+        // A deployment mapping is not enrollment or a move decision. In
+        // particular never create a local directory under a missing mount.
+        roots.insert("archive".into(), archive);
+    }
+    Ok(roots)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

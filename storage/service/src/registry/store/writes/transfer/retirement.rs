@@ -8,10 +8,7 @@ use super::{
 use crate::registry::TierRetirement;
 
 impl Transfer {
-    pub(in crate::registry) fn retiring(
-        &self,
-        part: TierRetirement,
-    ) -> Result<(&Write, Reclaim), StorageError> {
+    fn check_placement(&self) -> Result<(), StorageError> {
         if !self.switched() {
             return Err(StorageError::Conflict);
         }
@@ -21,6 +18,14 @@ impl Transfer {
         {
             return Err(StorageError::Uncertain);
         }
+        Ok(())
+    }
+
+    pub(in crate::registry) fn retiring(
+        &self,
+        part: TierRetirement,
+    ) -> Result<(&Write, Reclaim), StorageError> {
+        self.check_placement()?;
         match part {
             TierRetirement::Source => Ok((&self.source, self.source_reclaim)),
             TierRetirement::Backing(id) => {

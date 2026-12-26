@@ -642,12 +642,15 @@ async fn admission(db: &Fixture) {
     drop(owner);
 }
 
-async fn seed_measurements(db: &Fixture) {
+async fn seed_measurements(db: &Fixture, version: i64) {
     let s = series();
     // Simulate the shipped schema, not a current database with tables removed.
     macro_rules! seed {
         ($conn:expr, $dir:literal) => {{
-            sqlx::migrate!($dir).run_to(1, &mut *$conn).await.unwrap();
+            sqlx::migrate!($dir)
+                .run_to(version, &mut *$conn)
+                .await
+                .unwrap();
             sqlx::query("insert into observation_owner values (1, $1, $2)")
                 .bind(Uuid::from(history().installation))
                 .bind(Uuid::from(history().timeline))
@@ -680,7 +683,7 @@ async fn seed_measurements(db: &Fixture) {
 }
 
 async fn upgrade(db: &Fixture) {
-    seed_measurements(db).await;
+    seed_measurements(db, 1).await;
     let s = series();
     let foreign = History {
         timeline: id(909),
@@ -874,6 +877,8 @@ macro_rules! both {
 
 #[path = "measurements/graph.rs"]
 mod graph;
+#[path = "measurements/retention.rs"]
+mod retention;
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
 both!(

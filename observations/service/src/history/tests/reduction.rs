@@ -12,7 +12,7 @@ fn a_mean_keeps_tied_measurements_together_but_not_a_tied_recovery() {
         row(7, 4, measured(18.0)),
     ];
     let budget = NonZeroU32::new(5).unwrap();
-    let graph = project(rows.clone(), range(0, 5), budget, false).unwrap();
+    let graph = project(rows.clone(), range(0, 5), budget, false, None).unwrap();
     assert!(graph.gaps.is_empty());
     assert_eq!(
         graph.points[0],
@@ -27,7 +27,7 @@ fn a_mean_keeps_tied_measurements_together_but_not_a_tied_recovery() {
         [rows[3], rows[4], rows[5], rows[6]].map(HistoryPoint::Sample)
     );
     assert_eq!(
-        project(rows, range(0, 5), NonZeroU32::new(3).unwrap(), false),
+        project(rows, range(0, 5), NonZeroU32::new(3).unwrap(), false, None),
         Err(ReadError::PointBudget)
     );
 }
@@ -45,7 +45,7 @@ fn tied_readings_do_not_waste_slots_before_or_after_a_dense_run() {
         }
         rows.sort_by_key(|row| row.observed_at);
         let budget = NonZeroU32::new(6).unwrap();
-        let graph = project(rows, range(0, 1006), budget, false).unwrap();
+        let graph = project(rows, range(0, 1006), budget, false, None).unwrap();
         assert_eq!(graph.points.len(), 6);
         let index = if tied == 0 { 0 } else { 5 };
         assert_eq!(

@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import signal
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
@@ -60,6 +61,8 @@ class Provider(unittest.TestCase):
             images = IMAGES | {"other.png": b"unrelated"}
             result = judge.advise(PR, (COLOR,), patches, images)
         self.assertEqual(result, {COLOR.key: Assessment(Advice.CONSISTENT, ITEM["summary"])})
+        item = Finding(COLOR, Reason.CODE, CARD, result[COLOR.key])
+        self.assertEqual(comment.describe(item).split("`")[-2], "The name uses secondary text.")
         self.connect.assert_called_once_with("api.anthropic.com", timeout=20)
         method, route, data, headers = self.connection.request.call_args.args
         self.assertEqual((method, route, headers["anthropic-version"]), ("POST", "/v1/messages", "2026-10-21"))
@@ -147,10 +150,25 @@ class Provider(unittest.TestCase):
             self.connection.request.side_effect = error
             self.assertEqual(self.result(), Assessment(skip=Skip.PROVIDER))
 
+    def test_attempt_deadline_is_cleared_and_handler_restored_after_timeout(self) -> None:
+        previous = signal.getsignal(signal.SIGALRM)
+
+        def slow_response(_limit: int) -> bytes:
+            handler = signal.getsignal(signal.SIGALRM)
+            if callable(handler):
+                handler(signal.SIGALRM, None)
+            return answer()
+
+        self.response.read.side_effect = slow_response
+        with patch.object(signal, "alarm") as alarm:
+            self.assertEqual(self.result(), Assessment(skip=Skip.PROVIDER))
+        self.assertEqual([call.args for call in alarm.call_args_list], [(20,), (0,), (20,), (0,)])
+        self.assertIs(signal.getsignal(signal.SIGALRM), previous)
+
     def test_refusal_truncation_wrong_ids_and_malformed_responses_never_produce_a_vote(self) -> None:
         for data in (
             b"not json",
-            b" " * 65537,
+            answer() + b" " * 65537,
             answer().replace(b"end_turn", b"refusal"),
             answer().replace(b"end_turn", b"max_tokens"),
             answer(ITEM | {"id": "other"}),
@@ -200,6 +218,10 @@ class Provider(unittest.TestCase):
     def test_budget_counts_retries_and_caps_items_even_on_a_large_report(self) -> None:
         changes = tuple(replace(COLOR, element=str(i)) for i in range(17))
         result = judge.advise(PR, changes, {CARD: PATCH}, IMAGES)
+        self.assertEqual(set(result), {change.key for change in changes})
+        body = json.loads(self.connection.request.call_args.args[2])
+        sent = json.loads(body["messages"][0]["content"][2]["text"])
+        self.assertEqual(len(sent["changes"]), 16)
         self.assertEqual(result[changes[16].key].skip, Skip.LIMIT)
         self.connect.reset_mock()
         self.response.status = 503

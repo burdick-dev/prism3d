@@ -2,7 +2,11 @@
 
 import base64
 import json
+import signal
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http.client import HTTPSConnection
+from types import FrameType
 from typing import Any
 
 from tools.ci.visual_review.prompt import Prompt
@@ -56,6 +60,22 @@ def request(prompt: Prompt, model: str) -> bytes:
     ).encode()
 
 
+def expired(_signal: int, _frame: FrameType | None) -> None:
+    raise TimeoutError
+
+
+@contextmanager
+def deadline() -> Iterator[None]:
+    """One hard deadline for the whole HTTPS exchange on the single-threaded Linux runner."""
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.alarm(TIMEOUT_SECONDS)
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def post(body: bytes, key: str) -> bytes:
     """Fixed endpoint, no redirects. Discard error bodies, which may echo private input."""
     headers = {"content-type": "application/json", "anthropic-version": "2026-10-21", "x-api-key": key}
@@ -85,7 +105,9 @@ def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def assessment(item: dict[str, Any]) -> Assessment:
     if item.keys() != {"id", "advice", "summary"}:
         raise ValueError
-    advice = CHOICES[item["advice"]]
+    advice = CHOICES.get(item["advice"])
+    if not advice:
+        raise ValueError
     summary = item["summary"].strip()
     if advice is Advice.UNAVAILABLE:
         return Assessment()
@@ -109,4 +131,5 @@ def parse(data: bytes, keys: tuple[str, ...]) -> dict[str, Assessment]:
 
 
 def advise(prompt: Prompt, model: str, key: str) -> dict[str, Assessment]:
-    return parse(post(request(prompt, model), key), prompt.keys)
+    with deadline():
+        return parse(post(request(prompt, model), key), prompt.keys)

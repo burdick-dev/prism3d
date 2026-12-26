@@ -779,7 +779,7 @@ The read-only job identifies an open PR to `main`. Writers serialize per PR, rea
 head again and follow only the newest status from `rwx-integration[bot]` to its RWX run.
 The writer reuses the `main`-only `main-coverage` environment because it already holds
 `RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
-GitHub's workflow token reads contents and statuses and writes pull requests
+GitHub's workflow token reads contents, issues and statuses and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
 **Visual review** check per head. A fail verdict shows a red **failure** on the PR, but
 doesn't fail the publishing job or block merging. The check is not required.
@@ -809,8 +809,10 @@ inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
    positions, element sizes, elliptical radii, font stacks, letter spacing or component variants.
 2. **Neutral** for code: a changed file (including the old name in a rename) exactly matches
    a source hint for that element. With a picture-only change, use the hints across that
-   screen and profile's mapped elements. No model reviews these yet. A future judge receives
-   only code-explained items and can only flag an additional failure.
+   screen and profile's mapped elements. The [optional judge](#enable-the-visual-judge)
+   receives only code-explained changes. Agreement or unavailable advice keeps them
+   neutral. A possible unrequested side effect makes the verdict **fail**. The judge
+   can't change a classification or improve a verdict.
 3. **Fail** for any other unexplained change. To mark one intended, copy the line below it
    (`/visual intended <16-hex-id>`) and post it alone in a PR comment. Only a person with current write
    or admin access counts. The review credits them and treats just that item as neutral.
@@ -821,6 +823,57 @@ inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
 Fail takes precedence over neutral and pass. Unverifiable evidence (including an expired
 artifact) gives **neutral** with a reason, never a clean bill of health. Retry the workflow
 after recovering evidence; a superseded event must not publish against a stale head.
+If RWX didn't render files that `main` counts as visual, check whether the PR itself
+changes the selector. The reviewer uses the trusted selector from `main`.
+
+##### Enable the visual judge
+
+By default no model runs. Before enabling it, confirm the repository can send the
+data below to Anthropic and set a spending limit on the provider account.
+
+1. In the GitHub repository, open **Settings → Secrets and variables → Actions →
+   Variables → New repository variable**. Add `VISUAL_REVIEW_PROVIDER` with value
+   `anthropic` (the only implemented provider). Add `VISUAL_REVIEW_MODEL` with value
+   `claude-sonnet-5-6` (also the default if the model variable is empty).
+2. In **Settings → Environments → main-coverage**, confirm that deployment branches
+   are restricted to `main` only. Under **Environment secrets**, use **Add secret**
+   to store the Anthropic API key as `VISUAL_REVIEW_API_KEY`. Don't put the key in
+   a variable, a repository secret, the PR or a checkout. Leave `RWX_ACCESS_TOKEN`
+   unchanged. Only the publish job's review step references the new key. The RWX
+   subprocess receives neither the model key nor the GitHub token.
+3. Link **one** issue in this repository to the PR through GitHub's **Development**
+   section or a closing keyword such as `Closes #123`. The reviewer uses GitHub's
+   `closingIssuesReferences`, not arbitrary mentions or URLs in prose. It skips the
+   judge and reports why for zero or multiple links, a link outside this repository,
+   or unavailable context. On the next eligible push, look for **Model summary**
+   beside code-explained changes in the comment and check.
+4. To turn it off, delete `VISUAL_REVIEW_API_KEY` from the environment. Reviews
+   return to rules alone, with no issue lookup or provider request. An unknown or
+   missing provider with a configured key also sends nothing.
+
+**What leaves the repository.** The [Anthropic adapter](../../tools/ci/visual_review/anthropic.py)
+uses the [Messages API](https://platform.claude.com/docs/en/build-with-claude/vision)
+over HTTPS without tools or redirects. The key is only in the authentication header.
+Each request has fixed instructions and a response schema, the configured model, and:
+
+- One screen/profile's full before and after PNGs inline. The pictures can show other
+  changes on that screen. They are PR-controlled seeded renders, not trusted input.
+- Up to 16 code-explained differences for that capture (ID, element, property, before
+  and after values; image hashes for a picture-only change).
+- The changed web `.css`, `.ts` or `.tsx` paths named by those source hints and their
+  patches against the tested first parent, up to 12 KiB combined as JSON. Missing,
+  unsupported or oversized patches skip that group instead of sending a partial diff.
+- The PR description and linked issue title/body, each limited to the first 4 KiB
+  including an ellipsis if clipped. No comments, other files, full artifact, logs,
+  environment or GitHub/RWX credentials. Keep private information out of PRs and fixtures.
+
+The [judge](../../tools/ci/visual_review/judge.py) budgets **four attempts and 4 MiB
+of raw PNGs per workflow run**, including retries. Each capture gets one request with
+at most one retry on timeout, connection failure, HTTP 429 or a server error. Each
+attempt has a 20-second timeout, a 2,048-token output limit and a 64 KiB response
+limit. Excess items, refusal, invalid IDs or advice, malformed output and outages leave
+the affected items **not reviewed by a model**. Summaries are labelled, limited to 70
+characters and displayed as untrusted text. Never interpret model output as commands.
 
 ### Package checks
 

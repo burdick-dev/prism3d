@@ -35,11 +35,11 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_the_clip_retirement_migration(self) -> None:
+    def test_machines_requires_the_clip_tiering_migration(self) -> None:
         checksum = "a" * 96
-        old = f"1|t|{checksum}\n2|t|{checksum}\n3|t|{checksum}\n"
+        old = f"1|t|{checksum}\n2|t|{checksum}\n3|t|{checksum}\n4|t|{checksum}\n"
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", old + f"4|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", old + f"5|t|{checksum}\n"), [])
 
     def test_host_filament_and_projects_require_both_migrations_in_order(self) -> None:
         checksum = "a" * 96
@@ -53,7 +53,7 @@ class Schema(unittest.TestCase):
 
     def test_storage_requires_its_own_complete_history(self) -> None:
         checksum = "a" * 96
-        versions = [f"{version}|t|{checksum}\n" for version in range(1, 13)]
+        versions = [f"{version}|t|{checksum}\n" for version in range(1, 14)]
         self.assertEqual(check_history("storage", "".join(versions)), [])
         self.assertEqual(check_history("storage", "".join(versions[:-1])), [Problem(Rule.HISTORY, "storage")])
         self.assertEqual(

@@ -184,7 +184,7 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
         assert_eq!(
             versions,
             if machines {
-                vec![1, 2, 3, 4]
+                vec![1, 2, 3, 4, 5]
             } else if host || filament {
                 vec![1, 2]
             } else {

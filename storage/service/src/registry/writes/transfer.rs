@@ -221,7 +221,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         Err(StorageError::Conflict)
     }
 
-    async fn transfer(
+    pub(super) async fn transfer(
         &self,
         owner: OwnerId,
         request: TransferRequest,

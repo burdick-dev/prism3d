@@ -587,8 +587,8 @@ The single printer-service replica runs one encoder separately from native disco
 
 Machines migration 3 adds a nullable link, a write journal and the binding to one
 Storage lineage and contract version. Applying it does not move any recordings.
-The release constructs `ClipStorage::new` from its trusted registry, initial
-location and owner-scoped object factory, then passes it to
+The Workshop constructs `ClipStorage::from_registry` from its one trusted
+registry (`ClipStorage::new` still supports byte-only ports), then passes it to
 `Runtime::initialize_with_storage`. Once bound, omitting the port or using an
 unrelated history fails startup. Do not initialize a second catalog or point
 the Workshop process at the separate Projects process's private storage.
@@ -617,6 +617,23 @@ the exact publication. The write UUID doubles as the key in the separate release
 namespace. Unknown or inconsistent receipts remain pending. Existing orphan rows
 are not automatically retired. Storage protects admitted readers; Machines never
 unlinks files or authorizes physical reclamation.
+
+Machines migration 5 adds a placement journal to each media intent. An
+authorized in-process configuration adapter can select a versioned policy
+with `select_clip_policy` or withdraw the exact assignment. This is not an
+HTTP endpoint or a Settings screen. With no assignment, nothing moves.
+The link transaction for a new capture, import or edit records the assignment,
+finalization instant and fresh transfer ID. Existing links and offline
+conversions are never enrolled by a default change.
+
+The release supervises the [Storage worker](../../storage/service/README.md#running-an-owners-tiering-worker)
+separately from encoding. Machines selects only ready, linked, non-retiring
+versions, checks the same intent before copying and switching, and keeps
+logical release from racing the move permit. A blocked transfer keeps its
+original ID and records the failed step and reason. Other intents still get
+a turn. A switched receipt can be acknowledged after restart without either
+backend. An Admin edit invalidates the old assignment; it never redirects an
+existing intent. The worker does not request physical deletion.
 
 ## Streaming overlays
 

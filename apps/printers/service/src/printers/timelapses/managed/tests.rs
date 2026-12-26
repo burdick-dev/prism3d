@@ -12,10 +12,10 @@ use crate::test_database::Database;
 use crate::{Equipment, Runtime};
 
 mod lifecycle;
-mod moves;
+pub(super) mod moves;
 
 pub(in crate::printers::timelapses) struct Registry {
-    dir: tempfile::TempDir,
+    pub(super) dir: tempfile::TempDir,
 }
 
 impl Registry {
@@ -48,7 +48,7 @@ impl Registry {
         Arc::new(registry)
     }
 
-    async fn connect(&self, quota: u64) -> Arc<LocalRegistry> {
+    pub(super) async fn connect(&self, quota: u64) -> Arc<LocalRegistry> {
         let registry = self.connect_without_enrollment(quota).await;
         let id = registry.installation().await.unwrap().initial;
         registry

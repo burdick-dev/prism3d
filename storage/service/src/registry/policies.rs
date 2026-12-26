@@ -8,8 +8,8 @@ use super::{Admin, AdminError, LocationId, PlacementPolicy, name_for_edit};
 /// Stable identity and opaque edit precondition for a named policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyVersion {
-    pub(super) id: Uuid,
-    pub(super) revision: Uuid,
+    pub id: Uuid,
+    pub revision: Uuid,
 }
 
 impl PolicyVersion {
@@ -39,7 +39,9 @@ pub struct PolicySubject(pub Uuid);
 pub struct PolicyAssignment {
     pub subject: PolicySubject,
     pub policy: PolicyVersion,
-    pub(super) revision: Uuid,
+    /// Persist this with the version in the owner journal. Storage always
+    /// checks the complete assignment under the owner's grant on use.
+    pub revision: Uuid,
 }
 
 impl Admin<'_> {

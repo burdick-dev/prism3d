@@ -48,6 +48,14 @@ async fn offline_conversion_is_explicit_restartable_and_exclusive_with_the_shipp
         .unwrap();
     assert_eq!(bytes, [1, 255]);
     stop(&mut child).await;
+    convert.env("PRISM3D_CLIP_QUOTA_BYTES", "1");
+    assert!(!convert.status().await.unwrap().success());
+    let retained: Vec<u8> = sqlx::query_scalar("select video from timelapses")
+        .fetch_one(&machines)
+        .await
+        .unwrap();
+    assert_eq!(retained, bytes);
+    convert.env("PRISM3D_CLIP_QUOTA_BYTES", "4096");
     for _ in 0..2 {
         assert!(convert.status().await.unwrap().success());
     }
@@ -76,6 +84,33 @@ async fn offline_conversion_is_explicit_restartable_and_exclusive_with_the_shipp
     let mut child = server.spawn().unwrap();
     wait_ready(&client, &mut child, &health).await;
     stop(&mut child).await;
+}
+
+#[tokio::test]
+async fn archive_mapping_never_enrolls_or_creates_a_missing_destination() {
+    let folder = tempfile::tempdir().unwrap();
+    let disk = storage();
+    let mut command = managed(folder.path(), disk.path());
+    command.arg("migrate-clips");
+    let root = disk.path().canonicalize().unwrap();
+    for path in [Path::new("relative"), root.as_path(), &root.join("nested")] {
+        command.env("PRISM3D_CLIP_ARCHIVE_DIR", path);
+        assert!(!command.status().await.unwrap().success());
+    }
+    let archive = folder.path().canonicalize().unwrap().join("unmounted");
+    command.env("PRISM3D_CLIP_ARCHIVE_DIR", &archive);
+    for quota in ["", "-1", "9223372036854775808"] {
+        command.env("PRISM3D_CLIP_QUOTA_BYTES", quota);
+        assert!(!command.status().await.unwrap().success());
+    }
+    command.env_remove("PRISM3D_CLIP_QUOTA_BYTES");
+    assert!(command.status().await.unwrap().success());
+    assert!(!archive.exists());
+    std::fs::create_dir(&archive).unwrap();
+    assert!(command.status().await.unwrap().success());
+    assert_eq!(std::fs::read_dir(archive).unwrap().count(), 0);
+    command.env_remove("PRISM3D_CLIP_STORAGE_DIR");
+    assert!(!command.status().await.unwrap().success());
 }
 
 #[tokio::test]

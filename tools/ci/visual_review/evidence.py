@@ -12,7 +12,7 @@ from typing import Any
 
 from tools.ci.changes import visual_change
 from tools.ci.coverage.from_rwx import DEFINITION, REPOSITORY
-from tools.ci.visual_review import github, judge
+from tools.ci.visual_review import github, identity, judge
 from tools.ci.visual_review.figma import TokenDiff
 from tools.ci.visual_review.github import Target
 from tools.ci.visual_review.prompt import patch_for
@@ -38,7 +38,8 @@ INVALID = (
 
 
 def rwx(*args: str) -> str:
-    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_TOKEN", judge.KEY)}
+    withheld = ("GITHUB_TOKEN", identity.REQUEST_TOKEN, identity.REQUEST_URL)
+    env = {k: v for k, v in os.environ.items() if k not in withheld}
     result = run(["rwx", *args], env=env, capture=True, check=False)
     if result.returncode or len(result.stdout) > github.MAX_RESPONSE:
         raise ValueError

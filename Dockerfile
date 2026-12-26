@@ -56,12 +56,12 @@ COPY --parents --exclude=apps/projects/service/tests --exclude=crates/contracts/
     apps/projects/service crates/contracts storage/service ./
 RUN cargo build --release --locked -p project-service
 
-# The Projects identity fixture needs the Host's development dependencies, not
-# the Workshop binary. test-support embeds the Machines PostgreSQL migrations.
+# Cargo examples also build Host's development dependencies, including Storage
+# and test-support, which embeds the Machines PostgreSQL migrations.
 FROM rust-source AS projects-fixture-rust
-COPY --parents --exclude=crates/*/tests --exclude=host/service/tests \
+COPY --parents --exclude=crates/*/tests --exclude=host/service/tests --exclude=storage/service/tests \
     crates/host-db crates/identity crates/ai crates/home-assistant crates/filament crates/contracts crates/test-support \
-    host/service shared/http shared/home-assistant apps/printers/service/migrations/postgres ./
+    host/service shared/http shared/home-assistant storage/service apps/printers/service/migrations/postgres ./
 RUN cargo build --release --locked -p prism3d-host --example projects_host
 
 # Match the runtime COPY instructions below. --link makes each executable an

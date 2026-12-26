@@ -18,6 +18,23 @@ const SUPERVISOR: &str = "supervisor";
 /// # Errors
 /// Returns the database error if Host state cannot be read.
 pub async fn validate_local_database(pool: &Pool) -> sqlx::Result<bool> {
+    if !valid_history(pool).await? {
+        return Ok(false);
+    }
+    let schema = match pool.engine() {
+        Engine::Postgres => "public",
+        Engine::Sqlite => "main",
+    };
+    let supervisor = Query::select()
+        .expr(Expr::val(true))
+        .from((schema, CONNECTION))
+        .and_where(Expr::col("url").eq(SUPERVISOR))
+        .take();
+    let statement = Query::select().expr(Expr::not_exists(supervisor)).take();
+    query_pool!(pool, statement, query_scalar_with, fetch_one)
+}
+
+pub(super) async fn valid_history(pool: &Pool) -> sqlx::Result<bool> {
     let (schema, migrator, history_exists) = match pool.engine() {
         Engine::Postgres => (
             "public",
@@ -51,23 +68,13 @@ pub async fn validate_local_database(pool: &Pool) -> sqlx::Result<bool> {
         .take();
     let history: Vec<(i64, Vec<u8>, bool)> =
         query_pool!(pool, statement, query_as_with, fetch_all)?;
-    if history.len() != migrator.iter().count()
-        || !migrator
+    Ok(history.len() == migrator.iter().count()
+        && migrator
             .iter()
             .zip(history)
             .all(|(expected, (version, checksum, success))| {
                 success && version == expected.version && checksum == expected.checksum.as_ref()
-            })
-    {
-        return Ok(false);
-    }
-    let supervisor = Query::select()
-        .expr(Expr::val(true))
-        .from((schema, CONNECTION))
-        .and_where(Expr::col("url").eq(SUPERVISOR))
-        .take();
-    let statement = Query::select().expr(Expr::not_exists(supervisor)).take();
-    query_pool!(pool, statement, query_scalar_with, fetch_one)
+            }))
 }
 
 pub(super) async fn record_supervisor_profile(pool: &Pool, profile: ProfileId) -> sqlx::Result<()> {

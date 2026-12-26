@@ -10,12 +10,14 @@ description = "Prism3D host configuration, sign-in and shell composition."
 axum = "0.8"
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
+futures-util = "0.3"
 prism3d-ai = { path = "../../crates/ai" }
 prism3d-contracts = { path = "../../crates/contracts" }
 prism3d-host-db = { path = "../../crates/host-db" }
 prism3d-home-assistant = { path = "../../crates/home-assistant" }
 prism3d-identity = { path = "../../crates/identity" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup", "serialize"] }
 sea-query.workspace = true
 sea-query-sqlx = { workspace = true, features = ["postgres-array", "sqlx-postgres", "sqlx-sqlite", "with-uuid"] }
 serde = { version = "1", features = ["derive"] }
@@ -23,14 +25,15 @@ serde_json = "1"
 sha2 = "0.11"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "sqlite", "uuid", "migrate"] }
 thiserror = "2"
-tokio = { version = "1.54.1", features = ["time"] }
+tokio = { version = "1.54.1", features = ["time", "sync", "rt"] }
 tracing = "0.1.44"
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 urlencoding = "2"
-uuid = { version = "1", features = ["v4", "v5"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
 
 [dev-dependencies]
 prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }
+prism3d-storage = { path = "../../storage/service" }
 tempfile = "3"
 test-support = { path = "../../crates/test-support" }
 tokio = { version = "1.54.1", features = ["fs", "macros", "net", "rt-multi-thread", "test-util"] }

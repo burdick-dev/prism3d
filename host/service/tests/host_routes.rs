@@ -77,7 +77,10 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
         "select description from _sqlx_migrations where success order by version",
     )
     .unwrap();
-    assert_eq!(history, ["host", "release updates"]);
+    assert_eq!(
+        history,
+        ["host", "release updates", "installation snapshots"]
+    );
     support::fixture_query!(
         execute,
         pool,

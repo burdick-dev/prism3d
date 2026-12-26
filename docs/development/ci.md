@@ -1192,7 +1192,7 @@ To check reuse locally, run `docker buildx build --target rust-cache --output ty
 | `project-service` source, build script or migrations | Projects only |
 | `prism3d` source, build script or migrations; `apps/printers/service` source | Printer only; Machines PostgreSQL migrations also feed the Projects Host fixture via `test-support` |
 | `filament-service` source, build script or migrations | Workshop and standalone Filament |
-| `storage/service` source | Workshop, standalone Filament and Projects |
+| `storage/service` source | All four, including the Projects identity fixture through Host's development dependencies |
 | `host/service`, `shared/http`, `shared/home-assistant`, `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and Filament services and the Projects identity fixture |
 | `crates/contracts` source | All four |
 | `test-support` source | Projects identity fixture only |

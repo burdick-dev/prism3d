@@ -34,10 +34,10 @@ settings-page .settings-page-network-actions {
 settings-page .settings-page-network-shown {
   background: var(--sunken);
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
-  padding: 0.9rem var(--space-16);
+  border-radius: var(--radius-xl);
+  padding: var(--space-16);
   display: grid;
-  gap: 0.6rem;
+  gap: var(--space-10);
 }
 
 settings-page .settings-page-network-value {

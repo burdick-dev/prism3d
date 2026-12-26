@@ -21,7 +21,7 @@
   grid-area: panel;
   margin-block-end: var(--space-4);
   padding: var(--space-10) var(--space-6);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-xl);
   background: var(--bg);
 }
 

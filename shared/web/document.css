@@ -33,7 +33,7 @@ button {
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-10) var(--space-16);
   cursor: pointer;
 }
 
@@ -75,7 +75,7 @@ h1 {
 form {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
 }
 
 h3 {
@@ -90,7 +90,7 @@ h3 {
   display: flex;
   gap: var(--space-16);
   align-items: center;
-  margin-bottom: 1.2rem;
+  margin-bottom: var(--space-20);
 }
 
 .tools input,
@@ -98,14 +98,14 @@ form input {
   width: min(24rem, 100%);
   border: 1px solid var(--line);
   background: var(--bg);
-  border-radius: 0.7rem;
-  padding: 0.65rem var(--space-12);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
 }
 
 .toggle {
   white-space: nowrap;
   display: flex;
-  gap: 0.4rem;
+  gap: var(--space-6);
   align-items: center;
   color: var(--muted);
 }
@@ -136,18 +136,18 @@ button.link.danger {
 .empty p,
 form p {
   color: var(--muted);
-  margin: 0.4rem 0 0.9rem;
+  margin: var(--space-6) 0 var(--space-16);
 }
 
 form {
   max-width: 32rem;
   display: grid;
-  gap: 0.8rem;
+  gap: var(--space-12);
 }
 
 form label {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-6);
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -155,13 +155,13 @@ form label {
 .banner {
   color: var(--danger);
   background: var(--danger-bg);
-  border-radius: 0.7rem;
-  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
 }
 
 .field {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-6);
 }
 
 .hint {
@@ -170,7 +170,7 @@ form label {
 }
 
 .section-head {
-  margin: 1.2rem 0 0.8rem;
+  margin: var(--space-20) 0 var(--space-12);
 }
 
 .section-head h2 {
@@ -181,12 +181,12 @@ form label {
 .section-head p,
 .provider p:not(.provider-name) {
   color: var(--muted);
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
 }
 
 .providers {
   display: grid;
-  gap: 0.7rem;
+  gap: var(--space-12);
 }
 
 .provider {
@@ -196,8 +196,8 @@ form label {
   gap: var(--space-16);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
-  padding: 0.9rem var(--space-16);
+  border-radius: var(--radius-xl);
+  padding: var(--space-16);
 }
 
 .provider-name {
@@ -216,8 +216,8 @@ form select {
   width: 100%;
   border: 1px solid var(--line);
   background: var(--bg);
-  border-radius: 0.7rem;
-  padding: 0.65rem var(--space-12);
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-12);
 }
 
 button.icon-button {

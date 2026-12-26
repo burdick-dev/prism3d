@@ -69,7 +69,7 @@ help-page .help-page-label {
 help-page .help-page-result {
   display: grid;
   gap: var(--space-4);
-  padding-block: 1.875rem;
+  padding-block: var(--space-32);
   border-bottom: 1px solid var(--line);
   text-decoration: none;
   color: inherit;
@@ -95,9 +95,11 @@ help-page .help-page-not-found {
 
 @media (width >= 900px) {
   help-page .help-page-library {
+    /* Bleed the sticky sidebar through the frame padding, keeping the article inset. */
+    --help-top-inset: calc(var(--space-40) - var(--space-4));
     grid-template-columns: 16.5rem minmax(0, 45rem);
     gap: var(--space-40);
-    margin: -2.25rem 0 -3rem -2.5rem;
+    margin: calc(-1 * var(--help-top-inset)) 0 calc(-1 * var(--space-48)) calc(-1 * var(--space-40));
   }
 
   help-page .help-page-sidebar {
@@ -112,8 +114,8 @@ help-page .help-page-not-found {
   }
 
   help-page .help-page-main {
-    padding-block: 2.25rem var(--space-48);
-    gap: 1.125rem;
+    padding-block: var(--help-top-inset) var(--space-48);
+    gap: var(--space-20);
   }
 
   help-page .help-page-desktop-title {
@@ -141,7 +143,7 @@ help-page .help-page-not-found {
   help-page .help-page-contents {
     display: grid;
     gap: var(--space-6);
-    margin-top: 1.125rem;
+    margin-top: var(--space-20);
   }
 
   help-page summary.help-page-label {

@@ -279,7 +279,7 @@ prism3d-frame > .sidebar {
     margin: 0;
     padding: 0 var(--space-16) var(--space-16);
     background: var(--surface);
-    border-radius: 0 0 1rem 1rem;
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
     border-block-end: 1px solid var(--line);
   }
 

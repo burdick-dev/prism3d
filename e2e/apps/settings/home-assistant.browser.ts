@@ -127,6 +127,35 @@ test("on a dark phone a saved Home Assistant connection can recover without edit
   expect(unexpected).toEqual([]);
 });
 
+test("the removal dialog keeps both actions visible as the inset narrows on a phone", async ({ page }) => {
+  await page.route(`**${assistantPath}`, (route) =>
+    route.fulfill({ json: { url: assistantUrl, token_saved: true, revision: assistantRevision, status: connected } }),
+  );
+  const unexpected = await openSettings(page, "admin", "climate");
+  const remove = page.getByRole("button", { name: "Remove connection", exact: true });
+  await remove.click();
+  const dialog = page.getByRole("alertdialog", { name: "Remove connection?" });
+  const heading = dialog.getByRole("heading");
+  await expect(heading).toBeFocused();
+  for (const [width, inset] of [
+    [1356, 20],
+    [390, 16],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    const outer = await dialog.boundingBox();
+    const inner = await heading.boundingBox();
+    if (!outer || !inner) throw new Error("Expected a visible confirmation dialog and heading");
+    expect(inner.x - outer.x).toBe(inset + 1);
+    expect(outer.width - inner.width).toBe(2 * (inset + 1));
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Remove connection" })).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  expect(unexpected).toEqual([]);
+});
+
 test("removing Home Assistant requires a new confirmation after its saved token changes", async ({ page }) => {
   const replacement = "9de6f1c0-94d6-4896-9be5-566636c5bda1";
   let revision: string | null = assistantRevision;

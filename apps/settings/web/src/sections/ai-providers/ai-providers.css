@@ -10,7 +10,7 @@ settings-page .settings-page-ai-copy {
 
 settings-page .settings-page-ai-actions {
   display: flex;
-  gap: 0.65rem;
+  gap: var(--space-10);
   flex-wrap: wrap;
   margin: 0;
 }
@@ -18,14 +18,14 @@ settings-page .settings-page-ai-actions {
 settings-page .settings-page-ai-field,
 settings-page .settings-page-ai-label {
   display: grid;
-  gap: 0.35rem;
+  gap: var(--space-6);
 }
 
 settings-page .settings-page-ai-input {
   width: 100%;
-  padding: 0.6rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
-  border-radius: 0.65rem;
+  border-radius: var(--radius-lg);
   font: inherit;
   background: var(--surface);
   color: var(--ink);
@@ -38,10 +38,10 @@ settings-page .settings-page-ai-hint {
 
 settings-page .settings-page-ai-banner {
   margin: 0;
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   background: var(--danger-bg);
   color: var(--danger);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-lg);
 }
 
 settings-page .settings-page-ai-list {
@@ -68,7 +68,7 @@ settings-page .settings-page-ai-row {
   justify-content: space-between;
   gap: var(--space-4) var(--space-12);
   width: 100%;
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -99,17 +99,17 @@ settings-page .settings-page-ai-address {
 
 settings-page .settings-page-ai-warning {
   margin: 0;
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   background: var(--sunken);
   border-inline-start: 0.2rem solid var(--status-paused);
-  border-radius: 0.45rem;
+  border-radius: var(--radius-md);
   color: var(--ink);
 }
 
 settings-page .settings-page-ai-details {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 0.3rem var(--space-12);
+  gap: var(--space-4) var(--space-12);
   margin: 0;
 }
 
@@ -131,7 +131,7 @@ settings-page .settings-page-ai-link-button {
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-10) var(--space-16);
   text-decoration: none;
 }
 
@@ -165,7 +165,7 @@ settings-page .settings-page-ai-dialog {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
 }
 
@@ -175,8 +175,8 @@ settings-page .settings-page-ai-dialog::backdrop {
 
 settings-page .settings-page-ai-dialog-body {
   display: grid;
-  gap: 0.9rem;
-  padding: 1.75rem;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 settings-page .settings-page-ai-dialog-title {
@@ -194,6 +194,6 @@ settings-page .settings-page-ai-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0.65rem;
-  margin-top: 0.2rem;
+  gap: var(--space-10);
+  margin-top: var(--space-4);
 }

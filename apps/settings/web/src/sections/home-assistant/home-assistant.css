@@ -71,17 +71,17 @@ settings-page .settings-page-ha-saved-secret {
 
 settings-page .settings-page-ha-warning {
   margin: 0;
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   background: var(--sunken);
   border-inline-start: 0.2rem solid var(--status-paused);
-  border-radius: 0.45rem;
+  border-radius: var(--radius-md);
   color: var(--ink);
 }
 
 settings-page .settings-page-ha-banner {
   margin: 0;
-  padding: 0.7rem 0.8rem;
-  border-radius: 0.7rem;
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
   background: var(--danger-bg);
   color: var(--danger);
 }
@@ -95,7 +95,7 @@ settings-page .settings-page-ha-result {
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
-  padding: 0.55rem 0.9rem;
+  padding: var(--space-10) var(--space-16);
   cursor: pointer;
 }
 
@@ -130,7 +130,7 @@ settings-page .settings-page-ha-actions {
 
 settings-page .settings-page-ha-details {
   display: grid;
-  gap: 0.65rem;
+  gap: var(--space-10);
   margin: 0;
 }
 
@@ -148,7 +148,7 @@ settings-page .settings-page-ha-secret-label {
 }
 
 settings-page .settings-page-ha-value {
-  margin: 0.3rem 0 0;
+  margin: var(--space-4) 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -179,7 +179,7 @@ settings-page .settings-page-ha-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.15rem 0.45rem;
+  gap: var(--space-2) var(--space-8);
 }
 
 settings-page .settings-page-ha-row {
@@ -220,7 +220,7 @@ settings-page .settings-page-ha-time:empty {
 
 settings-page .settings-page-ha-diagnostics,
 settings-page .settings-page-ha-detail-line {
-  padding-top: 0.65rem;
+  padding-top: var(--space-10);
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
@@ -245,7 +245,7 @@ settings-page .settings-page-ha-sensor-heading {
 settings-page .settings-page-ha-saved-sensors,
 settings-page .settings-page-ha-results {
   display: grid;
-  gap: 0.45rem;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -255,8 +255,8 @@ settings-page .settings-page-ha-saved-sensor,
 settings-page .settings-page-ha-picked {
   overflow-wrap: anywhere;
   background: var(--sunken);
-  border-radius: 0.45rem;
-  padding: 0.65rem var(--space-12);
+  border-radius: var(--radius-md);
+  padding: var(--space-10) var(--space-12);
 }
 
 settings-page .settings-page-ha-device-name {
@@ -265,7 +265,7 @@ settings-page .settings-page-ha-device-name {
 
 settings-page .settings-page-ha-picked {
   display: grid;
-  gap: 0.35rem;
+  gap: var(--space-6);
 }
 
 @media (max-width: 600px) {

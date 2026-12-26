@@ -105,9 +105,10 @@ with more than one sample and no explicit unavailable marker moves to a second
 table of summaries. Singletons and minutes with unavailable readings stay raw.
 The insert and delete share the writer transaction. A single reader statement
 combines counts, sums and extrema across both tables, not averages of averages.
-Only fully enclosed minutes contribute to a range. These generated runs use
-aligned windows and ordered writes; they do not establish gap detection for
-arbitrary inputs, late arrivals or partial permission intervals.
+Raw samples count when their timestamps fall within the requested range.
+A summary counts only if the range includes its entire minute. These generated
+runs use aligned windows and ordered writes; they do not establish gap detection
+for arbitrary inputs, late arrivals or partial permission intervals.
 
 One synthetic hour is committed per transaction, replayed as fast as possible.
 The write timer includes bucket folding, SQL work, commit, and automatic WAL

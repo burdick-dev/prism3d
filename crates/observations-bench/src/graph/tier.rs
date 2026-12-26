@@ -37,8 +37,8 @@ pub(super) fn compact(tx: &Transaction<'_>, start: i64) -> rusqlite::Result<(usi
     Ok((samples, minutes))
 }
 
-// One statement pins one snapshot on both sides of the transition. Only whole
-// minutes contribute: a partial bucket cannot supply even an authorized count.
+// One statement pins one snapshot across both tiers. Filter raw samples by
+// timestamp, but never include a summary that straddles a range boundary.
 pub(super) const READ: &str = "
     WITH RECURSIVE selected(id) AS (
         SELECT 0 UNION ALL SELECT id + 1 FROM selected WHERE id + 1 < $2

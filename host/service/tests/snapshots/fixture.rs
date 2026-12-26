@@ -80,7 +80,13 @@ impl Deployment for Policy {
 
     fn freeze<'a>(&'a self, key: SnapshotKey, _: &'a [RegisteredOwner]) -> Operation<'a, Cut> {
         Box::pin(async move {
-            let guard = self.writers.clone().write_owned().await;
+            // Model a deployment that refuses a busy cut rather than waiting
+            // for a writer. No clock or scheduling race in the refusal test.
+            let guard = self
+                .writers
+                .clone()
+                .try_write_owned()
+                .map_err(|_busy| SnapshotError::Unavailable)?;
             *self.cut.lock().unwrap() = Some(key);
             Ok(Cut {
                 key: self.cut.clone(),
@@ -154,7 +160,7 @@ pub struct Fixture {
     pub db: HostDatabase,
     pub storage: sqlx::SqlitePool,
     directory: TempDir,
-    _root: TempDir,
+    pub root: TempDir,
     registry: Arc<LocalRegistry>,
     policy: Arc<Policy>,
     state: Arc<State>,
@@ -191,7 +197,7 @@ impl Fixture {
             directory,
             registry,
             storage,
-            _root: root,
+            root,
             db: HostDatabase::start().await,
             state: Arc::default(),
         }

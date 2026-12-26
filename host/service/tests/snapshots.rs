@@ -1,5 +1,7 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+#[path = "snapshots/capture_failures.rs"]
+mod capture_failures;
 #[path = "snapshots/fixture.rs"]
 mod fixture;
 

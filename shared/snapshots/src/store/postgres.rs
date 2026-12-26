@@ -8,16 +8,7 @@ use tokio::io::{AsyncWriteExt, BufWriter};
 
 use super::{Connection, Error, Files, Schema, View, check_names};
 
-pub(super) async fn export(
-    pool: &PgPool,
-    migrations: &Migrator,
-    schema: &Schema,
-    files: Files,
-) -> Result<(SchemaVersion, Vec<ObjectRef>), Error> {
-    let mut tx = pool
-        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .await?;
-    let mut view = View(Connection::Postgres(&mut tx));
+async fn check_schema(view: &mut View<'_>, schema: &Schema) -> Result<(), Error> {
     // A pooled connection can retain temporary names or a caller's search
     // path. Resolve owner inventory against public, and reject a row filter
     // rather than exporting just the subset visible to the database role.
@@ -51,7 +42,20 @@ pub(super) async fn export(
         }
     }
     check_names(&tables, schema.tables)?;
-    check_names(&sequences, schema.sequences)?;
+    check_names(&sequences, schema.sequences)
+}
+
+pub(super) async fn export(
+    pool: &PgPool,
+    migrations: &Migrator,
+    schema: &Schema,
+    files: Files,
+) -> Result<(SchemaVersion, Vec<ObjectRef>), Error> {
+    let mut tx = pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let mut view = View(Connection::Postgres(&mut tx));
+    check_schema(&mut view, schema).await?;
     let report = view.inventory(schema, migrations).await?;
     let mut output = BufWriter::new(
         tokio::fs::OpenOptions::new()

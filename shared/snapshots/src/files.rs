@@ -139,15 +139,18 @@ impl Files {
         self.run(SnapshotError::Uncertain, |files, root| {
             // Host has durably fenced release. An interrupted capture can
             // leave either file (or neither); still sync the directory.
-            for path in [&files.scratch, &files.path] {
-                match fs::remove_file(path) {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-                    result => result?,
-                }
-            }
+            unlink(&files.scratch)?;
+            unlink(&files.path)?;
             root.sync_all()
         })
         .await
+    }
+}
+
+fn unlink(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
     }
 }
 

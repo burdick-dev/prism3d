@@ -35,7 +35,7 @@ test("Library approval survives a reload and withdrawal clears both owner record
       (uuid) =>
         `select ${uuid("subject_id")} as project, ${uuid("revision")} as operation from storage_policy_assignments`,
     );
-  const open = page.getByRole("button", { name: "Placement" });
+  const open = page.getByRole("button", { name: "Placement", exact: true });
   await open.click();
   await page.getByRole("button", { name: "Choose policy" }).click();
   await page.getByRole("button", { name: /Keep clamp here/ }).click();

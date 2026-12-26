@@ -4,7 +4,7 @@
 -- UUIDs, and UUIDv5s for the rest; color_aliases keeps other sources' ids for a color. Polymaker's
 -- PLA has no type; Silk PLA takes PLA's values where it has none of its own.
 insert into sources values ('ofdb', 'Open Filament Database', 'MIT', 'https://openfilamentdatabase.org', 'the Open Filament Database (SimplyPrint, MIT, https://openfilamentdatabase.org)');
-insert into sources values ('maker', 'Makers'' technical data sheets', 'MIT', 'https://github.com/burdick-dev/prism3d-filament-catalog', 'makers'' own technical data sheets, each linked from its filament (gathered by burdick-dev, MIT, https://github.com/burdick-dev/prism3d-filament-catalog)');
+insert into sources values ('maker', 'Makers'' technical data sheets', 'MIT', 'https://github.com/prism3d-app/prism3d-filament-catalog', 'makers'' own technical data sheets, each linked from its filament (gathered by prism3d-app, MIT, https://github.com/prism3d-app/prism3d-filament-catalog)');
 insert into sources values ('openprinttag', 'OpenPrintTag', 'MIT', 'https://openprinttag.org', 'OpenPrintTag (Prusa Research, MIT, https://openprinttag.org)');
 insert into brands values ('35548d60-534c-589c-b1fc-77fbde19daf2', 'Elegoo', 'openprinttag', NULL);
 insert into brands values ('brand-bambu', 'Bambu Lab', 'ofdb', NULL);

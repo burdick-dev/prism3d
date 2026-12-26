@@ -51,5 +51,5 @@ updates:
     # numbered 1, 2, 3…. The first four, 2026.12.12.1 to .4, were named for their date and are
     # older than any of those, but compare as newer, so they are never proposed.
     ignore:
-      - dependency-name: ghcr.io/burdick-dev/filament-catalog
+      - dependency-name: ghcr.io/prism3d-app/filament-catalog
         versions: [">= 2026.12.12, < 2026.12.13"]

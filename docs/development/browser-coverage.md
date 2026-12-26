@@ -1,6 +1,6 @@
 # Browser coverage by owner
 
-This is the migration ledger for [#560](https://github.com/burdick-dev/prism3d/issues/560).
+This is the migration ledger for [#560](https://github.com/prism3d-app/prism3d/issues/560).
 It identifies **which outcome** an isolated test can replace, and which outcomes still need their original scenario.
 A matching title, an HTTP fixture, or a successful build is not evidence for a write to a real service.
 The four deployed browser apps have owner suites.
@@ -15,7 +15,7 @@ The four deployed browser apps have owner suites.
 
 ## Bare-host contract
 
-The [#550](https://github.com/burdick-dev/prism3d/issues/550) fixture's checks now use shipped publications:
+The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:
 
 | Behavior | Evidence |
 | --- | --- |
@@ -59,7 +59,7 @@ implement the real owners' credential workflows.
 
 ### Real Printers owner
 
-[#771](https://github.com/burdick-dev/prism3d/issues/771) uses the existing
+[#771](https://github.com/prism3d-app/prism3d/issues/771) uses the existing
 [owner configuration](../../e2e/owner.config.ts), not the bare-host HTTP fixtures. From the repository root:
 
 ```sh
@@ -99,7 +99,7 @@ multi-owner Settings composition, shared admission and overlay revocation in the
 
 ### Real Filament owner
 
-[#772](https://github.com/burdick-dev/prism3d/issues/772) runs the same
+[#772](https://github.com/prism3d-app/prism3d/issues/772) runs the same
 [owner suite](../../e2e/owner.config.ts) twice. From the repository root:
 
 ```sh
@@ -135,11 +135,11 @@ through the [catalog purchase form](../../e2e/filament-inventory.ts).
 This tests browser reload, not process restart. The separate [standalone sign-in flow](../../e2e/standalone-login.ts)
 covers Guest and Member policy changes. Keep Workshop admission and bookmarks, Settings handoffs, gateway
 address checks, Machines slot conflicts and real printer stock synchronization in
-[combined E2E](https://github.com/burdick-dev/prism3d/issues/536).
+[combined E2E](https://github.com/prism3d-app/prism3d/issues/536).
 
 ### Real Projects owner
 
-Run [#773](https://github.com/burdick-dev/prism3d/issues/773) from the repository root. Both commands
+Run [#773](https://github.com/prism3d-app/prism3d/issues/773) from the repository root. Both commands
 select the same [owner tests](../../e2e/owner.config.ts) in Chromium, each in a fresh sandbox:
 
 ```sh

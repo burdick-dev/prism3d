@@ -393,7 +393,7 @@ docker compose -p workshop-recovery -f compose.yaml -f deploy/compose/postgres.y
   pg_restore -U machines -d machines --exit-on-error < "$BACKUP_DIR/machines.dump"
 ```
 
-These are recovery inputs for [#622](https://github.com/burdick-dev/prism3d/issues/622),
+These are recovery inputs for [#622](https://github.com/prism3d-app/prism3d/issues/622),
 not an online snapshot service. Independently timed dumps taken during writes
 do not establish a consistent point across owners and file storage.
 
@@ -403,6 +403,6 @@ Use a reachable HTTPS alpha build with sign-in required. Print a spool and
 a place label. With a signed-out browser, scan each using the native iPhone
 camera and then the native Android camera. Confirm the expected hostname,
 successful sign-in and return to the exact spool or place. Record each
-device/OS, build, date and result separately on [#16](https://github.com/burdick-dev/prism3d/issues/16).
+device/OS, build, date and result separately on [#16](https://github.com/prism3d-app/prism3d/issues/16).
 Do not post credentials or private addresses. A localhost browser test or
 emulated phone is not a physical camera result.

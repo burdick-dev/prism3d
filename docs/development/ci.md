@@ -419,7 +419,7 @@ updates. [About](../design/README.md#the-screen) never checks or changes its
 installed-version line.
 
 Every check requests the same
-[GitHub Releases page](https://api.github.com/repos/burdick-dev/prism3d/releases?per_page=100)
+[GitHub Releases page](https://api.github.com/repos/prism3d-app/prism3d/releases?per_page=100)
 from the server, without a login, proxy, redirects or follow-up asset requests.
 GitHub sees the server's network address. No installation identifiers are sent.
 To make that single request sufficient, the publisher appends the canonical
@@ -474,8 +474,8 @@ these steps before the first public release:
 
 #### Beta launch checklist
 
-- [ ] Verify the candidate's packages and [Install guides](https://github.com/burdick-dev/prism3d/issues/858)
-  for each shipping product, then check the [release notes](https://github.com/burdick-dev/prism3d/issues/866).
+- [ ] Verify the candidate's packages and [Install guides](https://github.com/prism3d-app/prism3d/issues/858)
+  for each shipping product, then check the [release notes](https://github.com/prism3d-app/prism3d/issues/866).
 - [ ] Build and test the beta layout as above. With release-owner approval, set the GitHub
   **repository variable** `PRISM3D_SITE_STAGE` to `beta` before publishing the first eligible release.
   Leave it unset for pre-beta. The tag, `SITE_PUBLISH` and preview settings do not select a stage.
@@ -533,7 +533,7 @@ the owner authorizes this path, only the existing release triggers may deploy.
 For the first approved release, record the tag, SHA, Actions run and previous Pages
 deployment before approving `site-production`. After confirmation, check the public
 footer, open a docs deep link, and follow a local search result. Confirm the preview
-still requires Access. Record the results in [#838](https://github.com/burdick-dev/prism3d/issues/838).
+still requires Access. Record the results in [#838](https://github.com/prism3d-app/prism3d/issues/838).
 
 If the build fails, the deploy job does not run. No step deletes or rolls back a
 deployment. An upload or confirmation failure is **not** proof that production stayed
@@ -545,7 +545,7 @@ newer one. The artifact expires after one day; repeat the build if it has expire
 ### Private development preview
 
 `preview.prism3d.app` is one review site, not a deployment per PR. Use the Git-connected
-Pages project `prism3d` with repository access limited to `burdick-dev/prism3d`. In
+Pages project `prism3d` with repository access limited to `prism3d-app/prism3d`. In
 [branch control](https://developers.cloudflare.com/pages/configuration/branch-build-controls/),
 set preview branches to **None** and disable PR comments. Pages calls `main` this project's
 **production branch**. Keep its automatic deployments off until access is verified.
@@ -1090,7 +1090,7 @@ that expires within minutes ([workload identity federation](https://platform.cla
    To also limit the rule to the publish job, set its subject pattern to the job's
    subject. This repository uses GitHub's immutable subject format, which adds numeric
    IDs to the owner and repository names. Read the prefix with
-   `gh api repos/burdick-dev/prism3d/actions/oidc/customization/sub` and append
+   `gh api repos/prism3d-app/prism3d/actions/oidc/customization/sub` and append
    `:environment:main-coverage`. A pattern in the older `repo:owner/name:…` form
    refuses every sign-in with `match_subject_prefix`.
 2. In the GitHub repository, open **Settings → Secrets and variables → Actions →
@@ -1488,7 +1488,7 @@ docker events --filter type=container --filter event=start --filter event=destro
 
 On `7a0800865` with four test threads, the local owner commands started three RustFS containers
 for Storage and seven for Projects (five on PostgreSQL and two on SQLite). Unwrapped counts
-depend on fixture overlap. Compare with the [hosted peer baseline](https://github.com/burdick-dev/prism3d/issues/783#issuecomment-8051982394)
+depend on fixture overlap. Compare with the [hosted peer baseline](https://github.com/prism3d-app/prism3d/issues/783#issuecomment-8051982394)
 by scope: that experiment ran Library alone, not the full Projects owner.
 
 ## Coverage
@@ -1528,7 +1528,7 @@ upload failure affects Main publication, not the merge decision.
 RWX is the only producer of Main coverage. The push runs each Rust and web owner separately,
 including the release harness, and assembles all flags in `main-coverage/owner-reports`.
 [Publish Main coverage](../../.github/workflows/main-coverage.yml) uses GitHub OIDC for
-[Codecov](https://app.codecov.io/gh/burdick-dev/prism3d) and [Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
+[Codecov](https://app.codecov.io/gh/prism3d-app/prism3d) and [Repowise](https://repowise.dev/repo/prism3d-app/prism3d).
 It does not build the application or run tests. A Repowise upload failure warns without failing CI.
 
 PRs do not upload to either service. Inspect `coverage-gate` and the `coverage`
@@ -1601,7 +1601,7 @@ RWX evaluates each changed production file separately. A well-tested file cannot
 | From 90% to below 95% | Keep at least its previous coverage |
 | At least 95% | 95% |
 
-[The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the LCOV baseline. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/burdick-dev/prism3d/issues/574) tracks existing files below 90%.
+[The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the LCOV baseline. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/prism3d-app/prism3d/issues/574) tracks existing files below 90%.
 
 The check covers Rust sources under `crates/*/src`, `host/service/src`, `storage/service/src` and `apps/*/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
 
@@ -1613,7 +1613,7 @@ For local preflight, compare the whole file's covered and executable lines in LC
 
 To collect function-level CPU evidence instead, choose `collapsed` or `speedscope`. Each mode profiles ten runs and requires resolved Filament source locations. Speedscope re-encodes the same folded stacks, preserving sample weights and source positions. All modes use the same pinned catalog and command as the image build to measure opening and validating the catalog, not serving HTTP requests or running the test suite. No database or workshop connection is needed.
 
-The workflow saves the measurement as a GitHub Actions artifact before sending it to Repowise in its explicit format using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun on `main` after service recovers. If it persists, send Repowise support the run URL, status, request ID if available, and measurement format. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/burdick-dev/prism3d).
+The workflow saves the measurement as a GitHub Actions artifact before sending it to Repowise in its explicit format using GitHub OIDC. The standalone evidence workflow fails unless Repowise returns HTTP 202 with `"status":"accepted"`; it does not affect the repository's required test checks. A refused upload logs the HTTP status and response, including a request ID when provided. For an upstream 502 or 503, rerun on `main` after service recovers. If it persists, send Repowise support the run URL, status, request ID if available, and measurement format. Accepted runs appear under **Code Health → Performance** in [Prism3D on Repowise](https://repowise.dev/repo/prism3d-app/prism3d).
 
 ### SQLite interaction benchmarks
 

@@ -18,7 +18,8 @@ from tools.ci.coverage.rwx import baseline
 from tools.process import ToolError, exit_status, output, run
 
 DEFINITION = ".rwx/benchmark.yml"
-REPOSITORY = "burdick-dev/prism3d"
+REPOSITORY = "prism3d-app/prism3d"
+RWX_URL = "https://cloud.rwx.com/prism3d/runs/"
 DISCOVERY_ATTEMPTS = 7
 DISCOVERY_INTERVAL = 10
 
@@ -134,7 +135,7 @@ def unpack(archive: Path, root: Path) -> None:
 def collect(env: Mapping[str, str]) -> None:
     sha = push_sha(env)
     run_id = wait_for_push(sha)
-    print(f"RWX Main coverage: https://cloud.rwx.com/cloudscape/runs/{run_id} for {sha}", flush=True)
+    print(f"RWX Main coverage: {RWX_URL}{run_id} for {sha}", flush=True)
     with TemporaryDirectory() as directory:
         archive = Path(directory) / "owner-reports.tar"
         result = run(

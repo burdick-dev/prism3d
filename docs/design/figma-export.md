@@ -91,7 +91,7 @@ Fix these in Figma and export again. Do not edit the dump.
 
 The export follows the [design tokens format](https://www.designtokens.org/) for groups, `$type`, `$value` and `$description`. It departs from it in two places: the Dark value is an extension, and line height and letter spacing keep Figma's pixels and percent.
 
-The [exceptions in the design file](https://github.com/burdick-dev/prism3d/issues/882#issuecomment-8079240027) are unbound values, not additional steps. They do not exempt any code from the [source ratchet](../development/ci.md#ratchet).
+The [exceptions in the design file](https://github.com/prism3d-app/prism3d/issues/882#issuecomment-8079240027) are unbound values, not additional steps. They do not exempt any code from the [source ratchet](../development/ci.md#ratchet).
 
 ## Component spec
 

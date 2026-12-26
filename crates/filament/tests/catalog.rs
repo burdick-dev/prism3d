@@ -245,8 +245,8 @@ fn the_overview_counts_what_can_be_shown_and_carries_the_credit() {
         credit,
         "Catalog data from the Open Filament Database (SimplyPrint, MIT, \
          https://openfilamentdatabase.org), makers' own technical data sheets, each linked from \
-         its filament (gathered by burdick-dev, MIT, \
-         https://github.com/burdick-dev/prism3d-filament-catalog) and OpenPrintTag (Prusa \
+         its filament (gathered by prism3d-app, MIT, \
+         https://github.com/prism3d-app/prism3d-filament-catalog) and OpenPrintTag (Prusa \
          Research, MIT, https://openprinttag.org). Each value names the catalog it came from. \
          Wrong color or setting? Correct it at that catalog."
     );

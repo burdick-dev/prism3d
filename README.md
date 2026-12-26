@@ -8,18 +8,18 @@ Filament 3D printing. Print, slice, model, and manage.
 [alpha packages and verification instructions](deploy/alpha/README.md) or
 [build from a checkout](deploy/alpha/deployment.md). In the app, open **Help** for instructions that match your installed version.
 
-[![Codecov](https://codecov.io/gh/burdick-dev/prism3d/graph/badge.svg?branch=main)](https://codecov.io/gh/burdick-dev/prism3d)
-[![Semgrep](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/semgrep.yml)
-[![CodeQL - Code Quality](https://github.com/burdick-dev/prism3d/actions/workflows/github-code-quality/codeql/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/github-code-quality/codeql)
-[![Dependabot Updates](https://github.com/burdick-dev/prism3d/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/burdick-dev/prism3d/actions/workflows/dependabot/dependabot-updates)
-[![CodeRabbit Reviews](https://img.shields.io/coderabbit/prs/github/burdick-dev/prism3d?labelColor=171717&color=FF570A&label=CodeRabbit+Reviews)](https://coderabbit.ai)
-[![repowise: Ask this codebase](https://api.repowise.dev/badge/wiki/burdick-dev/prism3d.svg?label=ask)](https://repowise.dev/repo/burdick-dev/prism3d?src=badge_ask)
+[![Codecov](https://codecov.io/gh/prism3d-app/prism3d/graph/badge.svg?branch=main)](https://codecov.io/gh/prism3d-app/prism3d)
+[![Semgrep](https://github.com/prism3d-app/prism3d/actions/workflows/semgrep.yml/badge.svg)](https://github.com/prism3d-app/prism3d/actions/workflows/semgrep.yml)
+[![CodeQL - Code Quality](https://github.com/prism3d-app/prism3d/actions/workflows/github-code-quality/codeql/badge.svg)](https://github.com/prism3d-app/prism3d/actions/workflows/github-code-quality/codeql)
+[![Dependabot Updates](https://github.com/prism3d-app/prism3d/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/prism3d-app/prism3d/actions/workflows/dependabot/dependabot-updates)
+[![CodeRabbit Reviews](https://img.shields.io/coderabbit/prs/github/prism3d-app/prism3d?labelColor=171717&color=FF570A&label=CodeRabbit+Reviews)](https://coderabbit.ai)
+[![repowise: Ask this codebase](https://api.repowise.dev/badge/wiki/prism3d-app/prism3d.svg?label=ask)](https://repowise.dev/repo/prism3d-app/prism3d?src=badge_ask)
 
 Copyright (C) 2026 coffeehorn.
 
 Prism3D is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
-Filament data in the published image comes from the [Prism3D filament catalog](https://github.com/burdick-dev/prism3d-filament-catalog) (MIT), bundled into the image with its license and credits. It is built from these sources, each credited wherever its data is shown:
+Filament data in the published image comes from the [Prism3D filament catalog](https://github.com/prism3d-app/prism3d-filament-catalog) (MIT), bundled into the image with its license and credits. It is built from these sources, each credited wherever its data is shown:
 
 - the [Open Filament Database](https://openfilamentdatabase.org) (MIT);
 - makers' own technical data sheets;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pulls the filament catalog that burdick-dev/prism3d-filament-catalog publishes (ADR 0018) and
+# Pulls the filament catalog that prism3d-app/prism3d-filament-catalog publishes (ADR 0018) and
 # writes what the filament service reads into <out-dir>: catalog.sqlite.gz and the manifest.json
 # that names its version and sha256, with the catalog's license and credits under licenses/. The
 # service checks the file against the manifest again whenever it opens it.
@@ -24,6 +24,7 @@ if [ -z "$reference" ]; then
   echo "$pin has no FROM line, and FILAMENT_CATALOG_REFERENCE is not set" >&2
   exit 1
 fi
+# The registry moved; the pinned catalog's OCI media type did not.
 artifact_type=application/vnd.burdick-dev.filament-catalog.v10
 
 repository=${reference%%@*}
@@ -92,7 +93,7 @@ mkdir -p "$next/licenses"
 cp "$work/catalog.sqlite.gz" "$work/manifest.json" "$next/"
 # The catalog is MIT; each source keeps its own license and asks to be credited where its data is
 # shown. The service shows the same credit from the catalog's sources table.
-jq -r '"The filament catalog, version \(.version), from https://github.com/burdick-dev/prism3d-filament-catalog, licensed under the \(.license) license.\n\n\(.attribution)\n\nSources:\n" + ([.sources[] | "- \(.name) (\(.license), \(.url)): \(.credit)"] | join("\n"))' \
+jq -r '"The filament catalog, version \(.version), from https://github.com/prism3d-app/prism3d-filament-catalog, licensed under the \(.license) license.\n\n\(.attribution)\n\nSources:\n" + ([.sources[] | "- \(.name) (\(.license), \(.url)): \(.credit)"] | join("\n"))' \
   "$work/manifest.json" > "$next/licenses/filament-catalog.txt"
 chmod 0644 "$next/catalog.sqlite.gz" "$next/manifest.json" "$next/licenses/filament-catalog.txt"
 if [ -e "$out" ]; then

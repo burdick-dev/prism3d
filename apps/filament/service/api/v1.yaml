@@ -4,7 +4,7 @@ info:
   version: 1.0.0-draft
   summary: Read and change a workshop's spool library from a script, a scale, a slicer or another service.
   description: |
-    The public API of Prism3D's filament service ([ADR 0021](https://github.com/burdick-dev/prism3d/blob/main/docs/adr/0021-public-filament-api.md)).
+    The public API of Prism3D's filament service ([ADR 0021](https://github.com/prism3d-app/prism3d/blob/main/docs/adr/0021-public-filament-api.md)).
     This document is the contract, written by hand. Within `v1`, fields and endpoints may be added; removing or
     renaming anything, adding a required input, narrowing a type, or changing a unit or a meaning makes `v2`.
 
@@ -24,7 +24,7 @@ info:
       of the quantity. Answers use `g`, `mm`, `C`, `min` and `g/cm3` unless `units` asks for others.
   contact:
     name: Prism3D
-    url: https://github.com/burdick-dev/prism3d
+    url: https://github.com/prism3d-app/prism3d
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later

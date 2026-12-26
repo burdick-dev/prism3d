@@ -57,7 +57,7 @@ For example, Filament by Prism3D registers the host, Storage, Observations and F
 
 ### The host
 
-The host supplies sign-in, profiles, grants, shared configuration and the shell. It holds no printer state. Each module owns the configuration it acts on; Settings edits that configuration but does not store it ([ADR 0011](0011-settings.md)). [#566](https://github.com/burdick-dev/prism3d/issues/566) separates the host from Machines as code and data, not as a second process.
+The host supplies sign-in, profiles, grants, shared configuration and the shell. It holds no printer state. Each module owns the configuration it acts on; Settings edits that configuration but does not store it ([ADR 0011](0011-settings.md)). [#566](https://github.com/prism3d-app/prism3d/issues/566) separates the host from Machines as code and data, not as a second process.
 
 ### The services
 
@@ -65,8 +65,8 @@ The host supplies sign-in, profiles, grants, shared configuration and the shell.
 - **[Observations](0013-sampled-readings.md)** owns the workshop's measurement series, quality, gaps, sampling and retention. Machines owns job history and live machine state, not a second store of readings. Other modules query the same series through the Observations contract.
 - **[Storage](0029-managed-storage.md)** manages file and object locations, credentials, capacity and physical cleanup. Each domain still controls access to its records and decides when to release its content.
 - **Filament** alone writes places, spools and drying entries. It applies machine observations when available, but does not need Machines for inventory ([ADR 0015](0015-filament-service-process.md), [ADR 0022](0022-filament-product.md)).
-- **Projects** owns files, revisions, standalone artifacts, access checks, locks and connectors ([ADR 0023](0023-project-app.md), [ADR 0024](0024-model-connectors.md)). [#568](https://github.com/burdick-dev/prism3d/issues/568) removes plate preparation. [My Designs](0023-project-app.md#personal-work-is-not-project-membership) stays in Projects under its current access rules pending a separate decision.
-- **Production** owns plate requests, queue reservations and confirmed dispatch instructions. It takes files from Projects, uses Filament for spool matching when present and requests execution from Machines. [#569](https://github.com/burdick-dev/prism3d/issues/569) gathers this code into a library crate under `apps/production/service/` in the full release. It owns no machine connection.
+- **Projects** owns files, revisions, standalone artifacts, access checks, locks and connectors ([ADR 0023](0023-project-app.md), [ADR 0024](0024-model-connectors.md)). [#568](https://github.com/prism3d-app/prism3d/issues/568) removes plate preparation. [My Designs](0023-project-app.md#personal-work-is-not-project-membership) stays in Projects under its current access rules pending a separate decision.
+- **Production** owns plate requests, queue reservations and confirmed dispatch instructions. It takes files from Projects, uses Filament for spool matching when present and requests execution from Machines. [#569](https://github.com/prism3d-app/prism3d/issues/569) gathers this code into a library crate under `apps/production/service/` in the full release. It owns no machine connection.
 
 ### Machines and capabilities
 
@@ -110,7 +110,7 @@ Preserve the existing [dryer recovery behavior](../development/README.md#home-as
 
 #### User-defined automations
 
-**Automations is part of [Milestone 1](https://github.com/burdick-dev/prism3d/issues/585)**, including the runtime, editor, safe preview and execution history. A rule has a trigger, optional conditions and an action. For example, a person can request a notification when a drying session completes. Filament decides when the session is complete; the rule consumes that fact rather than interpreting watts a second time. Built-in behavior must work without the rule editor or any user-defined rules.
+**Automations is part of [Milestone 1](https://github.com/prism3d-app/prism3d/issues/585)**, including the runtime, editor, safe preview and execution history. A rule has a trigger, optional conditions and an action. For example, a person can request a notification when a drying session completes. Filament decides when the session is complete; the rule consumes that fact rather than interpreting watts a second time. Built-in behavior must work without the rule editor or any user-defined rules.
 
 Rules use published contracts, not provider-specific entity names, database tables or arbitrary device commands. The module receiving an action checks authority and safety. No rule bypasses [print confirmation](0009-sliced-file-event.md#dispatch-requires-confirmation). The release matrix for standalone products and ownership of persisted rules and run history must be settled within Milestone 1.
 
@@ -129,7 +129,7 @@ If a registered receiver is down, the producer continues recording facts within 
 
 #### What #535, #537 and #569 implement
 
-The [contracts](https://github.com/burdick-dev/prism3d/issues/535) must cover more than existing notifications:
+The [contracts](https://github.com/prism3d-app/prism3d/issues/535) must cover more than existing notifications:
 
 - Filament currently updates `job_events.spool_id` when replacing a spool. Filament owns the corrected mapping and adjustment; Machines owns the source job and usage observation. #535 defines the contract and #537 implements this boundary.
 - Recent prints, usage and place names currently join printer tables. Use contract reads or a local projection with explicit freshness rules.
@@ -169,13 +169,13 @@ Broker routing and persistent sessions help external subscribers. They still do 
 
 ### Managed NATS and JetStream
 
-Do not bundle NATS for Milestone 1. In the local [#586 comparison](https://github.com/burdick-dev/prism3d/issues/586), both routes recovered the same drying sessions and inventory. When the producer stopped after commit but before publication, JetStream had nothing to deliver. Both routes needed the owner's history and a durable reader checkpoint.
+Do not bundle NATS for Milestone 1. In the local [#586 comparison](https://github.com/prism3d-app/prism3d/issues/586), both routes recovered the same drying sessions and inventory. When the producer stopped after commit but before publication, JetStream had nothing to deliver. Both routes needed the owner's history and a durable reader checkpoint.
 
 The broker alone used about 23 MiB of idle resident memory on the ARM64 Mac and 17 MiB in a constrained Linux container on that Mac. These are not measurements on Home Assistant-class hardware; that validation remains open. Supervising, securing, upgrading and restoring a second process adds work without removing the recovery requirements. Revisit JetStream if independently deployed consumers or cross-host workers need durable delivery.
 
 ## More Information
 
-[ADR 0003](0003-compile-time-crates.md) records composition and [ADR 0006](0006-helm-and-compose.md) records packaging. [#564](https://github.com/burdick-dev/prism3d/issues/564) tracks the implementation.
+[ADR 0003](0003-compile-time-crates.md) records composition and [ADR 0006](0006-helm-and-compose.md) records packaging. [#564](https://github.com/prism3d-app/prism3d/issues/564) tracks the implementation.
 
 ## Amendments
 

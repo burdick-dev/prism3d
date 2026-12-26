@@ -46,7 +46,7 @@ The rule and execution owner for [Automations](0010-running-services.md#user-def
 
 **Migrations.** Each app keeps one ordered migration history. It applies its own pending migrations before it accepts connections, and refuses to start if one fails. Its database records only its own history. Migrations stay SQLx's ordered SQL files. Once an app runs on SQLite, it keeps one set of files for Postgres and one for SQLite, under the same versions, and every later step is written in both. Before its SQLite port an app keeps Postgres files only. Tests apply an app's migrations to a disposable database of each kind it supports ([ADR 0005](0005-testing-trophy.md)). A migration is a reviewed SQL file in the repository, not a schema diffed from Rust structs.
 
-Nothing before Milestone 1 needs an upgrade path ([#533](https://github.com/burdick-dev/prism3d/issues/533)), so each app's history is squashed into a fresh baseline: on Postgres when the app gets its own database, and on SQLite when it is ported. Apart from those squashes, a shipped migration file is never edited: a change is a new file.
+Nothing before Milestone 1 needs an upgrade path ([#533](https://github.com/prism3d-app/prism3d/issues/533)), so each app's history is squashed into a fresh baseline: on Postgres when the app gets its own database, and on SQLite when it is ported. Apart from those squashes, a shipped migration file is never edited: a change is a new file.
 
 ### Order of work
 
@@ -118,7 +118,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~None.~~
 
-**[#539](https://github.com/burdick-dev/prism3d/issues/539):**
+**[#539](https://github.com/prism3d-app/prism3d/issues/539):**
 ~~After boundaries are explicit, #539 gives Machines, Filament and Projects distinct Postgres databases and fresh baselines. Host and Production receive their own databases when extracted, through #626 and #627.~~
 The fresh PostgreSQL layout in #539 covers Host, Machines and Filament and
 keeps the separate Projects and opt-in Production databases. All five use one

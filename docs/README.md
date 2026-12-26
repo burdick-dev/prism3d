@@ -3,7 +3,7 @@
 This directory is for people changing Prism3D. For help using it, see the
 [user guide](https://prism3d.app/docs/help/workshop/). For integrations, see the
 [developer guides and API reference](https://prism3d.app/developers/).
-Work items belong on the [Prism3D GitHub Project](https://github.com/orgs/burdick-dev/projects/1).
+Work items belong on the [Prism3D GitHub Project](https://github.com/orgs/prism3d-app/projects/1).
 
 - [Development](development/README.md) covers branches, review, and what this repository refuses to store.
 - [Rust](development/rust.md) and [TypeScript](development/typescript.md) are the coding guides, and [code structure](development/code-structure.md) is how code is laid out.

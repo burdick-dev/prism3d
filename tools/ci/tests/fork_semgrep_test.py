@@ -17,7 +17,7 @@ PR = PullHead(17, HEAD)
 TESTED = MergeHead(PR.number, HEAD, MERGE)
 SOURCE = Path("fork-source")
 ENV = {
-    "GITHUB_REPOSITORY": "burdick-dev/prism3d",
+    "GITHUB_REPOSITORY": "prism3d-app/prism3d",
     "GITHUB_REF": "refs/heads/main",
     "GITHUB_EVENT_NAME": "workflow_run",
     "PR_NUMBER": "17",
@@ -63,7 +63,7 @@ class ForkSemgrep(unittest.TestCase):
                     "fetch",
                     "--depth=2",
                     "--no-tags",
-                    "https://github.com/burdick-dev/prism3d.git",
+                    "https://github.com/prism3d-app/prism3d.git",
                     "refs/pull/17/merge",
                 ],
                 ["git", "checkout", "--detach", "FETCH_HEAD"],

@@ -24,10 +24,10 @@ OTHER_DIGEST = "sha256:" + "c" * 64
 IMAGE_REPOS = [f"{ghcr.REGISTRY}/{name}" for name in ghcr.IMAGES.values()]
 FILAMENT = frozenset({"filament"})
 WORKSHOP = frozenset({"workshop"})
-FILAMENT_REPO = "ghcr.io/burdick-dev/prism3d-filament"
-FILAMENT_REFS = [f"{FILAMENT_REPO}:{ALPHA}", f"ghcr.io/burdick-dev/charts/filament:{ALPHA}"]
+FILAMENT_REPO = "ghcr.io/prism3d-app/prism3d-filament"
+FILAMENT_REFS = [f"{FILAMENT_REPO}:{ALPHA}", f"ghcr.io/prism3d-app/charts/filament:{ALPHA}"]
 RELEASE_EVENT = {
-    "GITHUB_REPOSITORY": "burdick-dev/prism3d",
+    "GITHUB_REPOSITORY": "prism3d-app/prism3d",
     "GHCR_PUBLISH": "true",
     "GITHUB_EVENT_NAME": "push",
     "GITHUB_REF_TYPE": "tag",
@@ -41,10 +41,10 @@ class Evidence(unittest.TestCase):
         self.assertEqual(
             products.references(ALPHA, WORKSHOP),
             [
-                f"ghcr.io/burdick-dev/prism3d:{ALPHA}",
-                f"ghcr.io/burdick-dev/prism3d-projects:{ALPHA}",
-                f"ghcr.io/burdick-dev/prism3d-usb:{ALPHA}",
-                f"ghcr.io/burdick-dev/charts/prism3d:{ALPHA}",
+                f"ghcr.io/prism3d-app/prism3d:{ALPHA}",
+                f"ghcr.io/prism3d-app/prism3d-projects:{ALPHA}",
+                f"ghcr.io/prism3d-app/prism3d-usb:{ALPHA}",
+                f"ghcr.io/prism3d-app/charts/prism3d:{ALPHA}",
             ],
         )
         self.assertEqual(
@@ -53,7 +53,7 @@ class Evidence(unittest.TestCase):
 
     def test_the_shared_chart_can_be_tracked_separately_from_the_application(self) -> None:
         postgres = frozenset({"postgres"})
-        self.assertEqual(products.references(ALPHA, postgres), [f"ghcr.io/burdick-dev/charts/prism3d-postgres:{ALPHA}"])
+        self.assertEqual(products.references(ALPHA, postgres), [f"ghcr.io/prism3d-app/charts/prism3d-postgres:{ALPHA}"])
         self.assertEqual(products.archives(ALPHA, postgres), [f"prism3d-postgres-{ALPHA}.tgz"])
         self.assertEqual(products.references(ALPHA, FILAMENT), FILAMENT_REFS)
         self.assertEqual(
@@ -166,7 +166,7 @@ class Publishing(unittest.TestCase):
                 # Buildx reads this exact string, so the whole value is the contract.
                 self.assertEqual(
                     build["output"],
-                    [f"type=image,name=ghcr.io/burdick-dev/{image},push-by-digest=true,name-canonical=true,push=true"],
+                    [f"type=image,name=ghcr.io/prism3d-app/{image},push-by-digest=true,name-canonical=true,push=true"],
                 )
                 self.assertEqual(build["attest"], ["type=provenance,mode=max", "type=sbom"])
                 self.assertEqual(build["args"]["VITE_PRISM3D_RELEASE_TAG"], f"v{ALPHA}")
@@ -301,7 +301,7 @@ class Publishing(unittest.TestCase):
                 ghcr.assemble(ALPHA, SHA, self.dist, FILAMENT)
             self.assertFalse((self.dist / "digests.json").exists())
             sign = ("cosign", "sign", "--yes", f"{FILAMENT_REPO}@{DIGEST}")
-            push = ("helm", "push", str(chart), "oci://ghcr.io/burdick-dev/charts")
+            push = ("helm", "push", str(chart), "oci://ghcr.io/prism3d-app/charts")
             self.assertEqual(self.writes[1:], [sign, push])
             self.writes.clear()
             with self.record_writes(), patch.object(ghcr, "resolve", return_value=OTHER_DIGEST):
@@ -367,7 +367,7 @@ class Publishing(unittest.TestCase):
 
     def test_public_verification_accepts_only_the_selected_artifacts(self) -> None:
         units = FILAMENT | {"postgres"}
-        refs = [*FILAMENT_REFS, f"ghcr.io/burdick-dev/charts/prism3d-postgres:{ALPHA}"]
+        refs = [*FILAMENT_REFS, f"ghcr.io/prism3d-app/charts/prism3d-postgres:{ALPHA}"]
         for chart in ("filament", "prism3d-postgres"):
             (self.dist / f"{chart}-{ALPHA}.tgz").write_bytes(b"chart")
         (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(refs, DIGEST)))
@@ -426,9 +426,9 @@ class Publishing(unittest.TestCase):
         refs = ghcr.references(ALPHA, WORKSHOP)
         (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(refs, DIGEST)))
         tags = {
-            "ghcr.io/burdick-dev/prism3d": ALPHA,
-            "ghcr.io/burdick-dev/prism3d-projects": ALPHA,
-            "ghcr.io/burdick-dev/prism3d-usb": f"{ALPHA}\n2027.1.0-alpha.1",
+            "ghcr.io/prism3d-app/prism3d": ALPHA,
+            "ghcr.io/prism3d-app/prism3d-projects": ALPHA,
+            "ghcr.io/prism3d-app/prism3d-usb": f"{ALPHA}\n2027.1.0-alpha.1",
         }
         with (
             self.record_writes(),

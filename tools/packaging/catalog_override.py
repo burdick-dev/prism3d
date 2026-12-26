@@ -16,7 +16,7 @@ from pathlib import Path
 from tools.process import ROOT, ToolError, exit_status, run
 
 PIN = ROOT / "docker" / "filament-catalog.Dockerfile"
-OTHER = "ghcr.io/burdick-dev/filament-catalog:4"
+OTHER = "ghcr.io/prism3d-app/filament-catalog:4"
 
 
 def pinned_reference(dockerfile: str) -> str:

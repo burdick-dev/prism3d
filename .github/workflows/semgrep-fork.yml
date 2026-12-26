@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   discover:
     if: >-
-      github.repository == 'burdick-dev/prism3d' &&
+      github.repository == 'prism3d-app/prism3d' &&
       github.ref == 'refs/heads/main' &&
       github.event.workflow_run.head_repository.full_name != github.repository
     runs-on: ubuntu-24.04

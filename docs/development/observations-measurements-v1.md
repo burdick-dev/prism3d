@@ -1,6 +1,6 @@
 # Observations measurement scope and recovery
 
-This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-readings.md), part of [#535](https://github.com/burdick-dev/prism3d/issues/535). It defines no SQL, REST routes, capture policy, archive format, notice transport, equipment command, or provider discovery. The [#612 measurements](observations-benchmark.md) support starting with indexed samples. Representative ARM and deployed storage evidence is still outstanding.
+This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-readings.md), part of [#535](https://github.com/prism3d-app/prism3d/issues/535). It defines no SQL, REST routes, capture policy, archive format, notice transport, equipment command, or provider discovery. The [#612 measurements](observations-benchmark.md) support starting with indexed samples. Representative ARM and deployed storage evidence is still outstanding.
 
 ## Owner implementation
 

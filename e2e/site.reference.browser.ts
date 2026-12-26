@@ -54,7 +54,7 @@ for (const width of [1440, 390, 320]) {
     const article = page.getByRole("article");
     await expect(article.locator("a[data-external]")).toHaveAttribute(
       "href",
-      "https://github.com/burdick-dev/prism3d/issues/new/choose",
+      "https://github.com/prism3d-app/prism3d/issues/new/choose",
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await article.locator('a[data-help="printers.supported"]').press("Enter");

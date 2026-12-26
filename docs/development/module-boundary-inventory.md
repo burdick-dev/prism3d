@@ -1,6 +1,6 @@
 # Data owner boundaries
 
-The [#535 inventory before the PostgreSQL split](https://github.com/burdick-dev/prism3d/blob/36de4dc8153e76a0f0012b96366a0bad2d4294ce/docs/development/module-boundary-inventory.md)
+The [#535 inventory before the PostgreSQL split](https://github.com/prism3d-app/prism3d/blob/36de4dc8153e76a0f0012b96366a0bad2d4294ce/docs/development/module-boundary-inventory.md)
 records the shared-schema callers and the contracts intended to replace them.
 The fresh layout below does not import those tables.
 

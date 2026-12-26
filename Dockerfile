@@ -92,7 +92,7 @@ WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
 
-# The filament catalog burdick-dev/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite.gz
+# The filament catalog prism3d-app/prism3d-filament-catalog publishes (ADR 0018): catalog.sqlite.gz
 # checked against its digests, its manifest, and its license and credits. The reference is read
 # from docker/filament-catalog.Dockerfile, so moving the pin there is what takes a new catalog.
 FROM ghcr.io/oras-project/oras:v1.5.0@sha256:c5ae490bc6a3a095a6400107134433414bce6bf7f95610eaff1b82d8c935d4d4 AS catalog

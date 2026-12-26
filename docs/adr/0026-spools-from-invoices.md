@@ -17,7 +17,7 @@ Other spool apps differ. 3DFilamentProfiles reads Bambu Lab invoice PDFs in the 
 - People work in different orders: some add spools when they order, some when the box arrives. The app does not choose for them.
 - Spools already record how they were bought: seller, order number, bought on, bought as, lot, and price with its currency. An import fills those, and adds no second purchase record.
 - An invoice holds a name, an address and payment details. The app should not keep it.
-- The import from other apps already previews, matches filaments, chooses places, and stores all or nothing ([#123](https://github.com/burdick-dev/prism3d/issues/123)).
+- The import from other apps already previews, matches filaments, chooses places, and stores all or nothing ([#123](https://github.com/prism3d-app/prism3d/issues/123)).
 
 ## Considered Options
 

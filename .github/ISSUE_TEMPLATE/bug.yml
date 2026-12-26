@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         This issue will be public. For a suspected vulnerability, use the
-        [security policy](https://github.com/burdick-dev/prism3d/security/policy) instead.
+        [security policy](https://github.com/prism3d-app/prism3d/security/policy) instead.
         Remove access codes, credentials, personal information, and private workshop data from any attachments.
   - type: textarea
     id: what

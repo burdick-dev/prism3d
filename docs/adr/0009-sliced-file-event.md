@@ -42,13 +42,13 @@ The browser does not hold object-storage or queue credentials, and it does not p
 
 Saving a sliced revision or staging an immutable standalone artifact in Projects commits **no print event**. Explicit submission may create Production Queue work, not a start. Only an authorized confirmation in Production commits a durable dispatch instruction. That transaction identifies the job, exact revision or artifact, service-resolved storage reference, plate, printer, mapping and confirming profile. Never resolve “latest” or accept a browser-supplied object key.
 
-Observing an external job does not authorize file retrieval. See [#31](https://github.com/burdick-dev/prism3d/issues/31) and [#299](https://github.com/burdick-dev/prism3d/issues/299).
+Observing an external job does not authorize file retrieval. See [#31](https://github.com/prism3d-app/prism3d/issues/31) and [#299](https://github.com/prism3d-app/prism3d/issues/299).
 
 ### How the instruction and the print-recorded event travel
 
 Production calls Machines directly through its [in-process contract](0010-running-services.md#events-between-apps). A start is a command, never a subscription to a job event. The print-recorded notice only prompts a read of Machines' committed history. Projects can replay that history to protect a file, but replay cannot claim a start authorization.
 
-Sharing an executable does not make the stores transactional together. Preserve the [single-use start authorization](../development/README.md#single-use-u1-start-authorization) and existing interruption safeguards. #534 settles the boundary; [#535](https://github.com/burdick-dev/prism3d/issues/535) and [#569](https://github.com/burdick-dev/prism3d/issues/569) implement the contracts and workflow.
+Sharing an executable does not make the stores transactional together. Preserve the [single-use start authorization](../development/README.md#single-use-u1-start-authorization) and existing interruption safeguards. #534 settles the boundary; [#535](https://github.com/prism3d-app/prism3d/issues/535) and [#569](https://github.com/prism3d-app/prism3d/issues/569) implement the contracts and workflow.
 
 - **Production commits the confirmed dispatch instruction** in its own database. It holds the job, the exact revision or artifact and its digest, the service-resolved storage reference, plate, printer and printer revision, mapping, and the confirming profile. It is Production's recovery journal.
 - **Machines keeps the authority to start.** Production owns the queue reservation. The printer service must enforce exclusive use of the [physical machine](0010-running-services.md#machines-and-capabilities) across capabilities. It records the single-use claim and the attempt marker in its own database before sending a start. A second capability must not bypass an outstanding claim or an uncertain attempt.

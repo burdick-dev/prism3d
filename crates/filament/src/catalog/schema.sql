@@ -1,4 +1,4 @@
--- The tables and indexes of catalog.sqlite as burdick-dev/prism3d-filament-catalog publishes it, as
+-- The tables and indexes of catalog.sqlite as prism3d-app/prism3d-filament-catalog publishes it, as
 -- application/vnd.burdick-dev.filament-catalog.v10 (ADR 0018), copied from one written at its
 -- commit 8a92e0e (catalog 21). The filament service refuses a catalog whose
 -- schema differs in any way, and the image build checks the catalog it bundles. To take a new

@@ -22,7 +22,7 @@ def success() -> dict[str, Any]:
     status = {"Result": "succeeded", "FinishedSubStatus": "executed"}
     return {
         "RunID": RUN,
-        "RepositorySlug": "burdick-dev/prism3d",
+        "RepositorySlug": "prism3d-app/prism3d",
         "Branch": "main",
         "DefinitionPath": ".rwx/benchmark.yml",
         "Trigger": "github.push",
@@ -38,7 +38,7 @@ class MainPush(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.env = {
             "GITHUB_ACTIONS": "true",
-            "GITHUB_REPOSITORY": "burdick-dev/prism3d",
+            "GITHUB_REPOSITORY": "prism3d-app/prism3d",
             "GITHUB_EVENT_NAME": "push",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_SHA": SHA,
@@ -125,7 +125,7 @@ class MainPush(unittest.TestCase):
         self.pause.assert_called_once()
         self.assertEqual(len(calls), 3)
         self.assertEqual(calls[0], calls[1])
-        for flag, value in (("--repo", "burdick-dev/prism3d"), ("--branch", "main"), ("--commit", SHA)):
+        for flag, value in (("--repo", "prism3d-app/prism3d"), ("--branch", "main"), ("--commit", SHA)):
             self.assertEqual(calls[1][calls[1].index(flag) + 1], value)
         self.assertIn("--wait", calls[1])
         self.assertEqual(

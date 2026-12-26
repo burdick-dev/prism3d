@@ -22,6 +22,13 @@ def asset(version: str, name: str, digests: dict[str, str]) -> dict[str, Any]:
     data = process.output(command)
     if sha256(data.encode()) != digests.get(name):
         raise EvidenceError(f"GitHub digest mismatch for v{version}/{name}")
+    # These two immutable alphas predate the organization rename. Verify the
+    # original bytes first, then compare and carry forward the new locations.
+    # Parse after translation so colliding inventory keys are still rejected.
+    if version in (LEGACY, "2026.12.0-alpha.1"):
+        previous = "burdick-dev"
+        data = data.replace(f'"ghcr.io/{previous}/', f'"{products.REGISTRY}/')
+        data = data.replace(f'"https://github.com/{previous}/prism3d/', f'"{products.SOURCE}/')
     return document(data)
 
 

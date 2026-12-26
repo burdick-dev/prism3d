@@ -58,6 +58,15 @@ async fn publish(
     result
 }
 
+async fn completion(
+    task: tokio::task::JoinHandle<Result<DryerWriteOutcome, DryerWriteError>>,
+) -> Result<DryerWriteOutcome, DryerWriteError> {
+    task.await.map_err(|error| {
+        tracing::warn!(%error, "dryer publication task failed");
+        DryerWriteError::Unavailable
+    })?
+}
+
 impl DryerInputWriter for Writer {
     fn submit<'a>(
         &'a self,
@@ -69,17 +78,13 @@ impl DryerInputWriter for Writer {
             self.access.authorize(grant, hold, input)?;
             // As in Filament's assignment save, caller cancellation can lose
             // the response, but must not release the guard during COMMIT.
-            tokio::spawn(publish(
+            let task = tokio::spawn(publish(
                 self.store.clone(),
                 input,
                 hold.retain_for_commit(),
                 self.notices.clone(),
-            ))
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "dryer publication task failed");
-                DryerWriteError::Unavailable
-            })?
+            ));
+            completion(task).await
         })
     }
 }
@@ -102,5 +107,18 @@ impl DryerInputReplay for Reader {
                 .replay_dryer(authorized, after, limit.min(MAX_ROWS))
                 .await
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_stopped_publication_task_cannot_acknowledge_an_input() {
+        // Unlike a dropped caller, a stopped worker has no outcome to report.
+        let task = tokio::spawn(std::future::pending());
+        task.abort();
+        assert_eq!(completion(task).await, Err(DryerWriteError::Unavailable));
     }
 }

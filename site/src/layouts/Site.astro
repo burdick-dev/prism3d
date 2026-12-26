@@ -5,12 +5,18 @@ import "../styles/site.css";
 import favicon from "../../../shared/web/favicon.svg?url";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
-import { preview } from "../build.ts";
+import { indexable, preview, publicSite } from "../build.ts";
+import workshopImage from "../assets/product/printers-desk-light.png?url";
 import { appearanceKey, asAppearance, colorScheme, darkPreference, storedAppearance } from "../../../shared/web/src/appearance.ts";
 
 interface Props {
   readonly title: string;
+  readonly description?: string;
 }
+const title = `${Astro.props.title} · Prism3D`;
+const description = Astro.props.description?.replace(/\s+/g, " ").trim() ?? "";
+const summary = description.length > 160 ? `${description.slice(0, 157).replace(/\s+\S*$/, "")}…` : description;
+const canonical = new URL(Astro.url.pathname, publicSite).href;
 // Resolve the canvas before first paint using the same standalone helpers as the Host.
 const initialScheme = `document.documentElement.dataset.colorScheme = (${colorScheme})(
   (${asAppearance})((${storedAppearance})(${JSON.stringify(appearanceKey)})),
@@ -24,7 +30,21 @@ const initialScheme = `document.documentElement.dataset.colorScheme = (${colorSc
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script is:inline set:html={initialScheme} />
     <link rel="icon" type="image/svg+xml" href={favicon} />
-    <title>{Astro.props.title} · Prism3D</title>
+    <title>{title}</title>
+    {indexable(Astro.url.pathname) ? (
+      <>
+        <meta name="description" content={summary} />
+        <link rel="canonical" href={canonical} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Prism3D" />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={summary} />
+        <meta property="og:url" content={canonical} />
+        <meta property="og:image" content={new URL(workshopImage, publicSite).href} />
+        <meta property="og:image:alt" content="The Prism3D printer fleet with one active job and one idle printer." />
+        <meta name="twitter:card" content="summary_large_image" />
+      </>
+    ) : <meta name="robots" content="noindex" />}
   </head>
   <body>
     <Header />

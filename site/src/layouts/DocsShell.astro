@@ -8,12 +8,13 @@ interface Props {
   readonly title: string;
   readonly label: string;
   readonly href: string;
+  readonly description?: string;
 }
 const { title, label, href } = Astro.props;
 const developers = href.startsWith("/developers/");
 const area = developers ? "Developers" : "Docs";
 ---
-<Site title={title}>
+<Site title={title} description={Astro.props.description ?? `${title} in the Prism3D ${label} guide.`}>
   <div class:list={["docs", { developers }]}>
     <Sections current={href} developers={developers} />
     <details class="phone-sections">

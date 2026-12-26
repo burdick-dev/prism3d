@@ -22,10 +22,13 @@ const request = requestHeaders(entry);
 const content = entry.requestBody?.content ?? {};
 const responses = Object.entries(entry.responses);
 ---
-<DocsShell title={entry.title} label={label} href={entry.href}>
-  <article class="help-article operation" data-pagefind-body data-pagefind-meta={`area:Developers › ${label}`}>
+<DocsShell title={entry.title} label={label} href={entry.href} description={`${entry.method} ${entry.path} — ${entry.description?.replaceAll("`", "") ?? entry.title}`}>
+  <article class="help-article operation" data-pagefind-body data-pagefind-meta={`area:Developers › ${label}`} data-pagefind-filter="scope:developers">
     <h1>{entry.title}</h1>
     <p class="method"><span>{entry.method}</span> <code>{entry.path}</code></p>
+    {entry.api === "filament" && entry.operationId === "getToken" && (
+      <p>First time connecting? <a href={`${authentication.href}#client`}>Register a read-only client</a> before requesting a token.</p>
+    )}
     {entry.description?.trim().split("\n\n").map((paragraph) => paragraph.startsWith("- ") ? (
       <ul>{paragraph.slice(2).split("\n- ").map((item) => <li><ApiText text={item} /></li>)}</ul>
     ) : <p><ApiText text={paragraph} /></p>)}

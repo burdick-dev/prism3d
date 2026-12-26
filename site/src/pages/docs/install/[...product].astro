@@ -1,25 +1,35 @@
 ---
-import { install, products } from "../../../catalog.ts";
+import { firstWorkshop, install } from "../../../catalog.ts";
+import { products } from "../../../product.ts";
 import ComingSoon from "../../../components/ComingSoon.astro";
 import Docs from "../../../layouts/Docs.astro";
 import "../../../styles/install.css";
 
 interface Props {
   readonly name: string;
+  readonly description: string;
 }
 
 export function getStaticPaths() {
-  return products.map(({ slug, name }) => ({ params: { product: slug }, props: { name } }));
+  return products.map(({ slug, ...props }) => ({ params: { product: slug }, props }));
 }
+const { name, description } = Astro.props;
+const standalonePrinters = Astro.params.product === "printers";
 ---
-<Docs page={install}>
+<Docs page={{ ...install, title: `Install ${name}`, description: `Installation status for ${name}. ${description}` }}>
   <nav class="products" aria-label="Install product" data-pagefind-ignore>
     {products.map(({ slug, name }) => (
       <a href={slug ? `${install.href}${slug}/` : install.href}
          aria-current={Astro.params.product === slug ? "page" : undefined}>{name}</a>
     ))}
   </nav>
-  <p>Installation for {Astro.props.name} is coming soon with the beta.</p>
+  <p>{description}</p>
+  {standalonePrinters ? (
+    <p><ComingSoon /> The standalone Printers package isn’t available yet. For printers, inventory and projects together, choose the <a href={install.href}>full workshop</a>.</p>
+  ) : (
+    <p>Installation for {name} is coming soon with the beta.</p>
+  )}
+  <p>Compare the options and plan <a href={firstWorkshop.href}>your first workshop</a>.</p>
   <section id="home-assistant">
     <h2>Home Assistant App <ComingSoon /></h2>
     <p>Inside Home Assistant.</p>

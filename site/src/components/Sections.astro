@@ -11,7 +11,7 @@ const { current, developers } = Astro.props;
 const groups = developers ? developerNavigation : navigation;
 ---
 <nav aria-label="Documentation" class="sections">
-  <Search />
+  <Search scope={developers ? "developers" : "docs"} />
   {groups.map(({ label, pages }) => (
     <details open={pages.some(({ href }) => href === current)}>
       <summary class="label">{label}</summary>

@@ -1,3 +1,22 @@
+---
+interface Props {
+  readonly scope: "all" | "docs" | "developers";
+}
+---
 <form action="/docs/search/" role="search">
   <input aria-label="Search" type="search" name="q" placeholder="Search" required />
+  <input type="hidden" name="scope" value={Astro.props.scope} />
 </form>
+
+<style>
+  form { margin-bottom: 1.125rem; }
+  input[type="search"] {
+    border: 1px solid var(--line);
+    background: var(--bg);
+    border-radius: 0.625rem;
+    padding: 0.625rem 0.75rem;
+    width: 100%;
+  }
+  input::placeholder { color: var(--muted); }
+  :global(.landing) input[type="search"] { background: var(--surface); }
+</style>

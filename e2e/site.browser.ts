@@ -41,7 +41,7 @@ for (const width of [1440, 864, 390, 320]) {
 }
 
 for (const [width, jobColumns, appColumns, capture] of [
-  [1440, 4, 2, "desk"],
+  [1440, 2, 2, "desk"],
   [390, 1, 1, "phone"],
   [320, 1, 1, "phone"],
 ] as const) {
@@ -58,10 +58,10 @@ for (const [width, jobColumns, appColumns, capture] of [
     await expect(main.locator("p#settings")).toBeVisible();
     await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
     await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
-    await expect(main.locator(".empty")).toHaveCount(2);
-    await expect(main.locator(".empty img")).toHaveCount(0);
+    await expect(main.locator("#slice .screen, #model .screen")).toHaveCount(0);
+    await expect(main.locator("#slice .coming-soon, #model .coming-soon")).toHaveCount(2);
     const markers = main.locator(".coming-soon");
-    await expect(markers).toHaveCount(beta ? 3 : 10);
+    await expect(markers).toHaveCount(beta ? 4 : 10);
     for (const marker of await markers.all()) await expect(marker).toBeVisible();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
@@ -337,11 +337,17 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("all three phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {
+test("all four phone Install tabs open distinct pages without offering unreleased commands", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/docs/install/");
   const tabs = page.getByRole("navigation", { name: "Install product" });
-  for (const path of ["/docs/install/filament/", "/docs/install/projects/", "/docs/install/"]) {
+  await expect(tabs.getByRole("link")).toHaveCount(4);
+  for (const path of [
+    "/docs/install/filament/",
+    "/docs/install/printers/",
+    "/docs/install/projects/",
+    "/docs/install/",
+  ]) {
     await tabs.locator(`a[href="${path}"]`).press("Enter");
     await expect(page).toHaveURL(path);
     await expect(tabs.locator("[aria-current]")).toHaveAttribute("href", path);

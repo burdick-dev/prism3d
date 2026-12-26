@@ -10,25 +10,25 @@ export const jobs = [
     screen: "detail",
   },
   {
+    id: "manage",
+    title: "Manage",
+    description: "Filament and projects in one place, for one person or a team.",
+    available: beta,
+    screen: "spools",
+  },
+  {
     id: "slice",
     title: "Slice",
-    description: "Slice in the browser with the profiles your workshop already uses.",
+    description: "Prepare a model for printing in your browser using your workshop’s profiles.",
     available: false,
     screen: null,
   },
   {
     id: "model",
     title: "Model",
-    description: "Edit CAD in the browser and keep every revision with its project.",
+    description: "Edit CAD in your browser and keep each revision with its project.",
     available: false,
     screen: null,
-  },
-  {
-    id: "manage",
-    title: "Manage",
-    description: "Filament and projects in one place, for one person or a team.",
-    available: beta,
-    screen: "spools",
   },
 ] as const;
 
@@ -42,8 +42,9 @@ export const apps = [
   {
     id: "printers",
     title: "Printers by Prism3D",
-    description: "Connect printers, see what they are doing, keep temperature history.",
-    available: beta,
+    description: "Monitor printers and keep temperature history without installing the rest of the workshop.",
+    // Standalone packaging (#567) is separate from the workshop's Printers screen.
+    available: false,
   },
   {
     id: "projects",
@@ -64,3 +65,10 @@ export const apps = [
     },
   },
 ];
+
+// Put the full workshop first on Install, followed by the standalone products.
+export const products = ["prism3d", "filament", "projects", "printers"].map((id) => {
+  const app = apps.find((item) => item.id === id);
+  if (!app) throw new Error(`Missing install product: ${id}`);
+  return { slug: id === "prism3d" ? undefined : id, name: app.title, description: app.description };
+});

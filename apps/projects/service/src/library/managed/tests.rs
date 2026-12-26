@@ -8,6 +8,8 @@ use super::*;
 use crate::database::{Engine, expressions::uuid, query_tx};
 use crate::test_database::{TestDatabase, database, sql};
 
+mod restore;
+
 struct Library {
     _directory: tempfile::TempDir,
     _database: TestDatabase,

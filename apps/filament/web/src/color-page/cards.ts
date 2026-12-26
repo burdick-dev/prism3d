@@ -54,7 +54,7 @@ export function productDetails(filament: Filament, color: Color, id: string) {
       <tbody class="filament-color-detail-product-body">${color.sizes.map((size) => productRow(size, several))}</tbody>
     </table>
     ${note ? html`<p class="notes filament-color-detail-notes">${note}</p>` : nothing}
-    <div class="stores filament-color-detail-stores">${storeLinks(colorStores(color), SCOPE)}</div>
+    <div class="stores filament-color-detail-stores">${storeLinks(colorStores(color))}</div>
   </section>`;
 }
 

@@ -168,10 +168,10 @@ export class ClipBrowser {
     const clip = panel && findClip(library, panel.clip);
     const content =
       panel && clip
-        ? html`<button type="button" class="printers-timelapses-back" aria-label="Timelapses" @click=${() => this.navigate()}>← Timelapses</button>
+        ? html`<button type="button" class="link-chip printers-timelapses-back" aria-label="Timelapses" @click=${() => this.navigate()}>← Timelapses</button>
             ${this.panelContent(panel, clip, apiBase, library)}`
         : html`
-            <p class="printers-timelapses-back"><a class="printers-timelapses-back-link" href=${publicHref(runtime, "/")}>Printers</a> / Timelapses</p>
+            <p class="printers-timelapses-back"><a class="link-chip" href=${publicHref(runtime, "/")}>Printers</a> / Timelapses</p>
             ${heading("Timelapses", html`<a class="printers-timelapses-button printers-timelapses-secondary printers-timelapses-link" href=${publicHref(runtime, "/timelapses?view=settings")}>Capture settings</a>`)}
             ${this.changed ? banner("This timelapse changed. Review the latest recording before editing.", "clip_changed") : nothing}
             ${gallery(library, {

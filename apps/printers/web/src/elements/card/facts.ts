@@ -31,7 +31,7 @@ function message(error: PrinterError) {
       error.code
         ? html`<p>${
             error.link
-              ? html`<a href=${error.link} target="_blank" rel="noreferrer">${error.link_label ?? error.code}<span aria-hidden="true"> ↗</span></a>`
+              ? html`<a class="external-link" href=${error.link} target="_blank" rel="noreferrer">${error.link_label ?? error.code}<span aria-hidden="true"> ↗</span></a>`
               : error.code
           }</p>`
         : nothing

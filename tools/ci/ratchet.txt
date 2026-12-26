@@ -114,7 +114,7 @@ raw-spacing apps/filament/web/src/elements/import/import.css 1
 raw-spacing apps/filament/web/src/elements/inventory/inventory.css 4
 raw-spacing apps/filament/web/src/elements/invoice/controls.css 3
 raw-spacing apps/filament/web/src/elements/invoice/invoice.css 10
-raw-spacing apps/filament/web/src/elements/my-spools/my-spools.css 2
+raw-spacing apps/filament/web/src/elements/my-spools/my-spools.css 1
 raw-spacing apps/filament/web/src/elements/place-detail/controls.css 2
 raw-spacing apps/filament/web/src/elements/place-detail/dialog.css 3
 raw-spacing apps/filament/web/src/elements/place-detail/groups.css 1
@@ -188,9 +188,7 @@ raw-spacing shared/web/help-article.css 3
 raw-type apps/filament/web/src/elements/color-detail/color-detail.css 1
 raw-type apps/filament/web/src/elements/import/base.css 2
 raw-type apps/filament/web/src/elements/inventory/inventory.css 1
-raw-type apps/filament/web/src/elements/places/places.css 1
 raw-type apps/filament/web/src/elements/places/printer.css 1
-raw-type apps/filament/web/src/elements/spool/spool.css 1
 raw-type apps/filament/web/src/filament-page/setting-tiles.css 1
 raw-type apps/help/web/src/elements/page/navigation.css 1
 raw-type apps/help/web/src/elements/panel/panel.css 1
@@ -202,7 +200,7 @@ raw-type apps/printers/web/src/elements/controls/controls.css 5
 raw-type apps/printers/web/src/elements/controls/motion.css 8
 raw-type apps/printers/web/src/elements/editor/editor.css 7
 raw-type apps/printers/web/src/elements/filament/assign-dialog.css 2
-raw-type apps/printers/web/src/elements/filament/details.css 9
+raw-type apps/printers/web/src/elements/filament/details.css 8
 raw-type apps/printers/web/src/elements/filament/filament.css 2
 raw-type apps/printers/web/src/elements/history/history.css 2
 raw-type apps/printers/web/src/elements/overlay/overlay.css 15
@@ -218,7 +216,7 @@ raw-type apps/printers/web/src/elements/readings/target.css 1
 raw-type apps/printers/web/src/elements/streaming-overlays/preview-artwork.css 15
 raw-type apps/printers/web/src/elements/streaming-overlays/streaming-overlays.css 1
 raw-type apps/printers/web/src/elements/timelapses/player.css 2
-raw-type apps/printers/web/src/elements/timelapses/timelapses.css 4
+raw-type apps/printers/web/src/elements/timelapses/timelapses.css 3
 raw-type apps/projects/web/src/elements/my-designs/my-designs.css 2
 raw-type apps/projects/web/src/elements/project-detail/file-panels.css 1
 raw-type apps/settings/web/src/elements/page/page.css 1
@@ -229,5 +227,5 @@ raw-type apps/settings/web/src/sections/people/people.css 7
 raw-type host/web/src/frame/frame.css 5
 raw-type host/web/src/frame/sidebar-about.css 2
 raw-type host/web/src/sign-in/sign-in.css 9
-raw-type shared/web/document.css 12
+raw-type shared/web/document.css 10
 raw-type shared/web/help-article.css 2

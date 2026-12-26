@@ -63,6 +63,9 @@ filament-your-spools .filament-your-spools-spool-link::after {
   inset: 0;
   content: "";
 }
+filament-your-spools .filament-your-spools-spool-choose {
+  position: relative;
+}
 filament-your-spools .filament-your-spools-spool-meta {
   color: var(--muted);
   font: var(--type-secondary);

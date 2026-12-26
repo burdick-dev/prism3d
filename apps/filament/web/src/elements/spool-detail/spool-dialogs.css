@@ -114,15 +114,6 @@ filament-spool-detail .filament-spool-detail-strong.danger {
   color: var(--danger);
 }
 
-filament-spool-detail .filament-spool-detail-text-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: var(--type-secondary);
-  text-decoration: underline;
-}
-
 filament-spool-detail .filament-spool-detail-chip {
   display: inline-flex;
   align-items: center;

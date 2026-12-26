@@ -24,7 +24,7 @@ export function intro(product: Product, setup: boolean, passkeys: boolean, next:
     </p>
     ${
       destination
-        ? html`<p>${destination} requires sign-in, even when the rest of the workshop is open. <a href="/">Back to workshop</a></p>`
+        ? html`<p>${destination} requires sign-in, even when the rest of the workshop is open. <a class="link-chip" href="/">Back to workshop</a></p>`
         : nothing
     }
   `;

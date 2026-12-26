@@ -30,6 +30,8 @@ export function attribution(text: string | null) {
   if (!text) return nothing;
   const parts = text.split(address);
   return html`<footer class="attribution filament-inventory-attribution"><p>${parts.map((part, index) =>
-    index % 2 ? html`<a href=${part} rel="noreferrer" target="_blank">${part}</a>` : part,
+    index % 2
+      ? html`<a class="external-link" href=${part} rel="noreferrer" target="_blank">${part} <span aria-hidden="true">↗</span></a>`
+      : part,
   )}</p></footer>`;
 }

@@ -26,9 +26,6 @@ filament-filament-detail .filament-filament-detail-tile-source {
   color: var(--muted);
   font: var(--type-secondary);
 }
-filament-filament-detail .filament-filament-detail-source-link {
-  color: var(--accent);
-}
 filament-filament-detail .filament-filament-detail-tile.from-type {
   outline: 1px dashed var(--line);
   outline-offset: -1px;

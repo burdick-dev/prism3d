@@ -42,7 +42,7 @@ export function datasheet(
     <header class=${`datasheet-head ${scope}-datasheet-head`}>
       <h2 id=${id} class=${`${scope}-panel-title ${scope}-datasheet-title`}>Datasheet</h2>
       ${from ? html`<p class=${`${scope}-datasheet-source`}>${from}</p>` : nothing}
-      ${sheets.map((sheet) => html`<a class="pill secondary" href=${sheet.url} rel="noreferrer" target="_blank">${sheet.label}</a>`)}
+      ${sheets.map((sheet) => html`<a class="external-link" href=${sheet.url} rel="noreferrer" target="_blank">${sheet.label} <span aria-hidden="true">↗</span></a>`)}
     </header>
     ${
       references.length && !from && filament.data_sheet_url === null

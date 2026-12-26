@@ -72,11 +72,16 @@ test("the search, a material and running low narrow the spools, kept in the addr
   expect(shown()).toEqual([]);
 });
 
-test("with no spools it points to the catalog", async () => {
-  await openStock("", empty);
-  expect(
-    (await screen.findByRole("link", { name: "Find a filament in the catalog to add one" })).getAttribute("href"),
-  ).toBe("/filament/catalog");
+test("empty inventory links to Catalog in place and opens source credits externally", async () => {
+  const url = "https://example.org/catalog";
+  await openStock("", { ...empty, attribution: `Source (${url}).` });
+  const catalog = await screen.findByRole("link", { name: "Find a filament in the catalog to add one" });
+  expect(catalog.getAttribute("href")).toBe("/filament/catalog");
+  expect(catalog.hasAttribute("target")).toBe(false);
+  const credit = within(screen.getByRole("contentinfo")).getByRole("link", { name: url });
+  expect(credit.getAttribute("href")).toBe(url);
+  expect(credit.getAttribute("target")).toBe("_blank");
+  expect(credit.getAttribute("rel")).toBe("noreferrer");
 });
 
 test("says so when the spools cannot be read", async () => {

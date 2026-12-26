@@ -58,7 +58,7 @@ function faultCode({ code, link, link_label }: PrinterError) {
   const reference = link && URL.canParse(link) ? new URL(link) : undefined;
   return reference?.protocol === "https:" || reference?.protocol === "http:"
     ? html`${link_label ? html`<span>${code}</span> · ` : nothing}
-    <a href=${reference.href} target="_blank" rel="noreferrer">
+    <a class="external-link" href=${reference.href} target="_blank" rel="noreferrer">
       ${link_label ?? code}<span aria-hidden="true"> ↗</span><span class="printers-readings-sr-only"> (opens the maker's page)</span>
     </a>`
     : code;

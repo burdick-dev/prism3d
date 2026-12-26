@@ -39,7 +39,7 @@ export function filamentCard(filament: Filament, color: Color, change?: string) 
   return html`<section class="filament-add-spool-card filament-add-spool-color" aria-label="Filament">
     ${swatch({ hex: color.hex, hexes: color.hexes, size: 40 })}
     <div class="filament-add-spool-color-name"><p>${color.name}</p><p class="filament-add-spool-hint">${meta.join(" · ")}</p></div>
-    ${link(change ?? `/filament/catalog/${encodeURIComponent(filament.id)}`, "Change", { className: "filament-add-spool-change" })}
+    ${link(change ?? `/filament/catalog/${encodeURIComponent(filament.id)}`, "Change")}
   </section>`;
 }
 
@@ -132,7 +132,7 @@ export function tagsCard(edit: Editing, onPickTag?: () => void) {
     </div>
     ${
       printers && onPickTag
-        ? html`<button type="button" class="filament-add-spool-tag-pick" @click=${onPickTag}>Use a tag from an AMS…</button>`
+        ? html`<button type="button" class="link-chip" @click=${onPickTag}>Use a tag from an AMS…</button>`
         : nothing
     }
     <p class="filament-add-spool-hint">The QR label is added for you. A USB NFC reader that types the tag ID works in this field too.</p>

@@ -107,6 +107,9 @@ filament-place-detail .filament-place-detail-spool-link::after {
   inset: 0;
   content: "";
 }
+filament-place-detail .filament-place-detail-spool-choose {
+  position: relative;
+}
 
 filament-place-detail .filament-place-detail-spool-left {
   display: flex;

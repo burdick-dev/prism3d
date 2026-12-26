@@ -28,6 +28,7 @@ filament-my-spools .filament-my-spools-heading-note {
 }
 filament-my-spools .filament-my-spools-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-8);
 }
 filament-my-spools .filament-my-spools-counts {
@@ -93,7 +94,6 @@ filament-my-spools .filament-my-spools-view-label {
 }
 filament-my-spools .filament-my-spools-sign-in {
   align-self: flex-start;
-  white-space: nowrap;
 }
 filament-my-spools .filament-my-spools-start {
   display: grid;
@@ -107,12 +107,6 @@ filament-my-spools .filament-my-spools-start-title {
   font: var(--type-card-title);
   color: var(--ink);
 }
-filament-my-spools .filament-my-spools-start-link {
-  padding: 9px var(--space-2);
-  font: var(--type-body-strong);
-  text-decoration: none;
-}
-
 @media (max-width: 719px) {
   filament-my-spools {
     gap: 18px;

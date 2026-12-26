@@ -131,7 +131,7 @@ function valuesCard(screen: CustomForm, draft: Draft, onDraft: Options["onDraft"
     ${more ? html`<div class="filament-add-spool-fields">${[...MORE, ...shown].map(input)}</div>` : nothing}
     ${
       more && results.length > shown.length
-        ? html`<button type="button" class="filament-add-spool-text-link" @click=${() => onDraft((current) => ({ ...current, details: "all" }))}>Show all ${results.length} ▸</button>`
+        ? html`<button type="button" class="link-chip" @click=${() => onDraft((current) => ({ ...current, details: "all" }))}>Show all ${results.length} ▸</button>`
         : nothing
     }
   </section>`;

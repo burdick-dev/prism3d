@@ -52,7 +52,7 @@ class ByFilament extends LitElement {
         rows.length > shown.length
           ? html`<footer class="filament-place-detail-filament-footer">
         <p class="filament-place-detail-note">Showing ${shown.length} of ${rows.length} filaments · ${spools} of ${this.total} spools</p>
-        <button type="button" class="text-link" @click=${() => {
+        <button type="button" class="link-chip" @click=${() => {
           this.everything = true;
           this.requestUpdate();
         }}>Show all →</button>

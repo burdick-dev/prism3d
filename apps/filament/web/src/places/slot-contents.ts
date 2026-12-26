@@ -49,14 +49,13 @@ function mismatch({ spools, choose }: Slot, reading: PrinterReading) {
       link(
         spoolHref(spool.code),
         `Recorded here: ${spool.color?.name ?? "Unknown color"} · ${spool.code} · ${grams(spool.remaining_grams)}`,
-        { className: "filament-places-slot-warning slot-warning" },
       ),
     )}
     ${
       review
-        ? link(spoolHref(review.code), "Review mismatch →", { className: "filament-places-reported place-reported" })
+        ? link(spoolHref(review.code), "Review mismatch →")
         : choose
-          ? html`<button type="button" class="filament-places-reported place-reported" @click=${choose}>${action}</button>`
+          ? html`<button type="button" class="link-chip" @click=${choose}>${action}</button>`
           : nothing
     }`;
 }
@@ -84,7 +83,7 @@ function manualSlot({ spools, choose, name }: Slot) {
     ${
       spools.length
         ? html`${chips(spools)}
-      ${choose ? html`<button type="button" class="text-link" @click=${choose}>Change spool</button>` : nothing}`
+      ${choose ? html`<button type="button" class="link-chip" @click=${choose}>Change spool</button>` : nothing}`
         : choose
           ? html`<button type="button" class="filament-places-empty place-empty" aria-label=${`Assign a spool to ${name}`} @click=${choose}>
         No spool assigned
@@ -106,7 +105,7 @@ function withoutLoad({ place, position, spools, choose, name }: Slot) {
 
 function reportAction(label: string, choose: Slot["choose"]) {
   return choose
-    ? html`<button type="button" class="filament-places-reported place-reported" @click=${choose}>${label}</button>`
+    ? html`<button type="button" class="link-chip" @click=${choose}>${label}</button>`
     : html`<span class="filament-places-reported place-reported">${label}</span>`;
 }
 

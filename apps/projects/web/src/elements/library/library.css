@@ -83,7 +83,6 @@ projects-library .projects-library-button {
 
 projects-library .projects-library-open:focus-visible,
 projects-library .projects-library-chip:focus-visible,
-projects-library .projects-library-link:focus-visible,
 projects-library .projects-library-button:focus-visible,
 projects-library .projects-library-search-input:focus-visible,
 projects-library .projects-library-title:focus-visible {
@@ -150,11 +149,6 @@ projects-library .projects-library-subtitle {
   font: var(--type-card-title);
   letter-spacing: normal;
   text-transform: none;
-}
-
-projects-library .projects-library-link {
-  color: var(--ink);
-  text-underline-offset: 0.18em;
 }
 
 projects-library .projects-library-summary,

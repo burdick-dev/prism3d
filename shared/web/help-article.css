@@ -37,11 +37,18 @@
   scroll-margin-block-start: calc(var(--shell-header-height, 0px) + 1rem);
 }
 
-.help-article a {
+.help-article a:where(:not(.link-chip, .external-link)) {
   color: inherit;
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 0.125rem;
+}
+
+.help-article .help-link-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-block-start: var(--space-8);
 }
 
 .help-article :where(ul, ol) {

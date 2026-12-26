@@ -80,9 +80,9 @@ export function title(
       <p class="spool-meta filament-spool-detail-meta">${metaLine(spool, narrow)}</p>
       ${
         editable && spool.custom && !spool.removed_at
-          ? html`<p class="spool-meta-link filament-spool-detail-note">
-        <button type="button" class="text-link filament-spool-detail-text-link" @click=${actions.filament}>Edit filament</button> ·
-        <button type="button" class="text-link filament-spool-detail-text-link" @click=${actions.catalog}>Link to the catalog</button>
+          ? html`<p class="spool-meta-link filament-spool-detail-meta-link">
+        <button type="button" class="link-chip" @click=${actions.filament}>Edit filament</button>
+        <button type="button" class="link-chip" @click=${actions.catalog}>Link to the catalog</button>
       </p>`
           : nothing
       }

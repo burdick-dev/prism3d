@@ -145,20 +145,6 @@ printers-editor .printers-editor-button {
   text-decoration: none;
 }
 
-printers-editor .printers-editor-button.pe-link,
-printers-editor .printers-editor-button.pe-danger-link {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--ink);
-  text-decoration: underline;
-  justify-self: start;
-}
-
-printers-editor .printers-editor-button.pe-danger-link {
-  color: var(--danger);
-}
-
 printers-editor .printers-editor-button:disabled {
   cursor: default;
   opacity: 0.6;

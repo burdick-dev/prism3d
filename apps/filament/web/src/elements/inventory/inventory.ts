@@ -68,7 +68,7 @@ class Inventory extends LitElement {
       </div>`;
     }
     if (route.requiresMember && access().role === "guest") {
-      return html`<p><a href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
+      return html`<p><a class="link-chip" href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
     }
     return publication(route.tag, (node) => {
       if (node.getAttribute("search") !== search) node.setAttribute("search", search);

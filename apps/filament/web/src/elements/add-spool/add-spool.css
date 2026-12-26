@@ -67,17 +67,12 @@ filament-add-spool .filament-add-spool-rfid-note {
   font: var(--type-secondary);
 }
 
-filament-add-spool .filament-add-spool-tag-pick,
 filament-add-spool .filament-add-spool-more {
   align-self: flex-start;
   padding: 0;
   border-radius: 0;
   background: none;
-  color: var(--accent);
   font: var(--type-body-strong);
-}
-
-filament-add-spool .filament-add-spool-more {
   display: flex;
   align-items: baseline;
   gap: var(--space-8);
@@ -93,27 +88,6 @@ filament-add-spool .filament-add-spool-color-name {
   min-width: 0;
   flex: 1;
   font: var(--type-body-strong);
-}
-
-filament-add-spool .filament-add-spool-change {
-  color: var(--accent);
-  font: var(--type-body-strong);
-  text-decoration: none;
-}
-
-filament-add-spool .filament-add-spool-back,
-filament-add-spool .filament-add-spool-text-link {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-filament-add-spool .filament-add-spool-text-link {
-  text-decoration: underline;
 }
 
 filament-add-spool .filament-add-spool-chips,

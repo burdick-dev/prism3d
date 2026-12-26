@@ -210,7 +210,7 @@ class PrintersSettings extends SettingsElement {
       "Workshop",
       id,
       html`
-      <p class="printer-settings-controls printers-settings-controls"><a class="streaming-settings-link printers-settings-link"
+      <p class="printer-settings-controls printers-settings-controls"><a class="link-chip"
         href=${this.href("/timelapses?view=settings")}>Timelapse capture settings</a></p>
       ${
         failed

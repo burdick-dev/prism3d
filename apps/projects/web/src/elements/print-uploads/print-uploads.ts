@@ -193,9 +193,9 @@ class ProjectsPrintUploads extends LitElement {
   protected override render() {
     const view = this.#list.value;
     if (view?.status === "not-installed") return uploadBanner("Projects is not installed.");
-    if (view?.status === "signed-out") return failure(true, this.#retry);
+    if (view?.status === "signed-out") return failure(true, this.#retry, this.path);
     if (view?.status === "failed")
-      return failure(view.error instanceof LibraryReadError && view.error.status === 401, this.#retry);
+      return failure(view.error instanceof LibraryReadError && view.error.status === 401, this.#retry, this.path);
     return html`<div class="uploads-content" ?hidden=${this.#hidden || view?.status !== "ready"}>
       ${this.#answer ? this.#screen(this.#answer) : nothing}
     </div>${view?.status === "ready" ? nothing : html`<p role="status">Loading print uploads…</p>`}`;

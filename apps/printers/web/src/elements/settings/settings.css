@@ -136,9 +136,3 @@ printers-settings .printers-settings-switch[aria-checked="true"]::before {
 printers-settings .printers-settings-help {
   margin-block-start: var(--space-12);
 }
-
-printers-settings .printers-settings-link {
-  color: var(--ink);
-  font: var(--type-body);
-  text-underline-offset: 0.2em;
-}

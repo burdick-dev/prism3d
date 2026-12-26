@@ -213,11 +213,11 @@ values as applicable. These states check appearance, not permission or interacti
 
 | Owner mapping | Design coverage |
 | --- | --- |
-| [Filament](../../e2e/apps/filament/figma.browser.ts) | Places and the place form: Action, Field, Checkbox, Chip |
-| [Help](../../e2e/apps/help/figma.browser.ts) | Article and library retries: primary and secondary Action; search Field |
+| [Filament](../../e2e/apps/filament/figma.browser.ts) | Empty inventory catalog link, Places and the place form: Action, Field, Checkbox, Chip |
+| [Help](../../e2e/apps/help/figma.browser.ts) | Article and library retries: primary and secondary Action; search Field and article link Chip |
 | [Printers](../../e2e/apps/printers/figma.browser.ts) | Fleet, local and Prusa editors, camera settings and timelapses: Action, Field, Checkbox, Toggle, Chip. Fleet status filters, card surface and identity, Wi-Fi Status chip and detail Reading tiles |
 | [Projects](../../e2e/apps/projects/figma.browser.ts) | Import and detail: Action, Field, Checkbox, Chip and file type Badge |
-| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, member grants, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
+| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, member grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
 
 This samples each control, not every place an app uses it. Production has no controls. Compact
 printer cards have no summary readings, so neither summary tile is mapped. The suite measures

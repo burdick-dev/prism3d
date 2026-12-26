@@ -40,7 +40,6 @@ help-page .help-page-trail {
 }
 
 help-page .help-page-title-link,
-help-page .help-page-back,
 help-page .help-page-topic {
   display: flex;
   gap: var(--space-10);
@@ -56,9 +55,8 @@ help-page .help-page-title-link::after {
   color: var(--muted);
 }
 
-help-page .help-page-crumb:hover,
 help-page .help-page-title-link:hover {
-  text-decoration: underline;
+  background: var(--sunken);
 }
 
 help-page .help-page-label {
@@ -87,11 +85,6 @@ help-page .help-page-result:hover {
 
 help-page .help-page-not-found {
   font: var(--type-headline);
-}
-
-help-page .help-page-docs {
-  font: var(--type-body-strong);
-  color: var(--ink);
 }
 
 @media (width < 900px) {
@@ -123,16 +116,17 @@ help-page .help-page-docs {
     gap: 1.125rem;
   }
 
-  help-page .help-page-desktop-title,
-  help-page .help-page-trail {
+  help-page .help-page-desktop-title {
     display: block;
   }
 
-  help-page .help-page-crumb,
   help-page .help-page-trail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
     font: var(--type-secondary);
     color: var(--muted);
-    text-decoration: none;
   }
 
   help-page .help-page-back,

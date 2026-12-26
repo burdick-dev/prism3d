@@ -51,6 +51,9 @@ async function resume() {
 
 test("Library handoff saves the chosen older revision and offers that exact return link", async () => {
   const api = setupReference({ address: handoff });
+  const view = await screen.findByRole("link", { name: "View project" });
+  expect(view.getAttribute("href")).toBe(href);
+  expect(view.getAttribute("target")).toBe("_blank");
   await pick("File revision", mesh.id);
   const preview = within(await screen.findByRole("region", { name: "Selection" }));
   expect(preview.getByRole("paragraph").textContent).toBe(exactSelection);
@@ -123,7 +126,7 @@ test("a denied file list conceals the Library option, attribution and link", asy
   await click("File revision");
   expect(await alertCode()).toBe("reference-unavailable");
   expect(screen.queryByRole("heading", { name: project.title })).toBeNull();
-  expect(screen.queryByRole("link", { name: "View project ↗" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "View project" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Library project" })).toBeNull();
   api.route(library, { body: { projects: [{ ...project, id: "another", title: "Another project" }] } });
   await click("Choose another project");
@@ -270,7 +273,7 @@ test("a denied preview suppresses the project rather than offering a less specif
   await click("Project");
   expect(await alertCode()).toBe("reference-unavailable");
   expect(screen.queryByRole("heading", { name: project.title })).toBeNull();
-  expect(screen.queryByRole("link", { name: "View project ↗" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "View project" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add to My Designs" })).toBeNull();
 });
 

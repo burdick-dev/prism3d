@@ -148,7 +148,7 @@ function unreadHolder(index: number, checking: boolean, reload: () => void) {
 }
 
 function retry(reload: () => void) {
-  return html`<button type="button" class="printers-filament-link" @click=${reload}>Try again</button>`;
+  return html`<button type="button" class="link-chip" @click=${reload}>Try again</button>`;
 }
 
 export function slotButton(

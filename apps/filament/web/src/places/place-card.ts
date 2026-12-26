@@ -15,7 +15,7 @@ export const placeHref = (code: string) => `${PLACES}/${encodeURIComponent(code)
 export function placeHead(name: string, summary: string, href?: string, links?: TemplateResult) {
   return html`<header class="filament-places-head place-head">
     <div class="filament-places-head-text"><h3 class="filament-places-title">
-      ${href ? link(href, name, { className: "filament-places-title-link" }) : name}
+      ${href ? link(href, name) : name}
     </h3><p class="filament-places-note">${summary}</p></div>
     ${links ?? nothing}
   </header>`;
@@ -44,7 +44,7 @@ function materials(place: PlaceCard, note: string) {
     })}
     </ul>
     <footer class="filament-places-crowded place-crowded"><p class="filament-places-note filament-places-crowded-note">${note}</p>
-      ${link(placeHref(place.code), `Open ${place.name} →`, { className: "filament-places-crowded-link" })}</footer>`;
+      ${link(placeHref(place.code), `Open ${place.name} →`)}</footer>`;
 }
 
 function storedSpools(place: PlaceCard, narrow: boolean) {
@@ -67,11 +67,11 @@ export function storageCard(
 ) {
   const dryer = place.kind === "dryer";
   const links = html`<p class="filament-places-links place-links">
-    ${link(placeHref(place.code) + PLACE_CODE, "Code", { className: "filament-places-link text-link", label: `Code for ${place.name}` })}
+    ${link(placeHref(place.code) + PLACE_CODE, "Code", { label: `Code for ${place.name}` })}
     ${stockChange(html`
       ${
         dryer
-          ? html`<button type="button" class="filament-places-link text-link" aria-label=${`Record drying in ${place.name}`} @click=${dry}>
+          ? html`<button type="button" class="link-chip" aria-label=${`Record drying in ${place.name}`} @click=${dry}>
         Record drying
       </button>`
           : nothing

@@ -14,7 +14,7 @@ import { banner } from "../ui";
 import { dryingDialog } from "./dialog";
 import { DryingEditor } from "./editor";
 import { placesResource, recordMutation, shelfResource } from "./stock";
-import { dryingClass, dryingControl } from "./styles";
+import { dryingClass, dryingControl, linkClass } from "./styles";
 import { inputValue, readTiming, timingFields } from "./timing";
 
 /** Without both lists, only Somewhere else and the initial spools can be picked. */
@@ -150,7 +150,7 @@ class RecordDrying extends DryingEditor {
           <span class=${dryingClass("chip-label")}><strong>${spool.color?.name ?? "Unknown color"}${listedCode(spool.code)}</strong>
           <small class=${dryingClass("chip-detail")}>${pickedDetail(spool)}</small>
         </span></span>
-        <button type="button" class=${dryingClass("remove", dryingControl("text-link"))} aria-label=${`Remove spool ${spool.code}`}
+        <button type="button" class=${linkClass} aria-label=${`Remove spool ${spool.code}`}
           @click=${() => {
             this.picked = this.picked.filter((other) => other.code !== spool.code);
             this.requestUpdate();

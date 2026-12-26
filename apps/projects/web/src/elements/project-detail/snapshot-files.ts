@@ -34,7 +34,7 @@ export function capturedFiles(snapshot: Detail, asset: Context["asset"]) {
       ${
         tooLarge
           ? html`<p>Too large for a ZIP. Download revisions individually.</p>`
-          : html`<a class="project-open" href=${asset(`${snapshotPath(snapshot.project_id, snapshot.id)}/download`)} download>Download ZIP</a>`
+          : html`<a class="link-chip" href=${asset(`${snapshotPath(snapshot.project_id, snapshot.id)}/download`)} download>Download ZIP</a>`
       }
     </div>
     ${groups(snapshot).map(({ name, files }) => group(name, files, context))}
@@ -65,5 +65,5 @@ function revision(entry: Entry, { projectId, labels, asset }: Context) {
     ${parent ? html`<p>Edited from: ${labels.get(parent) ?? parent}</p>` : nothing}
     ${inputs ? html`<p>Made from: ${[inputs.join("; "), source?.tool, source?.settings].filter(Boolean).join(" · ")}</p>` : nothing}
     ${revisionCredit(entry.attribution, name)}
-  </div><a class="project-chip" href=${href} aria-label=${`${action} ${name}`} download>${action}</a></div>`;
+  </div><a class="link-chip" href=${href} aria-label=${`${action} ${name}`} download>${action}</a></div>`;
 }

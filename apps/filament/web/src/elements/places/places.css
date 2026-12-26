@@ -42,15 +42,9 @@ filament-places .filament-places-card {
 filament-places .filament-places-head,
 filament-places .filament-places-crowded {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-}
-/* The dryer actions alone take about 15.5rem. Give the text its own row on narrow cards. */
-@container (width < 15.5rem) {
-  filament-places .filament-places-head {
-    flex-direction: column;
-    align-items: stretch;
-  }
 }
 filament-places .filament-places-head-text,
 filament-places .filament-places-chip-label {
@@ -61,7 +55,7 @@ filament-places .filament-places-chip-label {
 }
 filament-places .filament-places-head-text,
 filament-places .filament-places-crowded-note {
-  flex: 1;
+  flex: 1 1 10rem;
 }
 filament-places .filament-places-title {
   color: var(--ink);
@@ -69,19 +63,11 @@ filament-places .filament-places-title {
   letter-spacing: normal;
   text-transform: none;
 }
-filament-places .filament-places-title-link {
-  color: inherit;
-  text-decoration: none;
-}
 filament-places .filament-places-note,
 filament-places .filament-places-chip-detail {
   margin: 0;
   color: var(--muted);
   font: var(--type-secondary);
-}
-filament-places .filament-places-link,
-filament-places .filament-places-reusable-type {
-  text-decoration: none;
 }
 
 filament-places .filament-places-chips {
@@ -236,14 +222,9 @@ filament-places .filament-places-swatch-more {
   font: var(--type-secondary);
 }
 
-filament-places .filament-places-crowded-link {
-  color: var(--ink);
-  font: var(--type-body-strong);
-  text-decoration: none;
-}
-
 filament-places .filament-places-return {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-8);
   margin: 0;
   color: var(--muted);
@@ -252,11 +233,6 @@ filament-places .filament-places-return {
 filament-places .filament-places-return-home,
 filament-places .filament-places-order-name {
   flex: 1;
-}
-filament-places .filament-places-return-action {
-  font: var(--type-body-strong);
-  font-size: 12px;
-  text-decoration: none;
 }
 filament-places .filament-places-reusable {
   position: relative;

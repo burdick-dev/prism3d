@@ -52,7 +52,7 @@ export function typeReferences(references: readonly Reference[], scope: string, 
         ({ label, value, source }) => html`<div class=${`${scope}-type-reference`}>
           <dt>${label}</dt>
           <dd class=${`${scope}-type-reference-value`}>${value}</dd>
-          <dd class=${`${scope}-type-reference-source`}>${typeSource(source, scope)}</dd>
+          <dd class=${`${scope}-type-reference-source`}>${typeSource(source)}</dd>
         </div>`,
       )}
     </dl>

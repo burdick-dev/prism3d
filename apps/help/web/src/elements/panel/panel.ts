@@ -66,7 +66,7 @@ class HelpPanel extends LitElement {
       <dialog class="help-panel-dialog" aria-label="Help" @cancel=${this.#close}>
         <header class="help-panel-header">
           <span class="help-panel-label">Help</span>
-          ${source ? html`<a class="help-panel-open" href=${helpHref(id, section)}>Open in Help</a>` : nothing}
+          ${source ? html`<a class="link-chip" href=${helpHref(id, section)}>Open in Help</a>` : nothing}
           <button class="help-panel-close" type="button" aria-label="Close help" @click=${this.#close}>×</button>
         </header>
         <div class="help-panel-scroll" tabindex="0">

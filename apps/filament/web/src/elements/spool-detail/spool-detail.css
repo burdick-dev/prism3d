@@ -31,13 +31,17 @@ filament-spool-detail .filament-spool-detail-holder-text {
 }
 
 filament-spool-detail .filament-spool-detail-code,
-filament-spool-detail .filament-spool-detail-meta,
-filament-spool-detail .filament-spool-detail-meta-link {
+filament-spool-detail .filament-spool-detail-meta {
   color: var(--muted);
   font: var(--type-body);
 }
 
-filament-spool-detail .filament-spool-detail-code {
+filament-spool-detail .filament-spool-detail-meta-link {
+  flex-wrap: wrap;
+}
+
+filament-spool-detail .filament-spool-detail-code,
+filament-spool-detail .filament-spool-detail-meta-link {
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -50,12 +54,6 @@ filament-spool-detail .filament-spool-detail-name {
 
 filament-spool-detail .filament-spool-detail-name:focus {
   outline: none;
-}
-
-filament-spool-detail .filament-spool-detail-back {
-  align-self: flex-start;
-  color: var(--muted);
-  font: var(--type-body);
 }
 
 filament-spool-detail .filament-spool-detail-status {

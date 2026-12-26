@@ -52,6 +52,7 @@ jobs:
           bun run check:site
           bun run build:site
           bun test site/__tests__
+          printf '%s %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" > "site/dist/release-$GITHUB_RUN_ID.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-site-${{ github.sha }}
@@ -83,8 +84,19 @@ jobs:
           PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}" "${PAGES_PROJECT:?}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}"
+          test "$PAGES_PROJECT" = prism3d-live
           test -f "$RUNNER_TEMP/pages/index.html"
+          test -s "$RUNNER_TEMP/pages/release-$GITHUB_RUN_ID.txt"
           test ! -e "$RUNNER_TEMP/pages/_worker.js"
           "$RUNNER_TEMP/cli/node_modules/.bin/wrangler" pages deploy "$RUNNER_TEMP/pages" \
             --project-name "$PAGES_PROJECT" --branch main --commit-hash "$GITHUB_SHA"
+      # Wrangler can return zero before Pages confirms the deployment. Retry
+      # missing markers and oversized HTML fallbacks while the edge updates.
+      - name: Confirm the approved artifact reached prism3d.app
+        id: confirm
+        run: |
+          curl -qfsS --retry 6 --retry-all-errors --max-time 10 --max-filesize 128 \
+            --output "$RUNNER_TEMP/published.txt" \
+            "https://prism3d.app/release-$GITHUB_RUN_ID.txt?check=$GITHUB_RUN_ATTEMPT"
+          cmp "$RUNNER_TEMP/pages/release-$GITHUB_RUN_ID.txt" "$RUNNER_TEMP/published.txt"

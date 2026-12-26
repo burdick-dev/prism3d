@@ -332,18 +332,31 @@ also calls this same workflow after `prerelease` succeeds. Neither path runs on 
 The unprivileged build checks the release exists, is published, and its tag still names
 the event commit on `origin/main`. Only that commit is built. The build passes the verified
 tag as `PRISM3D_SITE_VERSION` for the site footer, alongside the UTC build date. Untagged
-local builds omit the version line. The separate deployment
-runner never checks out the repository or runs the artifact. It downloads the same run's
-static output by SHA, verifies its digest, rejects a Pages worker, and gives the token
-only to the final pinned Wrangler invocation. No PR artifact is accepted.
+local builds omit the version line. After tests pass, the build adds `release-<run ID>.txt`
+with the public commit SHA and build attempt to the static artifact.
 
-An absent setting or failed build, check or upload fails the run. No step deletes the
-previous deployment. Verify that Pages still serves the last successful deployment before
-retrying. Approve only the intended current release; don't retry an old release over a
-newer one. The artifact expires after one day; repeat the site build if it has expired.
-Verify the first approved prerelease on `prism3d-live.pages.dev` before attaching
-`prism3d.app` to that project. Verify HTTPS, a docs deep link and local search on
-the public domain. Only then enable the link to it from the development preview.
+The separate deployment runner never checks out the repository or runs the artifact.
+It downloads the same run's static output by SHA, verifies its digest, requires the
+production project `prism3d-live` and the marker, rejects a Pages worker, and gives the
+token only to the pinned Wrangler invocation. No PR artifact is accepted.
+
+Wrangler can exit successfully without confirming that Pages finished deploying.
+A separate step without credentials fetches the marker from `https://prism3d.app/`
+and compares it byte for byte with the approved artifact. It retries HTTP failures
+and oversized responses, including a previous site's HTML fallback. A different build
+attempt or commit fails the check, even if the server answered 200.
+
+For the first approved release, record the tag, SHA, Actions run and previous Pages
+deployment before approving `site-production`. After confirmation, check the public
+footer, open a docs deep link, and follow a local search result. Confirm the preview
+still requires Access. Record the results in [#838](https://github.com/burdick-dev/prism3d/issues/838).
+
+If the build fails, the deploy job does not run. No step deletes or rolls back a
+deployment. An upload or confirmation failure is **not** proof that production stayed
+on the old build. Check the canonical production deployment and its SHA in Pages, then
+check the public domain before retrying. If the expected build is already live, investigate
+the failed check instead of redeploying blindly. Never retry an older release over a
+newer one. The artifact expires after one day; repeat the build if it has expired.
 
 ### Private development preview
 

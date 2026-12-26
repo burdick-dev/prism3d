@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -124,6 +125,25 @@ class SiteWorkflow(unittest.TestCase):
         actions = [item["uses"].split("@")[0] for item in self.deploy["steps"] if "uses" in item]
         self.assertEqual(actions, ["actions/setup-node", "actions/download-artifact"])
 
+    def test_only_a_passing_build_marks_the_static_artifact_with_its_revision_and_attempt(self) -> None:
+        build = step(self.build, name="Build the public pages without deployment credentials")
+        dist = self.root / "site/dist"
+        dist.mkdir(parents=True)
+        bun = self.root / "bun"
+        bun.write_text('#!/bin/sh\nif [ "$*" = "$FAIL" ]; then exit 13; fi\n')
+        bun.chmod(0o755)
+        env = {"PATH": str(self.root), "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2"}
+        marker = dist / "release-123.txt"
+        for command in ("install --frozen-lockfile", "run check:site", "run build:site", "test site/__tests__"):
+            with self.subTest(command=command):
+                failed = run(
+                    ["/bin/bash", "-ec", build["run"]], cwd=self.root, env=env | {"FAIL": command}, check=False
+                )
+                self.assertEqual(failed.returncode, 13)
+                self.assertFalse(marker.exists())
+        run(["/bin/bash", "-ec", build["run"]], cwd=self.root, env=env)
+        self.assertEqual(marker.read_text().split(), ["a" * 40, "2"])
+
     def test_missing_configuration_or_worker_code_stops_before_the_client_and_client_failure_propagates(self) -> None:
         client = self.root / "cli/node_modules/.bin/wrangler"
         client.parent.mkdir(parents=True)
@@ -138,17 +158,26 @@ class SiteWorkflow(unittest.TestCase):
             env = {
                 "RUNNER_TEMP": str(self.root),
                 "GITHUB_SHA": "a" * 40,
+                "GITHUB_RUN_ID": "123",
                 "CLOUDFLARE_ACCOUNT_ID": "example",
                 "CLOUDFLARE_API_TOKEN": "stand-in",
-                "PAGES_PROJECT": "project",
+                "PAGES_PROJECT": "prism3d-live",
                 "STATUS": "0",
             }
             return run(
                 ["bash", "-ec", script], cwd=self.root, env=env | overrides, check=False, capture=True
             ).returncode
 
+        marker = pages / "release-123.txt"
+        marker.write_text("a" * 40 + " 2\n")
         self.assertNotEqual(deploy(), 0)
         (pages / "index.html").touch()
+        marker.unlink()
+        self.assertNotEqual(deploy(), 0)
+        marker.touch()
+        self.assertNotEqual(deploy(), 0)
+        marker.write_text("a" * 40 + " 2\n")
+        self.assertNotEqual(deploy(PAGES_PROJECT="prism3d"), 0)
         for key in ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PAGES_PROJECT"):
             self.assertNotEqual(deploy(**{key: ""}), 0)
         worker = pages / "_worker.js"
@@ -160,5 +189,57 @@ class SiteWorkflow(unittest.TestCase):
         self.assertEqual(deploy(), 0)
         self.assertEqual(
             args.read_text().splitlines(),
-            ["pages", "deploy", str(pages), "--project-name", "project", "--branch", "main", "--commit-hash", "a" * 40],
+            [
+                "pages",
+                "deploy",
+                str(pages),
+                "--project-name",
+                "prism3d-live",
+                "--branch",
+                "main",
+                "--commit-hash",
+                "a" * 40,
+            ],
         )
+
+    def test_publication_requires_the_same_artifact_on_the_public_domain_without_credentials(self) -> None:
+        confirm = step(self.deploy, step_id="confirm")
+        self.assertEqual(self.deploy["steps"][-1], confirm)
+        self.assertNotIn("env", confirm)
+        self.assertFalse(confirm.get("continue-on-error", False))
+        pages = self.root / "pages"
+        pages.mkdir()
+        marker = "a" * 40 + " 2\n"
+        (pages / "release-123.txt").write_text(marker)
+        # Only the local stand-in and the byte comparator are on the search path.
+        client = self.root / "curl"
+        client.write_text(
+            '#!/bin/sh\nwhile [ "$#" -gt 0 ] && [ "$1" != --output ]; do shift; done\n'
+            '[ "$3" = "https://prism3d.app/release-123.txt?check=3" ] || exit 12\n'
+            'printf "%s" "$RESPONSE" > "$2"\nexit "$STATUS"\n'
+        )
+        client.chmod(0o755)
+        comparator = shutil.which("cmp")
+        if not comparator:
+            self.fail("cmp is required")
+        (self.root / "cmp").symlink_to(comparator)
+
+        def verify(response: str, status: int = 0) -> int:
+            env = {
+                "PATH": str(self.root),
+                "RUNNER_TEMP": str(self.root),
+                "GITHUB_RUN_ID": "123",
+                # Retrying the deploy job reuses the approved artifact from the earlier build.
+                "GITHUB_RUN_ATTEMPT": "3",
+                "RESPONSE": response,
+                "STATUS": str(status),
+            }
+            return run(
+                ["/bin/bash", "-ec", confirm["run"]], cwd=self.root, env=env, check=False, capture=True
+            ).returncode
+
+        self.assertEqual(verify(marker, 22), 22)
+        for stale in ("", "<html>Product</html>", "b" * 40 + " 2\n", "a" * 40 + " 1\n"):
+            with self.subTest(stale=stale):
+                self.assertNotEqual(verify(stale), 0)
+        self.assertEqual(verify(marker), 0)

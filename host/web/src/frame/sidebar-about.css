@@ -4,14 +4,16 @@
   align-items: center;
   gap: var(--space-8);
   padding-inline: var(--space-12);
-  color: var(--ink);
   font: var(--type-body);
+}
+
+.sidebar-about-button[aria-expanded="true"] {
+  color: var(--ink);
 }
 
 .sidebar .sidebar-about-button > svg {
   width: 1rem;
   height: 1rem;
-  color: var(--muted);
 }
 
 /* The panel sits above the trigger visually, but follows it in tab order. */

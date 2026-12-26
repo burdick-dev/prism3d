@@ -1,7 +1,5 @@
 //! MP4 playback needs single byte ranges for seeking. Never use a printer's
 //! file name, path or a user-supplied clip name in a response header.
-mod store;
-
 #[cfg(test)]
 mod tests;
 
@@ -13,16 +11,16 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures::stream;
+use prism3d_contracts::storage::objects_v1::StorageError;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::super::media::{ClipReader, Video};
 use super::clip_id;
 use crate::app::AppState;
-use crate::database::Pool;
 use crate::error::{ApiError, ApiResult, internal};
 
 const BUFFER_LIMIT: i32 = 1024 * 1024;
-const CHUNK_SIZE: i32 = 512 * 1024;
 
 #[derive(Deserialize)]
 pub(super) struct Playback {
@@ -40,7 +38,7 @@ pub(super) async fn read(
 ) -> ApiResult<Response> {
     let id = clip_id(path)?;
     let Query(playback) = query.map_err(|error| ApiError::Status(error.status()))?;
-    let video = store::Video::find(&state.pool, id)
+    let video = Video::find(&state.pool, id)
         .await
         .map_err(internal("read timelapse metadata"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
@@ -85,37 +83,39 @@ pub(super) async fn read(
     response = response.header(header::CONTENT_LENGTH, length);
     let body = if method == Method::HEAD {
         Body::empty()
-    } else if length > BUFFER_LIMIT {
-        stream_video(state.pool.clone(), video, bytes)
     } else {
-        let data = video
-            .chunk(&state.pool, bytes)
-            .await
-            .map_err(internal("read timelapse video"))?
-            .ok_or(ApiError::Conflict("clip_changed"))?;
-        Body::from(data)
+        let reader = video.open(state.pool, bytes).map_err(read_error)?;
+        video_body(reader, length).await?
     };
     response.body(body).map_err(internal("serve timelapse"))
 }
 
-/// Release the connection between chunks. Once headers have been sent, a
-/// deletion or replacement must fail the body rather than end it successfully.
-fn stream_video(pool: Pool, video: store::Video, bytes: Range<i32>) -> Body {
-    Body::from_stream(stream::try_unfold(
-        (pool, video, bytes),
-        |(pool, video, mut bytes)| async move {
-            if bytes.is_empty() {
-                return Ok::<_, sqlx::Error>(None);
-            }
-            let end = (bytes.start + CHUNK_SIZE).min(bytes.end);
-            let chunk = video
-                .chunk(&pool, bytes.start..end)
-                .await?
-                .ok_or(sqlx::Error::RowNotFound)?;
-            bytes.start = end;
-            Ok(Some((chunk, (pool, video, bytes))))
+fn read_error(error: StorageError) -> ApiError {
+    if error == StorageError::Conflict {
+        return ApiError::Conflict("clip_changed");
+    }
+    ApiError::internal("read timelapse video", error)
+}
+
+/// Fail small requests before headers. For large responses, propagate a
+/// later read failure through the body rather than sending a successful EOF.
+async fn video_body(mut reader: ClipReader, length: i32) -> ApiResult<Body> {
+    if length <= BUFFER_LIMIT {
+        let mut data = Vec::new();
+        while let Some(mut chunk) = reader.next().await.map_err(read_error)? {
+            data.append(&mut chunk);
+        }
+        return Ok(Body::from(data));
+    }
+    Ok(Body::from_stream(stream::try_unfold(
+        reader,
+        |mut reader| async move {
+            reader
+                .next()
+                .await
+                .map(|chunk| chunk.map(|bytes| (bytes, reader)))
         },
-    ))
+    )))
 }
 
 /// Convert an inclusive HTTP range to a half-open slice of the stored bytes.

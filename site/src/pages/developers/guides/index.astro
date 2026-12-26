@@ -1,14 +1,17 @@
 ---
+import ServerExamples from "../../../components/ServerExamples.astro";
 import { authentication, compatibility, endpoint, inventory } from "../../../developers.ts";
 import Docs from "../../../layouts/Docs.astro";
 
 const token = endpoint("filament", "getToken");
+const url = `https://workshop.example${token.path}`;
 const form = new URLSearchParams({
   grant_type: "client_credentials", client_id: "CLIENT_ID", client_secret: "CLIENT_SECRET", scope: "spools:read",
 }).toString();
 const sections = [
   { anchor: "client", title: "Register a read-only client" },
   { anchor: "token", title: "Get a token" },
+  { anchor: "examples", title: "Server-side examples" },
   { anchor: "errors", title: "If access fails" },
 ];
 ---
@@ -32,16 +35,52 @@ const sections = [
     Replace the example host, ID and secret. Form-encode each value, including the colon in the scope.
     Let your HTTP client set the content length.
     Keep credentials and tokens out of URLs, logs and browser code.</p>
-  <pre><code>{`${token.method} ${token.path} HTTP/1.1
+  <pre data-pagefind-ignore><code>{`${token.method} ${token.path} HTTP/1.1
 Host: workshop.example
 Content-Type: application/x-www-form-urlencoded
 Content-Length: ${form.length}
 
 ${form}`}</code></pre>
   <p>On HTTP 200 the JSON response looks like this:</p>
-  <pre><code>{JSON.stringify({ access_token: "ACCESS_TOKEN", token_type: "Bearer", expires_in: 3600, scope: "spools:read" }, null, 2)}</code></pre>
+  <pre data-pagefind-ignore><code>{JSON.stringify({ access_token: "ACCESS_TOKEN", token_type: "Bearer", expires_in: 3600, scope: "spools:read" }, null, 2)}</code></pre>
   <p>Check the granted scope. Reuse the access token to <a href={inventory.href}>read inventory</a> until
     it expires. <code>expires_in</code> counts seconds. Repeat the exchange to get a new token.</p>
+
+  <ServerExamples
+    curl={String.raw`ACCESS_TOKEN=$(curl -qfsS "${url}" \
+  --variable %CLIENT_ID --variable %CLIENT_SECRET \
+  --data 'grant_type=client_credentials&scope=spools%3Aread' \
+  --expand-data 'client_id={{CLIENT_ID:url}}' \
+  --expand-data 'client_secret={{CLIENT_SECRET:url}}' |
+  jq -er '.access_token') && export ACCESS_TOKEN`}
+    python={`import os
+import requests
+
+token = requests.post("${url}", data={
+    "grant_type": "client_credentials",
+    "client_id": os.environ["CLIENT_ID"],
+    "client_secret": os.environ["CLIENT_SECRET"],
+    "scope": "spools:read",
+}, allow_redirects=False, timeout=10)
+if token.status_code != 200:
+    raise RuntimeError(token.status_code)
+access_token = token.json()["access_token"]`}
+    javascript={`const token = await fetch("${url}", {
+  method: "${token.method}",
+  redirect: "error",
+  body: new URLSearchParams({
+    grant_type: "client_credentials",
+    client_id: process.env.CLIENT_ID,
+    client_secret: process.env.CLIENT_SECRET,
+    scope: "spools:read",
+  }),
+});
+if (!token.ok) throw new Error(String(token.status));
+const { access_token: accessToken } = await token.json();`}
+  >
+    Have your secret store supply <code>CLIENT_ID</code> and <code>CLIENT_SECRET</code> as environment
+    variables. Keep shell tracing off. Each example saves the token without printing it.
+  </ServerExamples>
 
   <h2 id="errors">If access fails</h2>
   <p>Read the token endpoint’s OAuth <code>error</code> on 400 or 401. For 400, check the grant and

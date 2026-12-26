@@ -67,7 +67,10 @@ class SiteWorkflow(unittest.TestCase):
 
     def test_static_build_receives_the_tag_that_passed_verification(self) -> None:
         build = step(self.build, name="Build the public pages without deployment credentials")
-        self.assertEqual(build.get("env"), {"PRISM3D_SITE_VERSION": "${{ github.ref_name }}"})
+        self.assertEqual(
+            build.get("env"),
+            {"PRISM3D_SITE_VERSION": "${{ github.ref_name }}", "PRISM3D_SITE_STAGE": "${{ vars.PRISM3D_SITE_STAGE }}"},
+        )
 
     def test_only_published_tags_still_pointing_to_the_checked_out_main_commit_pass(self) -> None:
         def git(*args: str) -> str:

@@ -15,12 +15,20 @@ function build(root: string) {
   });
 }
 
+function guideFixtures(app: string, ...slugs: string[]) {
+  const help = slugs.map((slug) => `${app}.${slug}`);
+  return {
+    [`apps/${app}/web/manifest.json`]: JSON.stringify({ ...appManifest(app), help }),
+    ...Object.fromEntries(slugs.map((slug) => [`apps/${app}/help/${slug}.md`, page(`${app}.${slug}`)])),
+  };
+}
+
 function siteFixture(files: Readonly<Record<string, string | Uint8Array>>) {
   const root = repository({
-    "apps/help/web/manifest.json": JSON.stringify({ ...appManifest("help"), help: ["help.troubleshooting"] }),
-    "apps/help/help/troubleshooting.md": page("help.troubleshooting"),
-    "apps/printers/web/manifest.json": JSON.stringify({ ...appManifest("printers"), help: ["printers.supported"] }),
-    "apps/printers/help/supported.md": page("printers.supported"),
+    ...guideFixtures("help", "troubleshooting", "https-address", "first-sign-in", "backups"),
+    ...guideFixtures("printers", "supported", "connect", "monitor", "print-history", "cameras-view"),
+    ...guideFixtures("filament", "add-spool", "labels", "places"),
+    ...guideFixtures("projects", "import", "revisions", "my-designs"),
     ...files,
   });
   const source = join(import.meta.dirname, "..");
@@ -87,7 +95,7 @@ test(
     const site = siteFixture({
       "apps/help/web/manifest.json": JSON.stringify({
         ...appManifest("help"),
-        help: ["help.start", "help.troubleshooting"],
+        help: ["help.start", "help.troubleshooting", "help.https-address", "help.first-sign-in", "help.backups"],
       }),
       "apps/help/help/moved/page.md": page(
         "help.start",

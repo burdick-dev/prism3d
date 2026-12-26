@@ -9,7 +9,12 @@ interface Result {
 }
 
 interface Index {
-  search(query: string): Promise<{ readonly results: readonly { data(): Promise<Result> }[] }>;
+  search(
+    query: string,
+    options?: { filters: { scope: string } },
+  ): Promise<{
+    readonly results: readonly { data(): Promise<Result> }[];
+  }>;
 }
 
 function text(tag: string, value: string) {
@@ -36,18 +41,30 @@ function link(page: Result) {
   return result;
 }
 
-export async function showResults(query: string, container: HTMLElement) {
+export async function showResults(
+  query: string,
+  scope: "all" | "docs" | "developers",
+  heading: HTMLElement,
+  container: HTMLElement,
+) {
   container.setAttribute("aria-busy", "true");
   try {
     const index: Index = await import(/* @vite-ignore */ INDEX);
-    const { results } = await index.search(query);
+    const { results } = await index.search(query, scope === "all" ? undefined : { filters: { scope } });
     const pages = await Promise.all(results.map((item) => item.data()));
     const count = pages.length;
-    const heading = text("h1", `${count || "No"} ${count === 1 ? "result" : "results"} for “${query}”`);
-    container.replaceChildren(heading, ...pages.map(link));
-    if (!count) container.append(text("p", "Check the spelling or try a different word."));
+    heading.textContent = `${count || "No"} ${count === 1 ? "result" : "results"} for “${query}”`;
+    container.replaceChildren(...pages.map(link));
+    if (!count) {
+      const hint =
+        scope === "all"
+          ? "Check the spelling or try a different word."
+          : "Try All to search both user and developer guides.";
+      container.append(text("p", hint));
+    }
   } catch {
-    container.replaceChildren(text("h1", "Search unavailable"), text("p", "Try searching again."));
+    heading.textContent = "Search unavailable";
+    container.replaceChildren(text("p", "Try searching again."));
     container.setAttribute("role", "alert");
   } finally {
     container.setAttribute("aria-busy", "false");

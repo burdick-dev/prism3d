@@ -29,14 +29,15 @@ function checkApps(product: DocumentFragment) {
 }
 
 test("the default product marks every job, app and installation without offering installation", () => {
-  const directory = join(site, "dist");
+  const directory =
+    process.env["PRISM3D_SITE_STAGE"] === "beta" ? build({ PRISM3D_SITE_STAGE: "pre-beta" }) : join(site, "dist");
   const product = page(directory);
   checkApps(product);
   expect(marked(product)).toEqual([
     "print",
+    "manage",
     "slice",
     "model",
-    "manage",
     "filament",
     "printers",
     "projects",
@@ -48,7 +49,7 @@ test("the default product marks every job, app and installation without offering
   expect(product.querySelector("main a")?.getAttribute("href")).toBe("/docs/help/workshop/");
   expect(product.querySelector("header a[href='/developers/']")).not.toBeNull();
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
-});
+}, 60_000);
 
 function build(env: Record<string, string>, expectedExitCode = 0) {
   const directory = join(repository({}), "dist");
@@ -66,7 +67,7 @@ test("the beta offers the site's install guide but keeps later features marked",
   expect(product.querySelector(".preview-banner, footer time, footer code")).toBeNull();
   expect(existsSync(join(directory, "_headers"))).toBe(false);
   checkApps(product);
-  expect(marked(product)).toEqual(["slice", "model", "production"]);
+  expect(marked(product)).toEqual(["slice", "model", "printers", "production"]);
   for (const area of ["header", "dialog", ".hero", "#install"]) {
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
   }
@@ -109,6 +110,12 @@ for (const stage of ["pre-beta", "beta"]) {
         .map((line) => line.trim()),
     ).toEqual(["/*", "X-Robots-Tag: noindex"]);
     const product = page(directory);
+    expect(product.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex");
+    expect(existsSync(join(directory, "sitemap.xml"))).toBe(false);
+    expect(readFileSync(join(directory, "robots.txt"), "utf8").trim().split("\n")).toEqual([
+      "User-agent: *",
+      "Disallow: /",
+    ]);
     expect(product.querySelector("header a[href='/docs/install/']") !== null).toBe(stage === "beta");
     const date = product.querySelector("footer time")?.getAttribute("datetime") ?? "";
     expect(new Date(date).toISOString().slice(0, 10)).toBe(date);

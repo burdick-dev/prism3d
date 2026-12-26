@@ -16,7 +16,7 @@ const printers = [
   { name: "Prusa", logo: prusa, connection: "PrusaLink or Prusa Connect" },
 ];
 ---
-<Site title="Product">
+<Site title="Product" description="Explore Prism3D, an open-source, self-hosted workshop for 3D printers, filament and design files. Check printer support and learn how the apps fit together.">
   <main class="product">
     <section class="hero">
       <div>
@@ -40,7 +40,7 @@ const printers = [
           <article id={id}>
             <h3>{title} {!available && <ComingSoon />}</h3>
             <p>{description}</p>
-            {screen ? <ProductScreen screen={screen} /> : <div class="screen empty">No screenshot yet</div>}
+            {screen && <ProductScreen screen={screen} />}
           </article>
         ))}
       </div>
@@ -94,7 +94,7 @@ const printers = [
       <div>
         <h2>Install Prism3D {!beta && <ComingSoon />}</h2>
         <p>{beta
-          ? "The install guide covers the full workshop and the single apps."
+          ? "Choose the full workshop or check which standalone apps are available."
           : "Install guides for Docker Compose and Kubernetes will be here with the beta."}</p>
         {beta && <a class="action" href={install.href}>Open the install guide</a>}
       </div>

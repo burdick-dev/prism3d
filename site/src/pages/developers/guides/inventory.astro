@@ -1,12 +1,16 @@
 ---
+import ServerExamples from "../../../components/ServerExamples.astro";
 import { authentication, compatibility, endpoint, inventory } from "../../../developers.ts";
 import Docs from "../../../layouts/Docs.astro";
 
 const list = endpoint("filament", "listSpools");
+const firstPage = `${list.path}?limit=1`;
+const url = `https://workshop.example${firstPage}`;
 const next = "b2Zmc2V0OjE";
 const sections = [
   { anchor: "first-page", title: "Read the first page" },
   { anchor: "cursor", title: "Follow the cursor" },
+  { anchor: "examples", title: "Server-side examples" },
   { anchor: "errors", title: "Handle a failed read" },
 ];
 ---
@@ -16,23 +20,46 @@ const sections = [
   <h2 id="first-page">Read the first page</h2>
   <p>Send <a href={list.href}>List spools</a> to your workshop over HTTPS. Replace the host and token.
     Start without a cursor. A limit of one makes it easy to see where each page ends.</p>
-  <pre><code>{`${list.method} ${list.path}?limit=1 HTTP/1.1
+  <pre data-pagefind-ignore><code>{`${list.method} ${firstPage} HTTP/1.1
 Host: workshop.example
 Authorization: Bearer ACCESS_TOKEN`}</code></pre>
   <p>On 200, read each spool in <code>items</code>. Keep the spool’s <code>code</code> as its identifier,
     not the filament name. An amount includes its unit. Here’s part of a response, with unrelated fields omitted:</p>
-  <pre><code>{JSON.stringify({
+  <pre data-pagefind-ignore><code>{JSON.stringify({
     items: [{ code: "P9WZT", state: "used_up", amount: { remaining: { value: 0, unit: "g" } } }],
     next,
   }, null, 2)}</code></pre>
   <h2 id="cursor">Follow the cursor</h2>
   <p>Use <code>next</code> as the next request’s <code>cursor</code>. Treat it as opaque:
     URL-encode it without decoding its contents. Keep the same filters and bearer header.</p>
-  <pre><code>{`${list.method} ${list.path}?limit=1&cursor=${encodeURIComponent(next)} HTTP/1.1
+  <pre data-pagefind-ignore><code>{`${list.method} ${firstPage}&cursor=${encodeURIComponent(next)} HTTP/1.1
 Host: workshop.example
 Authorization: Bearer ACCESS_TOKEN`}</code></pre>
   <p>Process that page, then repeat with its own cursor. Stop only after reading the items on
     the page where <code>next</code> is <code>null</code>.</p>
+  <ServerExamples
+    curl={String.raw`curl -qfsS "${url}" \
+  --variable %ACCESS_TOKEN \
+  --expand-header 'Authorization: Bearer {{ACCESS_TOKEN}}' |
+  jq '.items[].code'`}
+    python={`stock = requests.get("${url}",
+    headers={"Authorization": "Bearer " + access_token},
+    allow_redirects=False, timeout=10)
+if stock.status_code != 200:
+    raise RuntimeError(stock.status_code)
+for spool in stock.json()["items"]:
+    print(spool["code"])`}
+    javascript={`const stock = await fetch("${url}", {
+  redirect: "error",
+  headers: { Authorization: "Bearer " + accessToken },
+});
+if (!stock.ok) throw new Error(String(stock.status));
+const { items } = await stock.json();
+for (const spool of items) console.log(spool.code);`}
+  >
+    Run this after the matching <a href={`${authentication.href}#examples`}>authentication example</a> in the same
+    shell or script to print the first page’s spool codes.
+  </ServerExamples>
   <h2 id="errors">Handle a failed read</h2>
   <p>Check the status before reading items. Errors use <code>application/problem+json</code>.
     Branch on <code>type</code>, not the human explanation. Don’t advance the cursor on failure.</p>

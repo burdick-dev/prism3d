@@ -1,0 +1,46 @@
+---
+import { docsPath } from "../../../../shared/web/src/help/addresses.ts";
+import { firstWorkshop, install } from "../../catalog.ts";
+import Docs from "../../layouts/Docs.astro";
+import { beta } from "../../product.ts";
+
+const sections = [
+  { anchor: "choose", title: "Choose an installation" },
+  { anchor: "access", title: "Set up access" },
+  { anchor: "workshop", title: "Add a printer, a spool and a project" },
+  { anchor: "monitor", title: "Follow a print and protect your work" },
+];
+---
+<Docs page={{ ...firstWorkshop, sections }}>
+  <p>Start with one printer, one roll of filament and a design you already have.
+    If you’re joining an existing workshop, ask its Admin for an invite instead of installing a second copy.</p>
+
+  <h2 id="choose">Choose an installation</h2>
+  <p>Choose the <a href={install.href}>full Prism3D workshop</a> to use printers, stock and projects together under one sign-in.
+    For stock alone, choose <a href={`${install.href}filament/`}>Filament</a>.
+    For files and revisions, choose <a href={`${install.href}projects/`}>Projects</a>.
+    Standalone <a href={`${install.href}printers/`}>Printers</a> is coming soon.</p>
+  <p>{!beta && "Installation guides are coming with the beta. "}
+    Separate installations don’t share profiles or data. Once yours is running, follow only the steps for the apps you have.</p>
+
+  <h2 id="access">Set up access</h2>
+  <p>Choose your <a href={docsPath("help.https-address")}>HTTPS address</a> before creating passkeys.
+    Use the private setup code to <a href={docsPath("help.first-sign-in")}>create the first Admin</a>.
+    Save a personal recovery code and check that you can sign in again before inviting anyone else.</p>
+
+  <h2 id="workshop">Add a printer, a spool and a project</h2>
+  <ol>
+    <li>As an Admin, check <a href={docsPath("printers.supported")}>printer compatibility</a> and <a href={docsPath("printers.connect")}>connect your printer</a>.
+      Compare its status with the machine. You don’t need to start a job to check the connection.</li>
+    <li>In Filament, <a href={docsPath("filament.add-spool")}>add one spool</a> from the catalog.
+      Check the code in My spools. Use that code to tell identical rolls apart.</li>
+    <li>In Library, <a href={docsPath("projects.import")}>save a design file</a> from your device.
+      Check the destination and open the saved project. Saving a file doesn’t start a print.</li>
+  </ol>
+
+  <h2 id="monitor">Follow a print and protect your work</h2>
+  <p>When you have a job running, open the printer card to <a href={docsPath("printers.monitor")}>check progress and temperatures</a>.
+    If the connection drops, check the machine before repeating any command.</p>
+  <p>Before adding more data, plan how you’ll <a href={docsPath("help.backups")}>back up and restore your workshop</a>.
+    Open Help inside Prism3D for instructions that match your installation.</p>
+</Docs>

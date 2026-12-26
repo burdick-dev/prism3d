@@ -1,6 +1,6 @@
 ---
 import { buildDate, preview, version } from "../build.ts";
-import { docsHome, groups } from "../catalog.ts";
+import { docsHome, firstWorkshop, groups } from "../catalog.ts";
 import { architecture, destinations } from "../developers.ts";
 import Brand from "./Brand.astro";
 
@@ -17,6 +17,7 @@ const links = destinations.filter(({ href }) => href !== architecture.href);
   <section>
     <h2 class="label">Docs</h2>
     <a href={docsHome.href}>Getting started</a>
+    <a href={firstWorkshop.href}>{firstWorkshop.title}</a>
     {groups.map(({ app, pages, label }) => (
       ["printers", "filament", "projects"].includes(app) && pages[0] &&
         <a href={pages[0].href}>{app === "projects" ? "Projects" : label}</a>

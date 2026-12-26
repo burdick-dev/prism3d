@@ -10,9 +10,30 @@ main > form[role="search"] {
   display: none;
 }
 
-.results h1 {
+main:has(.results) h1 {
   font: var(--type-page-title);
   margin: 0 0 1.125rem;
+}
+
+.scopes:not([hidden]) {
+  display: inline-flex;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 999px;
+  background: var(--sunken);
+  margin-bottom: 1rem;
+}
+
+.scopes a {
+  padding: 0.6875rem clamp(0.5rem, 2vw, 1rem);
+  border-radius: inherit;
+  color: var(--muted);
+}
+
+.scopes [aria-current] {
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
 }
 
 .results a {

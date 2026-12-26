@@ -4,14 +4,15 @@ import { join } from "node:path";
 import { appManifest, page, repository } from "../../shared/web/__tests__/help/fixtures.ts";
 import "../../shared/web/__tests__/setup.ts";
 import { copyCode } from "../src/copy.ts";
+import guideData from "./fixtures/guides.json";
 
 // Each failure/recovery test starts two complete Astro builds, possibly on a cold CI runner.
 const BUILD_PAIR_TIMEOUT_MS = 60_000;
 
-function build(root: string) {
+function build(root: string, env: Record<string, string> = {}) {
   return Bun.spawnSync(["node", "node_modules/astro/bin/astro.mjs", "build"], {
     cwd: root,
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", PRISM3D_SITE_GUIDES: "", ...env },
   });
 }
 
@@ -42,6 +43,49 @@ function siteFixture(files: Readonly<Record<string, string | Uint8Array>>) {
     cpSync(join(source, "..", api, file), join(root, api, file));
   return site;
 }
+
+test(
+  "a Filament release retains the Workshop guide and cannot expose absent distributions or mixed downloads",
+  () => {
+    const site = siteFixture({});
+    const path = join(site, "../guides.json");
+    const {
+      tag,
+      guides: { workshop, filament },
+    } = guideData;
+    const env = { PRISM3D_SITE_GUIDES: path, PRISM3D_SITE_STAGE: "beta", PRISM3D_SITE_VERSION: tag, CF_PAGES: "" };
+    writeFileSync(
+      path,
+      JSON.stringify({ ...guideData, guides: { workshop, filament: { ...filament, start: workshop.start } } }),
+    );
+    expect(build(site, env).exitCode).toBe(1);
+    writeFileSync(path, JSON.stringify(guideData));
+    const result = build(site, env);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    function page(slug: string) {
+      const template = document.createElement("template");
+      template.innerHTML = readFileSync(join(site, "dist/docs/install", slug, "index.html"), "utf8");
+      return template.content;
+    }
+    for (const [slug, guide] of [
+      ["", workshop],
+      ["filament", filament],
+    ] as const) {
+      const html = page(slug);
+      expect(html.querySelector("footer code")?.textContent).toBe(tag);
+      expect(Array.from(html.querySelectorAll("article pre code"), (block) => block.textContent)).toEqual([
+        guide.compose,
+        guide.start,
+        guide.helm,
+      ]);
+      expect(html.querySelectorAll("article figure button")).toHaveLength(3);
+      expect(html.querySelectorAll("article a[href*='github.com']")).toHaveLength(0);
+      expect(html.querySelector("#home-assistant .coming-soon")).not.toBeNull();
+    }
+    for (const slug of ["printers", "projects"]) expect(page(slug).querySelector("article pre")).toBeNull();
+  },
+  BUILD_PAIR_TIMEOUT_MS,
+);
 
 test(
   "Astro refuses an unresolved nested schema and renders the corrected contract on the operation",

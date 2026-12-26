@@ -349,15 +349,16 @@ def finish(operation: str, directory: Path, evidence: manifest.Evidence, approve
         record = manifest.release(evidence, datetime.now(UTC).date().isoformat(), approved.previous)
         path.write_text(manifest.encoded(record))
         return
-    verified = manifest.document(path.read_text())
+    contents = path.read_bytes()
+    verified = manifest.document(contents.decode())
     expected = manifest.release(evidence, verified.get("verified_on", ""), approved.previous)
-    if verified != expected:
+    if contents != manifest.encoded(expected).encode():
         raise ReleaseError(Reason.INCOMPLETE_MANIFEST)
     if operation == "promote":
         check_unchanged(approved)
         promote(version, directory, units)
     elif operation == "announce":
-        announce.publish(f"v{version}", directory, evidence.downloads)
+        announce.publish(approved, directory, evidence.downloads, verified)
     else:
         raise ReleaseError(Reason.MISSING_CONTEXT)
 

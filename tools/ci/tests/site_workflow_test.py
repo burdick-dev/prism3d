@@ -73,6 +73,32 @@ class SiteWorkflow(unittest.TestCase):
             {"PRISM3D_SITE_VERSION": "${{ github.ref_name }}", "PRISM3D_SITE_STAGE": "${{ vars.PRISM3D_SITE_STAGE }}"},
         )
 
+    def test_only_beta_stages_verified_install_inputs_before_the_unprivileged_build(self) -> None:
+        guides = step(self.build, step_id="guides")
+        self.assertTrue(selected(guides["if"], {"vars.PRISM3D_SITE_STAGE": "beta"}))
+        self.assertFalse(selected(guides["if"], {"vars.PRISM3D_SITE_STAGE": ""}))
+        client = self.root / "python3"
+        client.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > args\nexit "$STATUS"\n')
+        client.chmod(0o755)
+        output_file = self.root / "env"
+        env = {
+            "GITHUB_REF_NAME": "v2027.1.0-beta.1",
+            "GITHUB_SHA": "b" * 40,
+            "GITHUB_ENV": str(output_file),
+            "RUNNER_TEMP": str(self.root),
+            "PATH": str(self.root),
+        }
+        for status in ("1", "0"):
+            result = run(["/bin/bash", "-ec", guides["run"]], cwd=self.root, env=env | {"STATUS": status}, check=False)
+            self.assertEqual(result.returncode, int(status))
+            self.assertEqual(output_file.exists(), status == "0")
+        path = self.root / "guides.json"
+        self.assertEqual(output_file.read_text(), f"PRISM3D_SITE_GUIDES={path}\n")
+        self.assertEqual(
+            (self.root / "args").read_text().splitlines(),
+            ["-m", "tools.release.site", "--github", env["GITHUB_REF_NAME"], env["GITHUB_SHA"], str(path)],
+        )
+
     def test_only_published_tags_still_pointing_to_the_checked_out_main_commit_pass(self) -> None:
         def git(*args: str) -> str:
             return output(["git", *args], cwd=self.root).strip()

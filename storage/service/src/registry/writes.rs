@@ -1,5 +1,6 @@
 //! Owner-scoped local objects on the verified registry.
 
+mod assignments;
 mod destination;
 pub(super) mod file;
 mod port;
@@ -7,10 +8,14 @@ mod publication;
 mod reader;
 mod reclaim;
 mod remote;
+mod tiering;
+mod transfer;
 mod verifier;
 
 pub(super) use reader::Readers;
 pub use reclaim::{ReclaimCoordinator, ReclaimFence, ReclaimTarget};
+pub use tiering::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
+pub use transfer::{TransferRequest, TransferStatus};
 
 use std::fmt::Display;
 use std::ops::Deref;
@@ -59,7 +64,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
                 .registry
                 .budget(request.location, request.content.bytes)
                 .await?;
-            match store.reserve(owner, request, bytes, budget).await? {
+            match store.reserve(owner, request, bytes, budget, None).await? {
                 Reservation::Accepted => return Ok(WriteStatus::Reserved),
                 Reservation::Existing => break,
                 Reservation::Resample => continue,
@@ -136,13 +141,22 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
     ) -> Result<(), StorageError> {
         let owner = self.access.authorize(grant)?;
         let write = self.find(owner, id).await?;
+        self.stage_write(owner, &write, source).await
+    }
+
+    async fn stage_write(
+        &self,
+        owner: OwnerId,
+        write: &Write,
+        source: &mut dyn ByteStream,
+    ) -> Result<(), StorageError> {
         if write.disposition != Disposition::Pending || write.state != State::Reserved {
             return Err(StorageError::Conflict);
         }
         let destination = self.destination(owner, write.location()).await?;
         let reference = write.reference()?;
         let store = &self.registry.store;
-        if !store.claim_stage(&write).await? {
+        if !store.claim_stage(write).await? {
             return Err(StorageError::Conflict);
         }
         // Cancellation can leave a worker running or a complete file without a
@@ -152,7 +166,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
             file::Stage::Complete(stamp) => (Decision::Complete(stamp), Ok(())),
             file::Stage::Discarded(error) => (Decision::Discard, Err(*error)),
         };
-        if !store.settle(&write, decision).await? {
+        if !store.settle(write, decision).await? {
             return Err(StorageError::Uncertain);
         }
         result
@@ -167,13 +181,17 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
     pub async fn verify(&self, grant: &OwnerGrant, id: WriteId) -> Result<(), StorageError> {
         let owner = self.access.authorize(grant)?;
         let write = self.find(owner, id).await?;
+        self.verify_write(owner, &write).await
+    }
+
+    async fn verify_write(&self, owner: OwnerId, write: &Write) -> Result<(), StorageError> {
         if write.disposition != Disposition::Pending {
             return Err(StorageError::Conflict);
         }
         let stamp = match write.state {
             State::Reserved => return Err(StorageError::Conflict),
             State::Staging => return Err(StorageError::Uncertain),
-            State::Staged | State::Verified => saved_stamp(&write)?,
+            State::Staged | State::Verified => saved_stamp(write)?,
         };
         let reference = write.reference()?;
         let destination = self.destination(owner, write.location()).await?;
@@ -184,7 +202,7 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         if found.stamp != stamp {
             return Err(StorageError::Uncertain);
         }
-        if !self.registry.store.verify_stage(&write).await? {
+        if !self.registry.store.verify_stage(write).await? {
             return Err(StorageError::Uncertain);
         }
         Ok(())

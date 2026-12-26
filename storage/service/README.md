@@ -91,6 +91,84 @@ target cannot admit writes. Keep roots private and stable under one registry.
 This does not coordinate external writers or separate filesystems backed by
 the same thin-provisioned pool.
 
+### Saving and assigning policies
+
+Storage migration 10 starts with no policies or assignments. It does not
+change any existing location, default, reservation or publication. These
+in-process capabilities are not a Settings screen or a transfer worker.
+
+Only `Admin` can list, save or remove named policies. Tiers must be distinct
+enrolled locations. Saving does not require the backend to be online; preview
+and eventual transfer must verify it separately. Thresholds are nonnegative
+signed 64-bit counts of nanoseconds or bytes. Values outside that range are
+rejected, not rounded. A policy protects its locations from removal.
+
+The owner supplies a stable `PolicySubject` within its own namespace. Storage
+records the assignment, not the subject's membership or access rules. The
+owner must check those before submitting a selection. An assignment accepts
+one exact policy revision. Edits, including renames, require fresh acceptance:
+`policy_assignment` still returns the prior selection, but `resolve_policy`
+and `preview_assignment` report `Conflict` until the owner replaces it.
+An owner can withdraw a stale selection. Each change has its own revision,
+so withdrawing and reassigning the same policy does not revive earlier work.
+An assigned policy cannot be removed, even if the owner is offline.
+
+### Previewing a tier transition
+
+`LocalObjects::preview_tiering` evaluates one owner-selected unit at a
+supplied instant. This internal preview does not save policy, reserve space,
+copy bytes, change a binding or release anything. It is not a scheduler.
+Only supply a policy assigned by the owner, not a browser-provided rule.
+
+- The initial location applies to new allocations. Without an explicit
+  transition, existing data stays put. Active captures always stay put.
+- An age rule starts at the owner's finalization or collection eligibility
+  time, not a file timestamp. A capacity rule compares the source's remaining
+  admission budget with a byte threshold. Both include equality.
+- Supply a whole location-bound project as one collection of exact live
+  references. Repeated references to a version count once. Different versions
+  with identical bytes count separately. An estimate assumes fresh copies;
+  it gives no credit for possible reuse or future cleanup.
+- A blocked preview identifies the affected location and reason, including
+  missing roots, uncertain bucket custody and insufficient destination space.
+  A positive preview checks metadata and capacity, not payload integrity.
+
+The owner remains responsible for a complete selection. A preview is not
+authorization to execute a move. Any transfer must independently reserve,
+copy, verify and recheck the current policy, ownership and bindings before
+switching. Projects must switch the entire project, not individual objects.
+
+### Preparing a private tier copy
+
+Migration 11 adds `storage_transfers`. An owner can prepare one independent,
+finalized version under its accepted assignment. This is an internal operation,
+not a scheduler or a way to move individual members of a project. The owner
+must authorize the selection, exclude active captures and journal the exact
+`TransferRequest` with a fresh ID in its write namespace. Finalization times
+are stored as nonnegative signed 64-bit nanoseconds since the Unix epoch.
+
+`reserve_transfer` checks the rule, live source and destination budget. The
+transfer record, private candidate and destination charge commit together.
+An exact retry finds that reservation even if it used the last free slot.
+No second transfer can claim the same source. `transfer_status` reports
+historical progress, not a current integrity or authorization decision.
+
+`copy_transfer` streams from a protected reader and verifies the destination
+length and SHA-256. If interrupted, retry the same operation:
+
+| Last confirmed state | Behavior |
+| --- | --- |
+| Reserved | Copy only from the original live version and binding. |
+| Staged or verified | Verify the same candidate again, never overwrite it. |
+| Staging without a confirmed result | Report `Uncertain`; keep the charge and do not repeat I/O. |
+
+The owner cannot publish or abandon the private copy through the ordinary
+write port. The source remains authoritative; an outstanding transfer blocks
+physical reclamation even if the owner releases its live reference. Policy
+changes stop further preparation, not the protection of existing copies.
+Switching placement and retiring or reconciling outstanding transfers are
+separate work. No packaged release starts these operations.
+
 ### Staging and publication
 
 Staging claims the reservation before opening an exclusive private file relative

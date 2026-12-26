@@ -34,7 +34,7 @@ const DEPLOYMENT_KEY: [u8; 32] = [41; 32];
 const TEST_BUDGET: u64 = 8192;
 const REGION: &str = "us-east-1";
 
-struct Host(CallerAudience);
+pub(super) struct Host(pub(super) CallerAudience);
 
 impl Identity for Host {
     fn admit<'a>(

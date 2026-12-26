@@ -64,7 +64,7 @@ CSS_TOKEN = re.compile(
     rf"(?P<comment>{COMMENT})|(?P<opaque>{STRING}|(?i:\burl)\((?:{STRING}|\\.|[^)'\"\\])*\))|[;{{}}]",
     re.DOTALL,
 )
-ALLOW = re.compile(r"/\*\s*allow-(raw-color|raw-type):\s*\S.*\*/", re.DOTALL)
+ALLOW = re.compile(r"/\*\s*allow-(raw-(?:color|type|spacing|radius)):\s*\S.*\*/", re.DOTALL)
 
 
 def declarations(css: str) -> Iterator[Declaration]:

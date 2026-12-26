@@ -1,4 +1,4 @@
-"""Read a Figma dump of the Color collection and text styles, and keep it as the committed token file."""
+"""Read the Color and Size collections and text styles, and keep them as the committed token file."""
 
 import html
 import json
@@ -9,6 +9,9 @@ from enum import Enum
 from typing import Any
 
 MODES = ("Light", "Dark")
+SIZE_GROUPS = ("space", "radius")
+# Figma's JavaScript export cannot represent larger integers exactly.
+MAX_SAFE_INTEGER = 2**53 - 1
 WEIGHTS = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700}
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?")
 MODES_KEY = "app.prism3d.modes"
@@ -24,7 +27,12 @@ class Kind(Enum):
     MODES = "the Color collection's modes are not Light and Dark"
     NAME = "the name is not lowercase words joined by hyphens, with at most one group"
     DUPLICATE = "two entries share this name or its CSS property, or a token shares a group's name"
-    RESERVED = "the name is font or starts with type-, which the type tokens use"
+    RESERVED = "the name is font or uses a type-, space- or radius- property"
+    SIZE_COLLECTION = "expected the Size collection with one Value mode"
+    SIZE_GROUP = "the Size collection is missing this group"
+    SIZE_NAME = "expected space/<pixel value> or radius/<name>"
+    NOT_A_SIZE = "expected a positive whole number of pixels in Value"
+    SIZE_USE = "the size needs a description"
     NOT_A_COLOR = "the variable is not a plain color"
     TRANSLUCENT = "the color is not opaque"
     WEIGHT = "the font style has no known weight"
@@ -62,9 +70,20 @@ class TextStyle:
 
 
 @dataclass(frozen=True)
+class Size:
+    name: str
+    pixels: int
+    use: str
+
+
+@dataclass(frozen=True)
 class Tokens:
     colors: tuple[Color, ...]
     text_styles: tuple[TextStyle, ...]
+    sizes: tuple[Size, ...]
+
+    def scale(self, group: str) -> tuple[Size, ...]:
+        return tuple(size for size in self.sizes if size.name.startswith(group + "/"))
 
 
 class TokenFormatError(Exception):
@@ -135,20 +154,61 @@ def _duplicates(names: list[str]) -> list[Problem]:
 
 
 def _reserved(names: list[str]) -> list[Problem]:
-    return [Problem(Kind.RESERVED, name) for name in names if _flat(name) == "font" or _flat(name).startswith("type-")]
+    prefixes = ("type-", "space-", "radius-")
+    return [Problem(Kind.RESERVED, name) for name in names if _flat(name) == "font" or _flat(name).startswith(prefixes)]
 
 
 def _name_problems(names: list[str], *, grouped: bool) -> list[Problem]:
-    """Colors may have one group and must not take a type token's property. Text styles have no group."""
+    """Colors may have one group and must not take another token's property. Text styles have no group."""
     reserved = _reserved(names) if grouped else []
     return [*_misnamed(names, grouped=grouped), *_duplicates(names), *reserved]
+
+
+def _pixels(value: object) -> int | None:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 < value <= MAX_SAFE_INTEGER else None
+
+
+def _size(name: str, value: object, description: str) -> Size | Problem:
+    pixels = _pixels(value)
+    if pixels is None:
+        return Problem(Kind.NOT_A_SIZE, name)
+    if name != f"space/{pixels}" and not re.fullmatch(r"radius/[a-z]+(?:-[a-z0-9]+)*", name):
+        return Problem(Kind.SIZE_NAME, name)
+    if not description.strip():
+        return Problem(Kind.SIZE_USE, name)
+    return Size(name, pixels, description)
+
+
+def _size_variable(variable: Mapping[str, Any]) -> Size | Problem:
+    values = variable["values"]
+    if variable["type"] != "FLOAT" or values.keys() != {"Value"}:
+        return Problem(Kind.NOT_A_SIZE, variable["name"])
+    return _size(variable["name"], values["Value"], _use(variable["description"]))
+
+
+def _sizes(collection: Mapping[str, Any]) -> tuple[tuple[Size, ...], list[Problem]]:
+    if collection["collection"] != "Size" or collection["modes"] != ["Value"]:
+        return (), [Problem(Kind.SIZE_COLLECTION, collection["collection"])]
+    entries = [_size_variable(variable) for variable in collection["variables"]]
+    sizes = tuple(entry for entry in entries if isinstance(entry, Size))
+    problems = [entry for entry in entries if isinstance(entry, Problem)]
+    problems += _duplicates([size.name for size in sizes])
+    groups = {entry["name"].partition("/")[0] for entry in collection["variables"]}
+    problems += [Problem(Kind.SIZE_GROUP, group) for group in SIZE_GROUPS if group not in groups]
+    return sizes, problems
 
 
 def from_export(export: object) -> tuple[Tokens, list[Problem]]:
     """Turn what the Figma script returned into tokens, with every reason it cannot be used."""
     try:
         assert isinstance(export, Mapping)
-        problems = [] if tuple(export["modes"]) == MODES else [Problem(Kind.MODES, export["collection"])]
+        sizes, problems = _sizes(export["sizes"])
+        if tuple(export["modes"]) != MODES:
+            problems.append(Problem(Kind.MODES, export["collection"]))
         colors = [_color(variable) for variable in export["variables"]]
         styles = [_text_style(style) for style in export["textStyles"]]
     except (AssertionError, KeyError, TypeError, AttributeError) as error:
@@ -158,7 +218,7 @@ def from_export(export: object) -> tuple[Tokens, list[Problem]]:
     kept_styles = tuple(entry for entry in styles if isinstance(entry, TextStyle))
     problems += _name_problems([color.name for color in kept_colors], grouped=True)
     problems += _name_problems([style.name for style in kept_styles], grouped=False)
-    return Tokens(kept_colors, kept_styles), problems
+    return Tokens(kept_colors, kept_styles, sizes), problems
 
 
 def _number(value: float) -> int | float:
@@ -183,6 +243,13 @@ def _type_token(style: TextStyle) -> dict[str, object]:
     }
 
 
+def _dimensions(sizes: tuple[Size, ...]) -> dict[str, object]:
+    group: dict[str, object] = {"$type": "dimension"}
+    for size in sizes:
+        group[size.name.partition("/")[2]] = {"$value": {"value": size.pixels, "unit": "px"}, "$description": size.use}
+    return group
+
+
 def to_text(tokens: Tokens) -> str:
     """The committed token file: design-tokens JSON, one entry per token, in Figma's order."""
     colors: dict[str, Any] = {"$type": "color"}
@@ -191,7 +258,8 @@ def to_text(tokens: Tokens) -> str:
         (colors.setdefault(group, {}) if group else colors)[leaf] = _color_token(color)
     styles: dict[str, object] = {"$type": "typography"}
     styles.update({style.name: _type_token(style) for style in tokens.text_styles})
-    document = {"$description": DESCRIPTION, "color": colors, "type": styles}
+    scales = {group: _dimensions(tokens.scale(group)) for group in SIZE_GROUPS}
+    document = {"$description": DESCRIPTION, "color": colors, "type": styles, **scales}
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -222,11 +290,25 @@ def _style(name: str, entry: Mapping[str, Any]) -> TextStyle:
     )
 
 
+def _dimension(name: str, entry: Mapping[str, Any]) -> Size:
+    size = _size(name, entry["$value"]["value"], entry["$description"])
+    if isinstance(size, Problem) or entry["$value"]["unit"] != "px":
+        raise TokenFormatError(f"invalid dimension: {name}")
+    return size
+
+
+def _scale(group: str, entries: Mapping[str, Any]) -> list[Size]:
+    if len(entries) < 2 or entries["$type"] != "dimension":
+        raise TokenFormatError(f"invalid scale: {group}")
+    return [_dimension(f"{group}/{key}", entry) for key, entry in entries.items() if key != "$type"]
+
+
 def from_text(text: str) -> Tokens:
     """Read the committed token file."""
     try:
         document = json.loads(text)
         styles = [_style(name, entry) for name, entry in document["type"].items() if not name.startswith("$")]
-        return Tokens(tuple(_colors(document["color"])), tuple(styles))
+        sizes = tuple(size for group in SIZE_GROUPS for size in _scale(group, document[group]))
+        return Tokens(tuple(_colors(document["color"])), tuple(styles), sizes)
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise TokenFormatError(f"not a token file: {error!r}") from error

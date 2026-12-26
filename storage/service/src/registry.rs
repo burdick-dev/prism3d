@@ -6,6 +6,7 @@ mod buckets;
 mod capacity;
 mod local;
 mod locations;
+mod policies;
 mod root;
 mod store;
 mod workspace;
@@ -16,12 +17,15 @@ pub use admin::{Admin, AdminError};
 pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment};
 pub use capacity::{Capacity, LocalSpace};
 pub use locations::{BucketAddress, LocationDetails, LocationKind, Locations};
+pub use policies::{PolicyAssignment, PolicySubject, PolicyVersion, SavedPolicy};
 pub use workspace::{
     LocalWorkspace, OpenWorkspaceError, PENDING_FILE_PREFIX, ProjectsWorkspace, RemoteEntry,
     RemoteManifest, RemoteWorkspace, Workspace, WorkspaceDirectory, WorkspaceMode,
     publish_new_file,
 };
 pub use writes::{LocalObjects, ReclaimCoordinator, ReclaimFence, ReclaimTarget};
+pub use writes::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
+pub use writes::{TransferRequest, TransferStatus};
 
 use std::collections::BTreeMap;
 use std::fs::File;

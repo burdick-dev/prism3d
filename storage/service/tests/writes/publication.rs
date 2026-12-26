@@ -12,6 +12,10 @@ use super::{BYTES, OTHER, ROOT, Slice, candidates, on_both_engines, request};
 
 #[path = "publication/reclaim.rs"]
 pub(super) mod reclaim;
+#[path = "publication/tiering.rs"]
+mod tiering;
+#[path = "publication/transfer.rs"]
+mod transfer;
 
 struct PublishedFixture {
     request: WriteRequest,

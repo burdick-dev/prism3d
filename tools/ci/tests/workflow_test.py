@@ -79,7 +79,7 @@ class PublishWorkflow(unittest.TestCase):
     def test_alpha_notes_link_to_the_install_guide_at_the_release_tag(self) -> None:
         job = load(".github/workflows/publish.yml")["jobs"]["prerelease"]
         announce = step(job, name="Announce the public alpha without making it latest")
-        tag = "v0.1.0-alpha.7"
+        tag = "v2026.12.0-alpha.7"
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "dist").mkdir()

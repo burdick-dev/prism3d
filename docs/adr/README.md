@@ -49,3 +49,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0029 Share managed file storage without sharing ownership of records](0029-managed-storage.md)
 - [0030 Write help once, and show it in the app and on prism3d.app](0030-help-and-published-docs.md)
 - [0031 Check tokens and shared components against Figma, and review visual changes without baselines](0031-figma-source-of-truth.md)
+- [0032 Use one calendar version sequence and publish only affected products](0032-product-releases.md)

@@ -113,6 +113,10 @@ function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, 
   }
 }
 
+function pseudoElement(part: string) {
+  return part === "knob" || part === "tick" ? "::after" : null;
+}
+
 function requirePaint(
   part: string,
   { content, display, visibility, opacity }: NonNullable<ReturnType<typeof readStyles>>["paint"],
@@ -123,7 +127,7 @@ function requirePaint(
 }
 
 export async function measure(locator: Locator, part: string, tag: string) {
-  const pseudo = part === "knob" || part === "tick" ? "::after" : null;
+  const pseudo = pseudoElement(part);
   const facts = await locator.evaluate(readStyles, {
     css,
     second,

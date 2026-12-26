@@ -122,8 +122,8 @@ class PlaceForm extends LitElement {
       ${kind === "dryer" || this.place?.kind === "ams" ? nothing : gridFields(grid, (value) => this.change({ grid: value }), scope)}
       ${
         kind === "cabinet"
-          ? html`<label class="${scope}-place-check place-check">
-        <input type="checkbox" class=${`${scope}-place-checkbox`} .checked=${dehumidifier}
+          ? html`<label class="checkbox">
+        <input type="checkbox" .checked=${dehumidifier}
           @change=${(event: Event) => this.change({ dehumidifier: checked(event) })} />
         It has a dehumidifier
       </label>`

@@ -73,8 +73,8 @@ export function inputValue(event: Event) {
 }
 
 export function gridFields(grid: GridDraft, change: (grid: GridDraft) => void, scope: string) {
-  return html`<label class="${scope}-place-check place-check">
-    <input type="checkbox" class=${`${scope}-place-checkbox`} .checked=${grid.enabled} @change=${(event: Event) => change({ ...grid, enabled: checked(event) })} />
+  return html`<label class="checkbox">
+    <input type="checkbox" .checked=${grid.enabled} @change=${(event: Event) => change({ ...grid, enabled: checked(event) })} />
     Divide into columns and rows
   </label>
   ${

@@ -62,6 +62,8 @@ When enabled, Observations can retain a losslessly compressed capture linked to 
 
 [Storage](0029-managed-storage.md) holds archive bytes at the selected location. Observations owns the session link, capture metadata and retention decision. It verifies the stored object before marking a capture complete and releases its reference when the archive expires. The time-series database remains local when using SQLite, even if archives go to a NAS or bucket.
 
+Budget for a whole unpublished capture, not just the last chunk. In the [archive interruption trial](../development/observations-benchmark.md#archive-publication-after-writer-exit), all 431,048 print readings decoded before publication, and the staged files occupied as many bytes as the published archive. Independently decodable chunks limit the damage from a broken chunk, not the cost of an interrupted finalization. A readable set of files is not evidence that the owner committed a complete session.
+
 A capture profile can select a [storage policy](0029-managed-storage.md#automatic-storage-tiering) for its archives. Only finalized archives are eligible for automatic moves. Observations retains the same object ID across tiers, so moving an archive requires neither rewriting the print record nor downsampling the capture.
 
 Machines owns the [print recording threshold](../development/README.md#print-history-recording-policy). Capturing warm-up readings provisionally does not qualify an attempt as a recorded print. Attach an archive only to a verified session that meets the configured policy. The archive format and default limits are not decided here.

@@ -143,6 +143,59 @@ fn archive_reports_full_and_selective_record_counts_and_the_recovered_next_file(
 }
 
 #[test]
+fn only_a_published_manifest_exposes_the_verified_dryer_session_after_writer_exit() {
+    let out = String::from_utf8(run(&["archive-recovery", "dryer-outage"]).stdout).unwrap();
+    let trials = rows(&out, "archive_recovery");
+    assert_eq!(trials.len(), 12);
+    for format in ["jsonl-gzip", "fixed16-gzip"] {
+        for (seconds, chunks) in [(600, 48), (3600, 8)] {
+            let results = trials
+                .iter()
+                .filter(|row| row[1] == format && number(row[2]) == seconds)
+                .map(|row| {
+                    assert_eq!(row[0], "dryer-outage");
+                    assert_eq!(number(row[4]), chunks);
+                    assert_eq!(number(row[5]), 3_538);
+                    (row[3], number(row[6]), number(row[7]))
+                })
+                .collect::<Vec<_>>();
+            let [
+                (torn, partial_bytes, first),
+                (staged, all_bytes, second),
+                published,
+            ] = results.as_slice()
+            else {
+                panic!("expected three exit points")
+            };
+            assert_eq!((*torn, *first), ("torn", 0));
+            assert_eq!((*staged, *second), ("staged", 0));
+            assert!(partial_bytes < all_bytes);
+            assert_eq!(*published, ("published", *all_bytes, 3_538));
+        }
+    }
+}
+
+#[test]
+fn archive_child_never_reuses_an_existing_session_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("capture");
+    fs::create_dir(&session).unwrap();
+    let result = bench()
+        .args([
+            "archive-child",
+            "dryer-outage",
+            "jsonl-gzip",
+            "600",
+            "published",
+        ])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(fs::read_dir(session).unwrap().count(), 0);
+}
+
+#[test]
 fn postgres_replay_preserves_nullable_power_in_both_copy_payloads() {
     let out = String::from_utf8(run(&["postgres-sql", "dryer-outage"]).stdout).unwrap();
     let marked = out

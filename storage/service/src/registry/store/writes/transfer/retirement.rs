@@ -88,7 +88,9 @@ impl Store {
         request: TransferRequest,
         part: TierRetirement,
     ) -> Result<(), StorageError> {
-        let update = transfer.transition(request, part, Reclaim::Removing)?;
+        let mut update = transfer.transition(request, part, Reclaim::Removing)?;
+        let (write, _) = transfer.retiring(part)?;
+        update.and_where(crate::registry::store::snapshots::unpinned(write.object_id));
         with_pool!(self, update, |pool, sql, args| {
             let result = sqlx::query_with(sql, args)
                 .execute(pool)

@@ -10,7 +10,10 @@ request. Do not select another owner's tables to make a query portable.
 
 The #546 conversion runs existing PostgreSQL migrations and queries on
 disposable PostgreSQL. It neither starts a SQLite owner nor changes a migration.
-Storage's existing SQLite and PostgreSQL registry still share a builder.
+Storage's SQLite and PostgreSQL registry shares a builder. Snapshot pin
+selection uses one transaction: the SQLite writer or PostgreSQL `FOR SHARE`
+on the publication and its backing orders the inventory against release and
+tier switches. Both local cleanup paths exclude pinned physical IDs.
 There is no Observations runtime store to convert yet: its production owner is
 tracked by [#613](https://github.com/burdick-dev/prism3d/issues/613), and the
 guard already covers `observations/service/src` for when it is registered.

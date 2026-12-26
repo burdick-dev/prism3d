@@ -67,6 +67,20 @@ pub(super) struct RangeReader {
 }
 
 impl RangeReader {
+    pub(super) fn verified(
+        readers: &Readers,
+        owner: OwnerId,
+        object: ObjectId,
+        candidate: Candidate,
+    ) -> Result<Self, StorageError> {
+        let range = ByteRange {
+            offset: 0,
+            length: candidate.bytes,
+        };
+        let pin = readers.pin(ReaderKey(owner, object))?;
+        Ok(Self::new(candidate, pin, range))
+    }
+
     pub(super) async fn open(
         readers: &Readers,
         owner: OwnerId,
@@ -77,14 +91,18 @@ impl RangeReader {
     ) -> Result<Self, StorageError> {
         let pin = readers.pin(ReaderKey(owner, reference.object))?;
         let (candidate, pin) = destination.readable(reference, stamp, pin).await?;
-        Ok(Self {
+        Ok(Self::new(candidate, pin, range))
+    }
+
+    fn new(candidate: Candidate, pin: ReaderPin, range: ByteRange) -> Self {
+        Self {
             opened: Arc::new(Opened {
                 candidate,
                 _pin: pin,
             }),
             range,
             job: None,
-        })
+        }
     }
 
     async fn read_into(&mut self, buffer: &mut [u8]) -> Result<usize, StorageError> {

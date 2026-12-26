@@ -24,6 +24,7 @@ pub use workspace::{
     publish_new_file,
 };
 pub use writes::{LocalObjects, ReclaimCoordinator, ReclaimFence, ReclaimTarget};
+pub use writes::{PinMode, SnapshotCustody, SnapshotPermit, SnapshotPort};
 pub use writes::{PlacementPolicy, TierPreview, TierTransition, TierTrigger, TierUnit};
 pub use writes::{TierOutcome, TierStep, TieringOwner};
 pub use writes::{TierReclaimTarget, TierRetirement};

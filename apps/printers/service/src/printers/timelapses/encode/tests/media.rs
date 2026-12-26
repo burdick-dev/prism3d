@@ -180,7 +180,7 @@ async fn native_movies_can_be_trimmed_scored_retimed_and_muted() {
             music: Some(fs::read(dir.join(file)).await.unwrap()),
             volume,
         };
-        let scored = movie(Source::Saved(video), Some(edit)).await;
+        let scored = movie(saved(video), Some(edit)).await;
         assert!((scored.duration - 2.0).abs() < 0.05);
         video = scored.bytes;
         if volume == 0 {
@@ -196,7 +196,7 @@ async fn native_movies_can_be_trimmed_scored_retimed_and_muted() {
                 music: None,
                 volume: 0,
             };
-            let retimed = movie(Source::Saved(video.clone()), Some(edit)).await;
+            let retimed = movie(saved(video.clone()), Some(edit)).await;
             assert!((retimed.duration - 1.0 / speed).abs() < 0.05);
             assert!(peak(dir, &retimed.bytes).await > 500);
         }

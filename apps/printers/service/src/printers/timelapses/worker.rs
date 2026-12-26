@@ -108,7 +108,7 @@ async fn feed(pool: &Pool, id: Uuid, tx: mpsc::Sender<Vec<u8>>) -> sqlx::Result<
 }
 
 async fn edit(pool: &Pool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
-    let Some(row) = store::begin_render(pool, id).await? else {
+    let Some((row, video)) = store::begin_render(pool, clip, id).await? else {
         return Ok(());
     };
     let spec = Edit {
@@ -119,7 +119,14 @@ async fn edit(pool: &Pool, clip: Uuid, id: Uuid) -> sqlx::Result<()> {
         music: row.music,
     };
     let (progress, latest) = watch::channel(0);
-    let encoding = encode::encode(Source::Saved(row.video), Some(spec), progress);
+    let encoding = async move {
+        let video = video.ok_or(encode::INVALID)?;
+        let bytes = 0..video.size;
+        let reader = video
+            .open(pool.clone(), bytes)
+            .map_err(encode::read_failed)?;
+        encode::encode(Source::Saved(reader), Some(spec), progress).await
+    };
     tokio::pin!(encoding);
     let mut check = tokio::time::interval(Duration::from_millis(500));
     loop {

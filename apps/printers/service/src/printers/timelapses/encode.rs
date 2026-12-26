@@ -4,6 +4,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
+use prism3d_contracts::storage::objects_v1::StorageError;
 use tempfile::TempDir;
 use tokio::fs;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
@@ -13,6 +14,7 @@ use tokio::time::timeout;
 
 use super::MAX_VIDEO;
 use super::edits::{MAX_MUSIC, music_format};
+use super::media::ClipReader;
 use crate::numbers;
 
 mod ffmpeg;
@@ -23,7 +25,7 @@ const MAX_SECONDS: f64 = 86_400.0;
 /// The most layer frames a job may send: 24 for each of `MAX_SECONDS`.
 const MAX_FRAMES: usize = 24 * 86_400;
 const FAILED: &str = "Could not process the timelapse.";
-const INVALID: &str = "The timelapse video is invalid or unsupported.";
+pub(super) const INVALID: &str = "The timelapse video is invalid or unsupported.";
 const INVALID_EDIT: &str = "Check the trim, playback speed and volume.";
 const INVALID_MUSIC: &str = "Choose an MP3 or WAV file up to 16 MiB.";
 const TOO_LARGE: &str = "The timelapse exceeds 128 MiB.";
@@ -34,7 +36,7 @@ pub(super) enum Source {
         rotation: i16,
     },
     Native(Vec<u8>),
-    Saved(Vec<u8>),
+    Saved(ClipReader),
 }
 
 pub(super) struct Edit {
@@ -72,6 +74,11 @@ fn failed(error: std::io::Error) -> &'static str {
     FAILED
 }
 
+pub(super) fn read_failed(reason: StorageError) -> &'static str {
+    tracing::warn!(%reason, "cannot read retained timelapse for editing");
+    FAILED
+}
+
 fn workspace() -> Result<TempDir, &'static str> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
@@ -104,23 +111,24 @@ impl Job {
     }
 
     async fn render(&self, source: Source, edit: Option<Edit>) -> Result<Movie, &'static str> {
-        advance(&self.progress, 1);
         let mut command = self.command("ffmpeg");
         command.args(["-nostdin", "-xerror", "-abort_on", "empty_output_stream"]);
         command.args(["-filter_threads", "1", "-nostats", "-progress", "pipe:1"]);
         let (frames, seconds) = match (source, edit) {
             (Source::Layers { frames, rotation }, None) => {
+                advance(&self.progress, 1);
                 ffmpeg::layers(&mut command, rotation)?;
                 (Some(frames), None)
             }
             (Source::Native(bytes), None) => {
+                advance(&self.progress, 1);
                 let format = ffmpeg::video(&bytes)?;
                 let duration = self.video(bytes, format).await?;
                 ffmpeg::native(&mut command, format);
                 (None, Some(duration))
             }
-            (Source::Saved(bytes), Some(edit)) if ffmpeg::video(&bytes)? == "mov" => {
-                let duration = self.video(bytes, "mov").await?;
+            (Source::Saved(reader), Some(edit)) => {
+                let duration = self.saved(reader).await?;
                 let seconds = self.edit(&mut command, edit, duration).await?;
                 (None, Some(seconds))
             }
@@ -149,6 +157,29 @@ impl Job {
         let bytes = fs::read(path).await.map_err(failed)?;
         advance(&self.progress, 100);
         Ok(Movie { bytes, duration })
+    }
+
+    /// The probe must see the complete selected revision, never a prefix.
+    async fn saved(&self, mut reader: ClipReader) -> Result<f64, &'static str> {
+        let mut chunk = reader.next().await.map_err(read_failed)?.ok_or(INVALID)?;
+        if ffmpeg::video(&chunk)? != "mov" {
+            return Err(INVALID_EDIT);
+        }
+        advance(&self.progress, 1);
+        let mut file = fs::File::create(self.dir.path().join("video"))
+            .await
+            .map_err(failed)?;
+        loop {
+            file.write_all(&chunk).await.map_err(failed)?;
+            let Some(next) = reader.next().await.map_err(read_failed)? else {
+                break;
+            };
+            chunk = next;
+        }
+        drop(reader);
+        file.flush().await.map_err(failed)?;
+        drop(file);
+        self.probe("video", "mov").await
     }
 
     async fn video(&self, bytes: Vec<u8>, format: &str) -> Result<f64, &'static str> {

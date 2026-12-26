@@ -3,26 +3,30 @@ use std::ops::Range;
 use sea_query::{Expr, ExprTrait, Func, Query};
 use uuid::Uuid;
 
-use crate::database::{Engine, Pool, query_pool};
+use crate::database::{Engine, Pool, Read, query_pool, query_read};
 
 #[derive(sqlx::FromRow)]
-pub(super) struct Video {
+pub(in crate::printers::timelapses) struct Video {
     id: Uuid,
-    pub(super) revision: Uuid,
-    pub(super) size: i32,
+    pub(in crate::printers::timelapses) revision: Uuid,
+    pub(in crate::printers::timelapses) size: i32,
 }
 
 impl Video {
-    pub(super) async fn find(pool: &Pool, id: Uuid) -> sqlx::Result<Option<Self>> {
+    pub(in crate::printers::timelapses) async fn find<'a, 't: 'a>(
+        db: impl Into<Read<'a, 't>>,
+        id: Uuid,
+    ) -> sqlx::Result<Option<Self>> {
+        let db = db.into();
         let stmt = Query::select()
             .columns(["id", "revision"])
-            .expr_as(size(pool.engine()), "size")
+            .expr_as(size(db.engine()), "size")
             .from("timelapses")
             .and_where(Expr::col("id").eq(id))
             .and_where(Expr::col("state").eq("ready"))
             .and_where(Expr::col("video").is_not_null())
             .take();
-        query_pool!(pool, stmt, query_as_with, fetch_optional)
+        query_read!(db, stmt, query_as_with, fetch_optional)
     }
 
     pub(super) async fn chunk(

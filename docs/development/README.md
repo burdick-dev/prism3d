@@ -579,6 +579,8 @@ For Bambu native capture, the service does **not** issue a print command or enab
 
 `GET /{id}/video` supports byte ranges and `download=true`. `POST /{id}/render` requires `X-Prism3D-Timelapse: 1` and `X-Prism3D-Timelapse-Revision` matching the viewed version. Multipart fields: `start`, `end` (seconds), `speed`, `volume`, `replace` and optional `music`. `POST /{id}/cancel` takes the exact `render_id`. `POST /{id}/retry` takes `{}` for failed captures. `DELETE /{id}` removes an inactive clip and its inputs.
 
+Playback and editing use the same revision-checked reader. A render claims its clip and render ID together, then reads the selected video into its private workspace in chunks of at most 512 KiB, outside the claim transaction. A replacement, deletion or incomplete stream interrupts the read instead of splicing revisions or encoding a prefix. This uses the Storage byte-stream interface; existing clip payloads still live in Machines.
+
 The single printer-service replica runs one encoder separately from native discovery. Processing and queued/running edits resume from the database after restart. FFmpeg and FFprobe use private temporary files and restricted input formats. Outputs are H.264 MP4 with optional AAC; the job is bounded to ten minutes of processing and 128 MiB of output. An edit publishes only if it can consume the same pending render ID inside the commit. Failed and canceled edits leave the source intact.
 
 ## Streaming overlays

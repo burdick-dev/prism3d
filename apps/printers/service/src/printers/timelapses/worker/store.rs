@@ -3,7 +3,8 @@ use sea_query::{Expr, ExprTrait, Order, Query, TableRef, UnionType};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::database::{Engine, Pool, query_pool};
+use super::super::media::Video;
+use crate::database::{Pool, query_pool, query_tx};
 use crate::printers::bambu::timelapse::Recording;
 
 #[derive(sqlx::FromRow)]
@@ -28,7 +29,6 @@ pub(super) struct Render {
     pub speed: f64,
     pub volume: i32,
     pub music: Option<Vec<u8>>,
-    pub video: Vec<u8>,
     pub replace_original: bool,
 }
 
@@ -88,44 +88,36 @@ pub(super) fn frames(pool: &Pool, id: Uuid) -> BoxStream<'_, sqlx::Result<Vec<u8
     query_pool!(pool, stmt, query_scalar_with, fetch)
 }
 
-pub(super) async fn begin_render(pool: &Pool, id: Uuid) -> sqlx::Result<Option<Render>> {
-    const RENDER: &str = "timelapse_renders";
-    let mut stmt = Query::update()
-        .table(RENDER)
+/// Claim only the selected edit. Read its source descriptor in the same
+/// transaction, then release the writer before fetching any video bytes.
+pub(super) async fn begin_render(
+    pool: &Pool,
+    clip: Uuid,
+    id: Uuid,
+) -> sqlx::Result<Option<(Render, Option<Video>)>> {
+    let mut tx = pool.begin().await?;
+    let stmt = Query::update()
+        .table("timelapse_renders")
         .value("state", "running")
         .value("progress", 0)
-        .and_where(Expr::col((RENDER, "id")).eq(id))
-        .and_where(Expr::col((RENDER, "state")).is_in(["queued", "running"]))
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("clip_id").eq(clip))
+        .and_where(Expr::col("state").is_in(["queued", "running"]))
+        .returning(Query::returning().columns([
+            "start_seconds",
+            "end_seconds",
+            "speed",
+            "volume",
+            "music",
+            "replace_original",
+        ]))
         .take();
-    let video = match pool.engine() {
-        Engine::Postgres => {
-            stmt.from(TableRef::from("timelapses").alias("t"))
-                .and_where(Expr::col(("t", "id")).equals((RENDER, "clip_id")));
-            Expr::col(("t", "video"))
-        }
-        // SQLite RETURNING can't see tables in UPDATE FROM. The FK guarantees
-        // the clip exists; read its bytes in the same statement as the claim.
-        Engine::Sqlite => Expr::cust_with_expr(
-            "? AS video",
-            Expr::from(
-                Query::select()
-                    .column("video")
-                    .from("timelapses")
-                    .and_where(Expr::col(("timelapses", "id")).equals((RENDER, "clip_id")))
-                    .take(),
-            ),
-        ),
+    let Some(render) = query_tx!(&mut tx, stmt, query_as_with, fetch_optional)? else {
+        return Ok(None);
     };
-    let spec = [
-        "start_seconds",
-        "end_seconds",
-        "speed",
-        "volume",
-        "music",
-        "replace_original",
-    ];
-    stmt.returning(Query::returning().exprs(spec.map(Expr::col).into_iter().chain([video])));
-    query_pool!(pool, stmt, query_as_with, fetch_optional)
+    let video = Video::find(&mut tx, clip).await?;
+    tx.commit().await?;
+    Ok(Some((render, video)))
 }
 
 pub(super) async fn progress(pool: &Pool, id: Uuid, percent: i32) -> sqlx::Result<bool> {

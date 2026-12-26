@@ -16,7 +16,7 @@ mod writes;
 pub use crate::s3::S3Transport;
 pub use admin::{Admin, AdminError};
 pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deployment};
-pub use capacity::{Capacity, LocalSpace};
+pub use capacity::{Capacity, CapacityEdit, CapacitySettings, LocalSpace};
 pub use locations::{BucketAddress, LocationDetails, LocationKind, Locations};
 pub use policies::{PolicyAssignment, PolicySubject, PolicyVersion, SavedPolicy};
 pub use workspace::{

@@ -24,6 +24,8 @@ pub(super) struct Binding {
     pub bucket_binding: Option<Vec<u8>>,
     pub bucket_credentials: Option<Vec<u8>>,
     pub bucket_ready: bool,
+    #[sqlx(flatten)]
+    pub limits: capacity::Limits,
 }
 
 impl Binding {
@@ -37,6 +39,7 @@ impl Binding {
             bucket_binding: None,
             bucket_credentials: None,
             bucket_ready: false,
+            limits: Default::default(),
         }
     }
 
@@ -52,7 +55,14 @@ impl Binding {
 const LOCATIONS: &str = "storage_locations";
 const LOCAL_ENROLLMENTS: &str = "storage_local_enrollments";
 const BINDING_COLUMNS: [&str; 5] = ["id", "name", "revision", "root_key", "marker"];
-const BUCKET_COLUMNS: [&str; 3] = ["bucket_binding", "bucket_credentials", "bucket_ready"];
+const DETAIL_COLUMNS: [&str; 6] = [
+    "bucket_binding",
+    "bucket_credentials",
+    "bucket_ready",
+    "quota_bytes",
+    "warning_bytes",
+    "warning_percent",
+];
 
 // SQLx keeps native UUID/row codecs and transactions on both engines. Dispatch
 // only the builder and executor; the statement and its execution stay shared.
@@ -84,7 +94,7 @@ mod capacity;
 mod policies;
 pub(super) mod snapshots;
 mod writes;
-pub(super) use capacity::Usage;
+pub(super) use capacity::{Limits, Usage};
 pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Transfer, Write};
 
 impl Store {
@@ -171,7 +181,7 @@ impl Store {
     pub(super) async fn enrolled_locations(&self) -> Result<Vec<Location>, RegistryError> {
         let mut select = Query::select();
         select
-            .columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS))
+            .columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS))
             .from(LOCATIONS)
             .and_where(
                 Expr::col("bucket_binding")
@@ -226,7 +236,7 @@ impl Store {
     pub(super) async fn binding(&self, id: LocationId) -> Result<Binding, RegistryError> {
         let mut select = Query::select();
         select
-            .columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS))
+            .columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS))
             .from(LOCATIONS)
             .and_where(Expr::col("id").eq(Uuid::from(id)));
         self.fetch(&select).await?.ok_or(RegistryError::Missing)
@@ -252,7 +262,7 @@ impl Store {
                     .or(Expr::col("bucket_ready").eq(true)),
             )
             .returning(
-                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(BUCKET_COLUMNS)),
+                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS)),
             );
         self.fetch(&update)
             .await?

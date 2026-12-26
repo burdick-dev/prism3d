@@ -12,6 +12,9 @@ use super::writes::{file, uncertain};
 use super::{Admin, AdminError, LocalRegistry, destination_error, root};
 use crate::RootMarkerId;
 
+mod settings;
+pub use settings::{CapacityEdit, CapacitySettings};
+
 #[cfg(test)]
 mod tests;
 
@@ -21,7 +24,9 @@ pub(super) const MIN_CHARGE: i64 = 4096;
 /// A point-in-time admission estimate, not an allocation or a deletion permit.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Capacity {
-    /// Configured limit for this destination, independent of filesystem space.
+    /// Upper bound supplied by the deployment, if any.
+    pub deployment_limit_bytes: Option<u64>,
+    /// Effective limit for this destination, independent of filesystem space.
     pub quota_bytes: Option<u64>,
     /// All managed write charges here, including pending and retained bytes.
     pub charged_bytes: u64,
@@ -188,8 +193,15 @@ impl LocalRegistry {
                 Some(space),
             )
         };
+        // Do not pair a newer usage sample with stale credentials or limits.
+        if usage.location_revision != binding.revision {
+            return Err(StorageError::Conflict);
+        }
+        let deployment_limit_bytes = quota.map(u64::try_from).transpose().map_err(uncertain)?;
+        let admin_quota = binding.limits.quota()?;
         Ok(Capacity {
-            quota_bytes: quota.map(u64::try_from).transpose().map_err(uncertain)?,
+            deployment_limit_bytes,
+            quota_bytes: deployment_limit_bytes.into_iter().chain(admin_quota).min(),
             charged_bytes: u64::try_from(usage.charged_bytes).map_err(uncertain)?,
             pending_bytes: u64::try_from(usage.pending_bytes).map_err(uncertain)?,
             local,

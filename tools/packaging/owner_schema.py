@@ -82,7 +82,7 @@ def check_schema(owner: str, answer: str) -> list[Problem]:
 
 def check_history(owner: str, answer: str) -> list[Problem]:
     found = Findings()
-    count = {"prism3d": 3, "machines": 5, "filament": 2, "projects": 3, "storage": 14}.get(owner, 1)
+    count = {"prism3d": 3, "machines": 5, "filament": 2, "projects": 3, "storage": 15}.get(owner, 1)
     pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in range(1, count + 1))
     found.expect(Rule.HISTORY, re.fullmatch(pattern, answer.strip()), owner)
     return found.problems

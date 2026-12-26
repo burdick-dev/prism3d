@@ -128,6 +128,7 @@ mod tests {
             bucket_binding: Some(vec![0; 32]),
             bucket_credentials: None,
             bucket_ready: true,
+            limits: Default::default(),
         }
     }
 

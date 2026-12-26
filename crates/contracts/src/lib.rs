@@ -68,4 +68,5 @@ pub mod snapshots_v1;
 /// Owner-scoped access to managed bytes.
 pub mod storage {
     pub mod objects_v1;
+    pub mod warnings_v1;
 }

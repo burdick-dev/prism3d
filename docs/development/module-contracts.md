@@ -159,6 +159,22 @@ proves that an attempted execution can release its input.
 
 [`storage::objects_v1`](../../crates/contracts/src/storage/objects_v1.rs) defines the owner-facing byte lifecycle in [ADR 0029](../adr/0029-managed-storage.md) for [#616](https://github.com/prism3d-app/prism3d/issues/616): exact placement reservation, staging and verification, publication of a readable reference, range reads, release and recovery. [Storage lifecycle and conformance](storage-objects-v1.md) specifies authority, retries, restore and pin semantics. It has no database/image operations; [snapshot pin and read](#installation-snapshots-v1) use a distinct scope. This is not #616's registry, credentials, migrations or adapters, #617's caller/move migration, or #618's quota or reclaim engine. It does not add a network API.
 
+## Storage warnings v1
+
+The release can give the notification worker a read-only
+[`storage::warnings_v1::WarningSource`](../../crates/contracts/src/storage/warnings_v1.rs)
+from `LocalRegistry::warning_source()`. It lists enrolled destination IDs and
+samples one at a time. It exposes no address, paths, credentials, private
+content, owner grants or Settings mutations. Do not expose it as a browser API.
+
+Each sample pairs the saved rule with [Storage's decision](../../storage/service/README.md#capacity-and-quotas).
+`Low` includes equality; `AboveThreshold` is a measured recovery. `Disabled`
+means low-space warnings are off. `NoLimit` cannot evaluate a saved percentage.
+`Unavailable` reports failed destination verification independently of low
+space. An error, such as an uncertain accounting read or a conflicting edit,
+is neither a measurement nor evidence of recovery. [#9](https://github.com/prism3d-app/prism3d/issues/9)
+owns delivery, repeat suppression and restart behavior.
+
 ## Host consumer configuration v1
 
 [Host consumer configuration v1](host-configuration-v1.md) adds scoped task execution for AI, reverse source-binding checks, Filament public-admission policy, and Production's non-interactive submitter grant evidence. These are not generic secret/config reads. Printer-only preferences remain Machines state. A current decision is not a transaction fence or long-lived stream grant.

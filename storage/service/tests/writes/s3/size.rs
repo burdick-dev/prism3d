@@ -39,6 +39,49 @@ async fn registry(
 }
 
 #[tokio::test]
+async fn a_bucket_warning_uses_the_effective_budget_without_a_disk_reading() {
+    use prism3d_contracts::storage::warnings_v1::{Threshold, WarningState};
+    use prism3d_storage::registry::CapacityEdit::{QuotaBytes, Warning};
+
+    on_both_engines(async |fixture| {
+        let bucket = BucketFixture::fresh().await;
+        let (registry, id) = registry(&fixture, &bucket, 16_384).await;
+        let (issuer, audience) = bind_caller_audience();
+        let caller = issuer.issue(ProfileId::from(Uuid::new_v4()));
+        let host = Host(audience);
+        let admin = registry.admin(&host);
+        let start = registry.location(id).await.unwrap();
+        let revision = admin
+            .edit_capacity(&caller, id, start.revision, QuotaBytes(Some(8192)))
+            .await
+            .unwrap();
+        admin
+            .edit_capacity(
+                &caller,
+                id,
+                revision,
+                Warning(Threshold::RemainingPercent(50)),
+            )
+            .await
+            .unwrap();
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let objects = registry.objects(access);
+        objects.reserve(&grant, request(id, BYTES)).await.unwrap();
+        let settings = admin.capacity_settings(&caller, id).await.unwrap();
+        assert_eq!(settings.warning().unwrap().state, WarningState::Low);
+        let capacity = settings.capacity.unwrap();
+        assert_eq!(capacity.local, None);
+        assert_eq!(capacity.deployment_limit_bytes, Some(16_384));
+        assert_eq!(capacity.available_bytes(), 4096);
+        assert_eq!(
+            objects.reserve(&grant, request(id, FULL_BUCKET)).await,
+            Err(StorageError::Capacity)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn tiering_preview_checks_bucket_custody_and_budget_without_uploading() {
     use std::time::{Duration, UNIX_EPOCH};
 

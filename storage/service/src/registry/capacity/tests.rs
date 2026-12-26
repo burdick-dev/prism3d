@@ -6,6 +6,79 @@ use super::*;
 use crate::registry::store::{Decision, Reservation};
 
 #[test]
+fn only_percentages_follow_the_limit_and_both_use_available_disk_space() {
+    use prism3d_contracts::storage::warnings_v1::{Threshold, WarningState};
+    use settings::evaluate;
+
+    let percent = Threshold::RemainingPercent(20);
+    let fixed = Threshold::RemainingBytes(20_000);
+    let mut report = Capacity {
+        deployment_limit_bytes: None,
+        quota_bytes: Some(100_000),
+        charged_bytes: 70_000,
+        pending_bytes: 0,
+        local: Some(LocalSpace {
+            free_bytes: HEADROOM + 30_000,
+            headroom_bytes: HEADROOM,
+            volume_pending_bytes: 0,
+        }),
+    };
+    assert_eq!(evaluate(percent, &report), WarningState::AboveThreshold);
+    assert_eq!(evaluate(fixed, &report), WarningState::AboveThreshold);
+    // Disk still allows only 30,000 bytes, even though the quota now allows 130,000.
+    report.quota_bytes = Some(200_000);
+    assert_eq!(evaluate(percent, &report), WarningState::Low);
+    assert_eq!(evaluate(fixed, &report), WarningState::AboveThreshold);
+    report.local.as_mut().unwrap().volume_pending_bytes = 10_000;
+    assert_eq!(evaluate(fixed, &report), WarningState::Low);
+}
+
+#[tokio::test]
+async fn a_quota_edit_fences_a_reservation_with_an_older_disk_sample() {
+    use crate::registry::store::Limits;
+    use prism3d_contracts::storage::warnings_v1::Threshold;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap();
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let registry = LocalRegistry::sqlite(pool, [("disk".into(), path)].into())
+        .await
+        .unwrap();
+    let disk = registry.register("disk", "Local").await.unwrap();
+    let owner = Uuid::new_v4().into();
+    let request = WriteRequest {
+        id: Uuid::new_v4().into(),
+        location: disk.id,
+        content: Content {
+            bytes: 8192,
+            sha256: [0; 32],
+        },
+    };
+    let binding = registry.store.binding(disk.id).await.unwrap();
+    let stale = registry.budget(disk.id, 8192).await.unwrap();
+    let limits = Limits::new(Some(4096), Threshold::Off).unwrap();
+    registry
+        .store
+        .save_limits(disk.id, disk.revision, limits)
+        .await
+        .unwrap();
+    assert_eq!(
+        registry.capacity_for(&binding).await,
+        Err(StorageError::Conflict)
+    );
+    assert!(matches!(
+        registry
+            .store
+            .reserve(owner, request, 8192, stale, None)
+            .await,
+        Err(StorageError::Capacity)
+    ));
+    let fresh = registry.store.binding(disk.id).await.unwrap();
+    let report = registry.capacity_for(&fresh).await.unwrap();
+    assert_eq!((report.charged_bytes, report.pending_bytes), (0, 0));
+}
+
+#[test]
 fn only_verified_independent_volumes_escape_the_pending_charge() {
     let mut disk = LocalSpace {
         free_bytes: HEADROOM + 14_000,

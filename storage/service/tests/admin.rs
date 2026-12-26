@@ -3,6 +3,8 @@
 #[path = "admin/capacity.rs"]
 mod capacity;
 mod common;
+#[path = "admin/limits.rs"]
+mod limits;
 #[path = "admin/policies.rs"]
 mod policies;
 

@@ -70,7 +70,7 @@ async fn registry_image_rejects_a_different_lineage_and_does_not_adopt_owner_pin
             .await
             .unwrap();
         assert_eq!(report.image.owner.module, Module::Storage);
-        assert_eq!(report.image.image.schema_version, SchemaVersion(14));
+        assert_eq!(report.image.image.schema_version, SchemaVersion(15));
         assert!(report.objects.is_empty());
         assert_eq!(
             host.pin(owner, &[object.reference])

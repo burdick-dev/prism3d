@@ -21,6 +21,8 @@ pub enum AdminError {
     Unavailable,
     #[error("a location name must have 1–80 non-control characters")]
     InvalidName,
+    #[error("invalid storage quota or warning threshold")]
+    InvalidLimit,
     #[error("location not registered")]
     Missing,
     #[error("the location edit conflicts with current registry or root state")]

@@ -75,6 +75,28 @@ costs at least 4 KiB. Trusted composition can set a local limit in bytes with
 limits on every open. A lower limit blocks new charges, not exact retries.
 Buckets require a configured budget and have no filesystem space reading.
 
+Storage migration 15 keeps the deployment ceiling and adds an optional Admin
+quota and low-space warning to each destination. Existing locations start with
+neither. `Admin::capacity_settings` returns the saved values, location revision
+and a separate result for verified capacity. `Admin::edit_capacity` changes
+one setting at that revision. Refresh on conflict; after an uncertain result
+read the saved settings before deciding whether to retry.
+
+An Admin quota must be positive and cannot exceed a deployment ceiling.
+The smaller limit applies if the deployment later lowers its ceiling. A new
+reservation checks both limits in the same update that charges the location.
+Lowering the quota below current charges frees nothing and leaves previously
+accepted work intact. Clearing the Admin quota never clears a deployment limit.
+
+`CapacitySettings::warning` and the [warning source](../../docs/development/module-contracts.md#storage-warnings-v1)
+use the same `available_bytes()` value as tier previews. Warnings are Off,
+a fixed number of remaining bytes (GiB in Settings), or a whole percentage
+of the effective limit (1–100). Compare at or below the threshold without
+rounding. A percentage needs a positive limit. Switch to Off or a fixed
+threshold before removing the last limit. If deployment changes remove it,
+the saved percentage remains visible but cannot be evaluated. A warning does
+not reserve space, move data or depend on notification delivery.
+
 Local writes must fit both the destination quota and the available disk space.
 Storage leaves 64 MiB for database and metadata writes. It subtracts pending
 allocations across owners and roots on the same filesystem, not charges for

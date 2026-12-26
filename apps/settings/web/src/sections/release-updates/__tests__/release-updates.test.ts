@@ -118,7 +118,17 @@ test("a check sends an empty JSON object once and prevents changes until it fini
   expect(state("available")?.querySelector("time")?.dateTime).toBe(checked);
   expect(screen.getByText(update.version).tagName).toBe("SPAN");
   expect(screen.getByText(update.upgrade.manual_steps).tagName).toBe("LI");
-  expect(screen.getAllByRole("listitem")).toHaveLength(6);
+  expect(screen.getAllByRole("listitem")).toHaveLength(7);
+});
+
+test("standalone Filament shows its own release guidance and does not suggest a workshop upgrade", async () => {
+  const upgrade = { ...update.upgrade, supported_from: [], migration: "fresh install only" };
+  const result = { ...firstCheck, update: { ...update, upgrade } };
+  mount(settings(async () => Response.json({ ...enabled, result }), { standaloneFilament: true }));
+  await screen.findByRole("link", { name: "Release notes" });
+  expect(screen.getByText(/^Use the standalone Filament package/).tagName).toBe("LI");
+  expect(screen.getByText("Migration: fresh install only").tagName).toBe("LI");
+  expect(screen.queryByText(/^Upgrade the workshop/)).toBeNull();
 });
 
 test("a failed recheck keeps the previous notice and advice until a successful retry replaces both", async () => {
@@ -137,7 +147,7 @@ test("a failed recheck keeps the previous notice and advice until a successful r
   expect((await screen.findByRole("alert")).getAttribute("data-code")).toBe("check_failed");
   expect(notes()?.getAttribute("href")).toBe(update.notes);
   expect(state("available")?.querySelector("time")?.dateTime).toBe(checked);
-  expect(screen.getAllByRole("listitem")).toHaveLength(6);
+  expect(screen.getAllByRole("listitem")).toHaveLength(7);
   failure = false;
   await click("Try again");
   await waitFor(() => expect(state("current")?.querySelector("time")?.dateTime).toBe("2026-12-21T09:00:00Z"));

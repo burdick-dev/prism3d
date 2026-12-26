@@ -51,7 +51,7 @@ export function consent(busy: boolean, enable: () => void, cancel: () => void) {
     </div>`;
 }
 
-function guidance({ notes, upgrade }: Release) {
+function guidance({ notes, upgrade }: Release, standalone: boolean) {
   return html`
     <a class="settings-page-release-notes" href=${notes} target="_blank" rel="noopener noreferrer">
       Release notes <span aria-hidden="true">↗</span>
@@ -59,9 +59,11 @@ function guidance({ notes, upgrade }: Release) {
     <div class="settings-page-release-panel">
       <h3 class="settings-page-release-title">Before you upgrade</h3>
       <ul class="settings-page-release-list">
-        ${upgrade.backup_required ? html`<li>Back up the workshop first.</li>` : nothing}
+        ${upgrade.backup_required ? html`<li>Back up this installation first.</li>` : nothing}
         ${upgrade.breaking_changes ? html`<li>This release includes breaking changes.</li>` : nothing}
-        <li>${upgrade.supported_from.length ? `Supported from: ${upgrade.supported_from.join(", ")}.` : "Fresh install only."}</li>
+        <li>${standalone ? "Use the standalone Filament package." : "Upgrade the workshop as one unit."}
+          Follow the instructions for your installation method, Docker Compose or Helm.</li>
+        ${upgrade.supported_from.length ? html`<li>Supported from: ${upgrade.supported_from.join(", ")}.</li>` : nothing}
         <li>Migration: ${upgrade.migration}</li>
         <li>${upgrade.manual_steps}</li>
         <li>Recovery: ${upgrade.recovery}</li>
@@ -70,15 +72,15 @@ function guidance({ notes, upgrade }: Release) {
     ${NO_INSTALL}`;
 }
 
-function summary(result: Result, installed: string) {
+function summary(result: Result, installed: string, product: string) {
   const { stale } = result;
   const checked = new Date(result.checked_at).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });
   const version = result.update
-    ? html`Version <span>${result.update.version}</span> has been published`
-    : "This workshop is on the latest release";
+    ? html`${product} <span>${result.update.version}</span> has been published`
+    : `${product} is on the latest release for this channel`;
   return html`<div role="status" data-state=${stale ? "stale" : result.update ? "available" : "current"}>
     <p class="settings-page-release-label">${stale ? "Last check is out of date. Check again for a current result." : version}</p>
     <p class="settings-page-release-small">Installed ${installed} · Checked <time datetime=${result.checked_at}>${checked}</time></p>
@@ -92,8 +94,16 @@ function actionLabel(state: CheckState, result: Result | null) {
   return result ? "Check again" : "Check now";
 }
 
-export function checks(installed: string, result: Result | null, state: CheckState, busy: boolean, check: () => void) {
-  const previous = result ? summary(result, installed) : nothing;
+export function checks(
+  installed: string,
+  result: Result | null,
+  state: CheckState,
+  busy: boolean,
+  check: () => void,
+  standalone: boolean,
+) {
+  const product = standalone ? "Filament by Prism3D" : "Prism3D Workshop";
+  const previous = result ? summary(result, installed, product) : nothing;
   const update = result?.stale ? null : result?.update;
   return html`
     <div class="settings-page-release-row">
@@ -103,14 +113,14 @@ export function checks(installed: string, result: Result | null, state: CheckSta
       </button>
     </div>
     ${state !== "idle" ? previous : nothing}
-    ${update ? guidance(update) : nothing}`;
+    ${update ? guidance(update, standalone) : nothing}`;
 }
 
 function checkStatus(state: CheckState) {
   if (state === "failed") {
     return html`<div role="alert" data-code="check_failed">
-      <p class="settings-page-release-label">Could not reach GitHub Releases</p>
-      <p class="settings-page-release-small">This server may be offline, or the request was blocked.
+      <p class="settings-page-release-label">Could not check GitHub Releases</p>
+      <p class="settings-page-release-small">The server may be offline, or the release list could not be verified.
         Nothing else is affected, and Help still works offline.</p>
     </div>`;
   }

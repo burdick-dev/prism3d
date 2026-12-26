@@ -147,7 +147,7 @@ export class SettingsReleaseUpdates extends LocalSettingsSection {
     return html`
       ${toggle(enabled, busy, this.toggle)}
       ${this.state === "save-failed" ? html`<p role="alert" data-code="save_failed">Could not confirm the change. Try again.</p>` : nothing}
-      ${enabled ? checks(installed, visible, check, busy, () => void this.write("check")) : this.optIn(busy)}`;
+      ${enabled ? checks(installed, visible, check, busy, () => void this.write("check"), !!this.settings?.standaloneFilament) : this.optIn(busy)}`;
   }
 
   private optIn(busy: boolean) {

@@ -251,9 +251,7 @@ async fn age_starts_at_the_newest_retained_revision_and_the_whole_selection_move
         })
     );
     assert_eq!(m.charges().await, (0, 0));
-    let started = originals::download(&m.case.api, writer, &m.case.project).await;
     assert_eq!(m.tiers().run_once(id, due).await, Ok(Outcome::Switched));
-    assert_eq!(started.bytes().await.unwrap().as_ref(), fixture());
     let moved = m.case.detail(writer).await;
     assert_eq!(moved["location_id"], m.case.archive);
     assert_ne!(

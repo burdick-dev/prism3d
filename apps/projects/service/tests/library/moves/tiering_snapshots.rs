@@ -76,10 +76,7 @@ async fn inventory(m: &ManagedMove, cut: &Cut) -> PinRequest {
         .clone()
 }
 
-#[tokio::test]
-async fn snapshot_still_reads_the_source_after_switch_restart_and_logical_release() {
-    let mut m = ManagedMove::start().await;
-    m.approve(PRESSURE).await;
+async fn pin_source(m: &ManagedMove) -> (Arc<Cut>, ObjectPin) {
     let key = SnapshotKey {
         history: History {
             installation: Uuid::new_v4().into(),
@@ -91,7 +88,7 @@ async fn snapshot_still_reads_the_source_after_switch_restart_and_logical_releas
         key,
         lineage: m.registry.installation().await.unwrap().lineage,
     });
-    let request = inventory(&m, &cut).await;
+    let request = inventory(m, &cut).await;
     let (issuer, access) = bind_scope();
     let snapshots = m.registry.snapshots(access, cut.clone());
     let grant = issuer.issue(StorageScope::Pin(request.clone()));
@@ -103,7 +100,25 @@ async fn snapshot_still_reads_the_source_after_switch_restart_and_logical_releas
         .find(|pin| pin.version.reference.content.sha256 == hash)
         .unwrap();
     assert_eq!(pin.location, m.source);
-    drop(snapshots);
+    (cut, pin)
+}
+
+#[tokio::test]
+async fn snapshot_and_admitted_reader_survive_switch_restart_and_logical_release() {
+    let mut m = ManagedMove::start().await;
+    m.approve(PRESSURE).await;
+    let (cut, pin) = pin_source(&m).await;
+    let key = cut.key;
+    let (owner, access) = bind_owner(pin.version.owner);
+    let source = m.registry.owned_objects(access);
+    let range = ByteRange {
+        offset: 0,
+        length: pin.version.reference.content.bytes,
+    };
+    let mut admitted = source
+        .open_range(&owner, pin.version.reference, range)
+        .await
+        .unwrap();
     assert_eq!(
         m.tiers().run_once(m.project(), UNIX_EPOCH).await,
         Ok(Outcome::Switched)
@@ -116,19 +131,24 @@ async fn snapshot_still_reads_the_source_after_switch_restart_and_logical_releas
     )
     .unwrap();
     m.case.api.cleanup.pass().await;
-    let (owner, access) = bind_owner(pin.version.owner);
-    let range = ByteRange {
-        offset: 0,
-        length: 1,
-    };
     assert_eq!(
-        m.registry
-            .objects(access)
+        source
             .open_range(&owner, pin.version.reference, range)
             .await
             .err(),
         Some(StorageError::Missing)
     );
+    let mut original = Vec::new();
+    let mut block = [0; 256];
+    loop {
+        let n = admitted.read(&mut block).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        original.extend_from_slice(&block[..n]);
+    }
+    assert_eq!(original, fixture());
+    drop(admitted);
     let (issuer, access) = bind_scope();
     let restarted = m.registry.snapshots(access, cut);
     let open = issuer.issue(StorageScope::Open { key, pin });

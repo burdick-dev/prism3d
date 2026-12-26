@@ -149,6 +149,15 @@ class Workflow(unittest.TestCase):
         with patch.object(github, "request", side_effect=ToolError("unavailable")):
             self.assertEqual(comment.intended(entries), {})
 
+    def test_each_unexplained_change_has_its_own_copyable_command_and_the_reply_credits_its_writer(self) -> None:
+        other = replace(COLOR, name="border-color")
+        findings = tuple(Finding(change, Reason.UNEXPLAINED) for change in (COLOR, other))
+        blocks = comment.body(PR, Review(findings)).split("```")[1::2]
+        self.assertEqual([line.strip() for line in blocks], [REPLY["body"], f"/visual intended {other.key}"])
+        confirmed = classify(COLOR, UNCHANGED, set(), comment.intended([REPLY]))
+        self.assertEqual(confirmed.evidence, "writer")
+        self.assertEqual(comment.describe(confirmed).split("`")[-2], "writer")
+
     def test_rules_failure_creates_a_failed_check_and_one_comment_without_failing_actions(self) -> None:
         self.reads["issues/17/comments?per_page=100&page=1"] = [REPLY | {"body": github.MARKER, "id": 41}]
         failed = Review((Finding(COLOR, Reason.UNEXPLAINED),))

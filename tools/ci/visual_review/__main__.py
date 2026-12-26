@@ -47,8 +47,13 @@ def dispatch(argv: Sequence[str]) -> int:
 def main(argv: Sequence[str]) -> int:
     try:
         if (os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF"]) != (REPOSITORY, "refs/heads/main"):
-            raise ToolError("Expected a trusted main workflow")
+            raise ToolError("Visual review: expected a trusted main workflow")
         return dispatch(argv)
+    except ToolError as error:
+        # Only trusted workflow guards and GitHub HTTP failures reach here.
+        # Artifact errors are handled separately, without printing PR text.
+        print(error, file=sys.stderr)
+        return 1
     except evidence.INVALID as error:
         print(f"Visual review: {type(error).__name__} processing GitHub event or publication", file=sys.stderr)
         return 1

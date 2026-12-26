@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import tarfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from tools.ci.visual_review import evidence, github
 from tools.ci.visual_review.github import Document, Target
+from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Note, Reason, Review, Verdict
 from tools.ci.visual_review.tests.rules_test import CARD, COLOR, NEW, OLD
 from tools.design.figma_tokens import to_text
@@ -18,6 +20,21 @@ MERGE = "b" * 40
 PR = Target(17, "c" * 40, "d" * 32)
 TOKEN_PATH = "shared/web/figma-tokens.json"
 SUCCESS = {"Result": "succeeded", "FinishedSubStatus": "executed"}
+
+
+class ReaderCredentials(unittest.TestCase):
+    def test_rwx_receives_only_its_read_token_and_not_the_github_writer(self) -> None:
+        root = Path(self.enterContext(TemporaryDirectory()))
+        tool = root / "rwx"
+        tool.write_text(
+            '#!/bin/sh\n[ "$RWX_ACCESS_TOKEN" = reader ] || exit 1\n'
+            'if [ -z "$GITHUB_TOKEN" ] && [ "$#" = 3 ]; then echo true; else echo false; fi\n'
+        )
+        tool.chmod(0o755)
+        with patch.dict(os.environ, PATH=str(root), RWX_ACCESS_TOKEN="reader", GITHUB_TOKEN="writer"):
+            self.assertIs(json.loads(evidence.rwx("results", PR.run_id, "--json")), True)
+        with patch.dict(os.environ, PATH=str(root), RWX_ACCESS_TOKEN=""), self.assertRaises(ValueError):
+            evidence.rwx("results", PR.run_id, "--json")
 
 
 class Evidence(unittest.TestCase):
@@ -84,6 +101,15 @@ class Evidence(unittest.TestCase):
         (change,) = evidence.review(PR, {}).findings
         self.assertEqual((change.change, change.reason), (COLOR, Reason.FIGMA))
 
+    def test_noncanonical_size_groups_are_not_silently_rewritten(self) -> None:
+        for group, entry in (("space", "16"), ("radius", "pill")):
+            document = json.loads(to_text(NEW))
+            document[group][entry]["$unrecognized"] = True
+            data = json.dumps(document).encode()
+            response = {"encoding": "base64", "size": len(data), "content": base64.b64encode(data).decode()}
+            with patch.object(github, "request", return_value=response), self.assertRaises(ValueError):
+                evidence.tokens(MERGE)
+
     def test_image_only_uses_profile_mapping_and_new_bytes_revoke_intent(self) -> None:
         self.record(self.paper, COLOR.before)
         self.paper.with_suffix(".png").write_bytes(b"first")
@@ -133,6 +159,20 @@ class Evidence(unittest.TestCase):
         self.render()
         self.assertEqual(evidence.review(PR, {}).verdict, Verdict.NEUTRAL)
         self.assertEqual(evidence.review(PR, {}).findings[0].reason, Reason.CODE)
+
+    def test_extra_duplicate_or_oversized_entries_never_become_a_pass(self) -> None:
+        self.record(self.paper, COLOR.before)
+        self.render()
+        archive = self.root / "visual.tar"
+        report = self.report / "report.json"
+        for name in ("../file", "report.json"):
+            with tarfile.open(archive, "w") as bundle:
+                bundle.add(self.report, arcname=".")
+                bundle.add(report, arcname=name)
+            with self.assertRaises(KeyError):
+                read_report(archive, BASE)
+        report.write_bytes(report.read_bytes() + b" " * 524288)
+        self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
 
     def test_empty_report_must_agree_with_measurements(self) -> None:
         report = self.report / "report.json"

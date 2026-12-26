@@ -56,7 +56,7 @@ def describe(item: Finding) -> str:
         detail = "Only the picture changed"
     evidence = " " + literal(item.evidence) if item.evidence else ""
     advice = f"; {item.advice.value}" if item.advice else ""
-    command = f" — `{COMMAND}{change.key}`" if item.reason is Reason.UNEXPLAINED else ""
+    command = f"\n\n  ```\n  {COMMAND}{change.key}\n  ```\n" if item.reason is Reason.UNEXPLAINED else ""
     return f"- {detail}: **{item.reason.value}**{evidence}{advice}{command}"
 
 

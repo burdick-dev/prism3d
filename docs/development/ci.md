@@ -697,10 +697,12 @@ them and the reviewer checks the head repository.
 
 The read-only job identifies an open PR to `main`. Writers serialize per PR, read the current
 head again and follow only the newest status from `rwx-integration[bot]` to its RWX run.
-The writer uses the existing `main`-only `main-coverage` environment's `RWX_ACCESS_TOKEN`
-(`run:read`). GitHub's workflow token reads contents and statuses and writes pull requests
+The writer reuses the `main`-only `main-coverage` environment because it already holds
+`RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
+GitHub's workflow token reads contents and statuses and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
-**Visual review** check per head. Neither the workflow nor merging depends on the verdict.
+**Visual review** check per head. A fail verdict shows a red **failure** on the PR, but
+doesn't fail the publishing job or block merging. The check is not required.
 
 The [reader](../../tools/ci/visual_review/evidence.py) verifies the run's repository,
 definition, trigger, PR inputs, task results, merge tuple and GitHub parents. It compares
@@ -717,16 +719,20 @@ inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
    Figma-explained differences. For a changed `shared/web/figma-tokens.json`, a same-name
    token must move between the two measured values. Compare profile-specific opaque RGB for
    `color`, `background-color` and `border-color`, and text-style `font-size`, `line-height`
-   (px) and `font-weight`. If the old value identifies just one token and that token moved
+   (px), `font-weight` and named radii (`border-radius`, including the 999px pill).
+   For `padding`, `margin` and `gap`, spacing names include their pixel size, so pair
+   a single removed step with a single added one. No guesses for multiple replacements.
+   Compare computed px at the default 16px root. Every changed side of a shorthand must
+   match. If the old value identifies just one token and that same token moved
    somewhere else, **fail** for a contradiction, even with a code change. Shared values
    don't prove a contradiction. This is value matching, not token identity. It doesn't infer
-   layout, spacing, radius, font stacks, letter spacing or component variants.
+   positions, element sizes, elliptical radii, font stacks, letter spacing or component variants.
 2. **Neutral** for code: a changed file (including the old name in a rename) exactly matches
    a source hint for that element. With a picture-only change, use the hints across that
    screen and profile's mapped elements. No model reviews these yet. A future judge receives
    only code-explained items and can only flag an additional failure.
-3. **Fail** for any other unexplained change. To mark one intended, post the displayed
-   `/visual intended <16-hex-id>` alone in a PR comment. Only a person with current write
+3. **Fail** for any other unexplained change. To mark one intended, copy the line below it
+   (`/visual intended <16-hex-id>`) and post it alone in a PR comment. Only a person with current write
    or admin access counts. The review credits them and treats just that item as neutral.
    The ID covers screen, profile, element, property and both values (both image hashes for
    picture-only differences). A reply stays effective across pushes on that PR while the

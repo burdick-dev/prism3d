@@ -17,7 +17,7 @@ from tools.ci.visual_review.figma import TokenDiff
 from tools.ci.visual_review.github import Target
 from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Design, Note, Review, classify
-from tools.design.figma_tokens import TokenFormatError, Tokens, from_text, to_text
+from tools.design.figma_tokens import SIZE_GROUPS, TokenFormatError, Tokens, from_text, to_text
 from tools.design.token_outputs import EXPORT
 from tools.process import ToolError, run
 
@@ -69,6 +69,15 @@ def require_task(result: dict[str, Any], key: str) -> None:
         raise ValueError
 
 
+def verified_run(pr: Target) -> dict[str, Any]:
+    if not pr.run_id:
+        raise ValueError
+    result: dict[str, Any] = json.loads(rwx("results", pr.run_id, "--json"))
+    verify_run(pr, result)
+    require_task(result, "selection")
+    return result
+
+
 def download(pr: Target, root: Path, task: str, key: str) -> Path:
     path = root / key
     rwx("artifacts", "download", pr.run_id, "--task", task, key, "--output", str(path))
@@ -115,7 +124,7 @@ def tokens(sha: str) -> Tokens:
     # from_text assumes generated units (px, not e.g. rem). Do not silently
     # substitute them for a different unit supplied in a PR.
     actual, canonical = json.loads(raw), json.loads(to_text(parsed))
-    if any(actual[key] != canonical[key] for key in ("color", "type")):
+    if any(actual[key] != canonical[key] for key in ("color", "type", *SIZE_GROUPS)):
         raise ValueError
     return parsed
 
@@ -130,11 +139,7 @@ def review(pr: Target, intended: dict[str, str]) -> Review:
     """An evidence failure is neither a visual regression nor an empty report."""
     problem = Note.RUN
     try:
-        if not pr.run_id:
-            return Review(note=problem)
-        result = json.loads(rwx("results", pr.run_id, "--json"))
-        verify_run(pr, result)
-        require_task(result, "selection")
+        result = verified_run(pr)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             selected = selection(pr, root)
@@ -145,6 +150,8 @@ def review(pr: Target, intended: dict[str, str]) -> Review:
             problem = Note.REPORT
             require_task(result, "visual-report")
             changes = read_report(download(pr, root, "visual-report", "visual-report"), base)
+            if not changes:
+                return Review()
             problem = Note.EXPORT
             match = design(merge, base, files)
             return Review(tuple(classify(change, match, files, intended) for change in changes))

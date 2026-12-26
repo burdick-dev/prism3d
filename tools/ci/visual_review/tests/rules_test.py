@@ -3,9 +3,7 @@ from dataclasses import replace
 
 from tools.ci.visual_review.figma import TokenDiff
 from tools.ci.visual_review.rules import Advice, Change, Finding, Note, Reason, Review, Verdict, classify
-from tools.design.figma_tokens import Color, TextStyle, from_text
-from tools.design.token_outputs import EXPORT
-from tools.process import ROOT
+from tools.design.figma_tokens import Color, Size, TextStyle, Tokens
 
 CARD = "apps/printers/web/src/elements/card/card.css"
 COLOR = Change(
@@ -13,9 +11,12 @@ COLOR = Change(
 )
 INK = Color("ink", "#23262d", "#eceef1", "Text")
 STYLE = TextStyle("title", "Figtree", 600, 18, 24, 0, "ORIGINAL", "Heading")
-OLD = replace(from_text((ROOT / EXPORT).read_text()), colors=(INK,), text_styles=(STYLE,))
+OLD = Tokens((INK,), (STYLE,), (Size("space/12", 12, "Small card"), Size("radius/pill", 999, "Pill")))
 NEW = replace(
-    OLD, colors=(replace(INK, light="#5f646e"),), text_styles=(replace(STYLE, weight=700, size=20, line_height=26),)
+    OLD,
+    colors=(replace(INK, light="#5f646e"),),
+    text_styles=(replace(STYLE, weight=700, size=20, line_height=26),),
+    sizes=(Size("space/16", 16, "Small card"), Size("radius/pill", 980, "Pill")),
 )
 MATCH = TokenDiff(OLD, NEW).match
 UNCHANGED = TokenDiff(OLD, OLD).match
@@ -49,6 +50,22 @@ class Explanations(unittest.TestCase):
         self.assertIsNone(TokenDiff(OLD, renamed).match(COLOR))
         old = replace(OLD, colors=(INK, replace(INK, name="other")))
         self.assertIsNone(TokenDiff(old, NEW).match(replace(COLOR, after="red")))
+
+    def test_one_spacing_replacement_explains_only_matching_sides_of_a_shorthand(self) -> None:
+        for name in ("gap", "padding", "margin"):
+            change = replace(COLOR, name=name, before="12px", after="12px 16px")
+            self.assertEqual(MATCH(change), Finding(change, Reason.FIGMA, "space/12 to space/16"))
+            self.assertIsNone(MATCH(replace(change, after="10px 16px")))
+            ambiguous = replace(NEW, sizes=(*NEW.sizes, Size("space/20", 20, "Section")))
+            self.assertIsNone(TokenDiff(OLD, ambiguous).match(change))
+
+    def test_named_radius_checks_the_pill_not_spacing_or_elliptical_radii(self) -> None:
+        change = replace(COLOR, name="border-radius", before="999px 0px 999px", after="980px 0px")
+        self.assertEqual(MATCH(change), Finding(change, Reason.FIGMA, "radius/pill"))
+        self.assertIsNone(MATCH(replace(change, name="margin")))
+        self.assertIsNone(MATCH(replace(change, after="980px / 0px")))
+        wrong = replace(change, after="980px 0px 900px")
+        self.assertEqual(classify(wrong, MATCH, {CARD}, {}).reason, Reason.CONTRADICTION)
 
     def test_a_contradiction_beats_both_touched_source_and_writer_intent(self) -> None:
         wrong = replace(COLOR, after="rgb(1, 2, 3)")

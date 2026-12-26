@@ -13,7 +13,7 @@ jobs:
       github.repository == 'burdick-dev/prism3d' &&
       github.event.state != 'pending' &&
       (github.event.context == 'RWX: Prism3D' || startsWith(github.event.comment.body, '/visual intended '))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
       contents: read
@@ -33,7 +33,7 @@ jobs:
   publish:
     needs: discover
     if: needs.discover.outputs.number != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: main-coverage
     concurrency:

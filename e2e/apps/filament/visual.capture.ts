@@ -15,6 +15,7 @@ test("capture My Spools with stocked and running-low rows", async ({ context, pa
     "apps/filament/web/src/my-spools/group.ts",
     "apps/filament/web/src/my-spools/cards.css",
     "apps/filament/web/src/link.ts",
+    "shared/web/chip.css",
     "shared/web/links.css",
   ];
   const row = (name: string) => group.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });

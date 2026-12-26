@@ -225,6 +225,12 @@ the checked tick's size and paint; in forced colors the browser draws the native
 instead. An input with no wrapping label has no group to measure; an ARIA name alone has no text
 layer. Missing parts are reported, not replaced by test markup.
 
+Measure the [detail Reading tiles](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1080)
+inside 480 px and 358 px printer cards. The isolated fleet has no sidebar, so check the actual
+card width. The tiles fill their tracks on [wider cards](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=547-11870);
+the master widths are not maximums. Match the [active nozzle](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=547-9830)
+while heating. The dot marks the active tool; the caption color reports heating, cooling or a steady temperature.
+
 Only in the isolated test document, the suite requests reduced motion, disables animations and
 transitions, waits for bundled Figtree and sets `text-rendering: geometricPrecision` on elements
 and their pseudo-elements. Text-sized controls are measured with unhinted glyph advances so

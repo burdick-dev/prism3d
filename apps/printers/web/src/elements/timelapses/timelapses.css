@@ -102,8 +102,7 @@ printers-timelapses .printers-timelapses-button {
 }
 
 printers-timelapses .printers-timelapses-secondary,
-printers-timelapses .printers-timelapses-select,
-printers-timelapses .printers-timelapses-chip[aria-pressed="false"] {
+printers-timelapses .printers-timelapses-select {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--line);
@@ -136,8 +135,7 @@ printers-timelapses .printers-timelapses-select:disabled {
   background: var(--sunken);
 }
 
-printers-timelapses .printers-timelapses-secondary:not(:disabled):hover,
-printers-timelapses .printers-timelapses-chip[aria-pressed="false"]:hover {
+printers-timelapses .printers-timelapses-secondary:not(:disabled):hover {
   background: var(--sunken);
 }
 

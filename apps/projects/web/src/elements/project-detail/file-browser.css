@@ -60,8 +60,7 @@ projects-project-detail .projects-project-detail-browser-entry {
   overflow-wrap: anywhere;
 }
 
-projects-project-detail .projects-project-detail-browser-entry[aria-pressed="true"],
-projects-project-detail .projects-project-detail-chip[aria-pressed="true"] {
+projects-project-detail .projects-project-detail-browser-entry[aria-pressed="true"] {
   background: var(--sunken);
   border-color: var(--ink);
 }

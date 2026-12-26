@@ -88,9 +88,7 @@ function add(editor: Editor, action: Add) {
 function typePicker({ busy, types, updateSearch }: Editor, action: Add) {
   return html`<fieldset class="chips settings-page-ha-chips" aria-label="Sensor type" ?disabled=${busy}>
     ${types.map(
-      (
-        type,
-      ) => html`<button type="button" class=${`chip settings-page-ha-chip${type === action.type ? " current" : ""}`}
+      (type) => html`<button type="button" class="chip"
         aria-pressed=${type === action.type}
         @click=${() => {
           if (type !== action.type) updateSearch(action, { type, picked: null });

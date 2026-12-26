@@ -53,7 +53,7 @@ test("capture an article with each kind of block", async ({ page }, info) => {
   const reader = page.getByRole("article");
   await expect(reader.getByRole("heading", { name: "Installed apps" })).toBeVisible();
   const sources = ["apps/help/web/src/reader/article.ts", "shared/web/help-article.css", "shared/web/document.css"];
-  const links = [...sources, "apps/help/web/src/reader/links.ts", "shared/web/links.css"];
+  const links = [...sources, "apps/help/web/src/reader/links.ts", "shared/web/links.css", "shared/web/chip.css"];
   await capture(page, info, "help-article", {
     "current-topic": {
       locator: page.getByRole("navigation", { name: "Help contents" }).locator("[aria-current=page]"),

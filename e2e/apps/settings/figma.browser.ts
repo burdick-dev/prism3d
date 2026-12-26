@@ -81,7 +81,7 @@ test("the sensor picker matches both Figma chip selections", async ({ page }) =>
   await includeOwners(page, "printers", "filament");
   await page.getByRole("button", { name: "Add sensor" }).click();
   await expect(page.getByRole("searchbox", { name: "Search devices" })).toBeVisible();
-  // The dialog restyles both chips and opens with power selected.
+  // The dialog opens with power selected.
   const types = page.getByRole("group", { name: "Sensor type" });
   await checkControls(page, "settings-ha-sensors", {
     chip: [

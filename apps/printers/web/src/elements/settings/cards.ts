@@ -165,7 +165,7 @@ export function cameraControls(
     }
     <div class="camera-view-toggle printers-settings-row">
       <span id=${`${id}-show`}>Show printers without a camera</span>
-      <button type="button" class="switch printers-settings-switch" role="switch" aria-checked=${current.showWithoutCamera ? "true" : "false"}
+      <button type="button" class="switch" role="switch" aria-checked=${current.showWithoutCamera ? "true" : "false"}
         aria-labelledby=${`${id}-show`} ?disabled=${disabled}
         @click=${() => edit({ showWithoutCamera: !current.showWithoutCamera })}></button>
     </div>

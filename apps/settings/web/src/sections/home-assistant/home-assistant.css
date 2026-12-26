@@ -88,7 +88,6 @@ settings-page .settings-page-ha-banner {
 
 settings-page .settings-page-ha-primary,
 settings-page .settings-page-ha-secondary,
-settings-page .settings-page-ha-chip,
 settings-page .settings-page-ha-result {
   justify-self: start;
   border: 1px solid transparent;
@@ -100,8 +99,7 @@ settings-page .settings-page-ha-result {
   cursor: pointer;
 }
 
-settings-page .settings-page-ha-secondary,
-settings-page .settings-page-ha-chip {
+settings-page .settings-page-ha-secondary {
   border-color: var(--field);
   background: var(--surface);
   color: var(--ink);

@@ -21,9 +21,9 @@ describe("a temperature tile's caption", () => {
     expect(readingCaption(reading(170, 0), true)).toEqual({ text: "cooling", tone: "cool" });
   });
 
-  test("puts the active toolhead first, and says nothing for a target the printer does not report", () => {
-    expect(readingCaption(reading(219.6, 220, true), true)).toEqual({ text: "active · at 220°", at: true });
-    expect(readingCaption(reading(26, null, true), true)).toEqual({ text: "active" });
+  test("tool selection does not change the target or imply a missing target", () => {
+    expect(readingCaption(reading(219.6, 220, true), true)).toEqual({ text: "at 220°", at: true });
+    expect(readingCaption(reading(26, null, true), true)).toBeNull();
     expect(readingCaption(reading(24, null), true)).toBeNull();
   });
 

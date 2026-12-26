@@ -1,0 +1,36 @@
+/* Only track switches opt in. Printer power and light controls are icon buttons. */
+button.switch {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: var(--space-40);
+  height: var(--space-24);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+  color: var(--surface);
+}
+
+button.switch::after {
+  content: "";
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+button.switch[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button.switch:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+button.switch:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}

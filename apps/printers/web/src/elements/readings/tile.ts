@@ -86,12 +86,17 @@ class ReadingTile extends LitElement {
     const { text, panel } = view;
     const fault = text.fault;
     const fan = text.unit === "%" ? " fan" : "";
+    // The dot carries the visible state. Keep it in the accessible name without crowding out the target.
+    const activity = text.activeDot
+      ? html`<span class="printers-readings-sr-only">${text.caption || fault ? "active ·" : "active"}</span>`
+      : nothing;
     const triggerClass = `printers-readings-tile${fan}${text.active ? " active" : ""}${fault ? ` fault ${fault.level}` : ""}`;
     return html`
       <button type="button" class=${triggerClass} aria-haspopup="dialog" aria-expanded=${this.openedBy != null} @click=${this.toggle}>
         ${label}
         ${text.activeDot ? html`<i class="printers-readings-active-dot" aria-hidden="true"></i>` : nothing}
         <strong class=${`printers-readings-tile-value${fan}`}>${text.value}${text.unit}</strong>
+        ${activity}
         ${
           fault
             ? html`<small class="printers-readings-caption fault" title=${fault.title}><span class="printers-readings-caution" aria-hidden="true">!</span>${fault.title}</small>`

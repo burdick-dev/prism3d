@@ -1,6 +1,6 @@
 import type { Reading } from "./readings";
 
-/** A tile's line under its reading, such as "active · at 220°", its color, and whether it is at its target. */
+/** A tile's target line, its color, and whether it is at its target. */
 export type Caption = { text: string; tone?: "heat" | "cool"; at?: boolean };
 
 /** How near a reading must be to its target to be at it, in degrees. */
@@ -13,14 +13,7 @@ const warm = 45;
  * heats (heat) or cools (cool) towards it, "off" or "cooling" with no target, and "no target"
  * for a reading with no heater. A target the printer does not report adds nothing.
  */
-export function readingCaption(reading: Reading, hasHeater: boolean): Caption | null {
-  const caption = targetCaption(reading, hasHeater);
-  const active = reading.active && reading.several ? "active" : null;
-  if (!caption) return active ? { text: active } : null;
-  return active ? { ...caption, text: `${active} · ${caption.text}` } : caption;
-}
-
-function targetCaption({ value, target }: Reading, hasHeater: boolean): Caption | null {
+export function readingCaption({ value, target }: Reading, hasHeater: boolean): Caption | null {
   if (target == null) return hasHeater ? null : { text: "no target" };
   if (target <= 0) return value > warm ? { text: "cooling", tone: "cool" } : { text: "off" };
   const goal = Math.round(target);

@@ -9,11 +9,6 @@ filament-place-detail .filament-place-detail-header-note {
   color: var(--muted);
   font: var(--type-body);
 }
-filament-place-detail .filament-place-detail-chip.on {
-  border-color: var(--ink);
-  background: var(--sunken);
-  color: var(--ink);
-}
 filament-place-detail .filament-place-detail-form {
   display: flex;
   max-width: none;

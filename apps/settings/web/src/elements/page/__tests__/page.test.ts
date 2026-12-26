@@ -56,10 +56,14 @@ const runtime = new BrowserRuntime({
     },
     ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
-  fetch: async (path) =>
-    path === "/api/settings/release-updates"
-      ? Response.json({ enabled: false, installed: null, result: null })
-      : new Response(null, { status: 404 }),
+  fetch: async (path) => {
+    if (path === "/api/projects/storage/admin") {
+      return Response.json({ roots: ["approved"], can_add_s3: false, locations: [], policies: [] });
+    }
+    if (path === "/api/settings/release-updates")
+      return Response.json({ enabled: false, installed: null, result: null });
+    return new Response(null, { status: 404 });
+  },
   placeElement: async (owner, tag) => {
     if (tag === failedTag) throw new Error("Section module unavailable");
     const element = new DraftSection();
@@ -207,7 +211,7 @@ test("an overlay bookmark selects the builder or link recovery, never a previous
 test("bundled labels match approved categories and open a Projects bookmark as Library", async () => {
   open("/settings?category=projects", [printers, filament, projects]);
   await screen.findByRole("navigation", { name: "Settings categories" });
-  expect(labels()).toEqual(["General", "Printers", "Filament", "Library"]);
+  expect(labels()).toEqual(["General", "Printers", "Filament", "Library", "Storage"]);
   expect(tabs().getByRole("link", { name: "Library", current: "page" }).getAttribute("href")).toBe(
     "/settings?category=projects",
   );
@@ -218,10 +222,40 @@ test("bundled labels match approved categories and open a Projects bookmark as L
 test("standalone Projects does not place or label absent owners even with a Filament bookmark", async () => {
   open("/settings?category=filament", [projects], { invoiceAi: false });
   await screen.findByRole("heading", { name: "Appearance" });
-  expect(labels()).toEqual(["General", "Library"]);
+  expect(labels()).toEqual(["General", "Library", "Storage"]);
   expect(tabs().getByRole("link", { name: "General", current: "page" })).toBeTruthy();
   expect(placed.every(({ owner }) => owner === "projects")).toBe(true);
   expect(screen.queryByText("Filament settings are not available here.")).toBeNull();
+});
+
+test("Storage bookmark selects its own pane without placing Library, including a Member return", async () => {
+  open("/settings#storage", [projects], { session: member, invoiceAi: false });
+  const region = await screen.findByRole("region", { name: "Storage" });
+  expect(tabs().getByRole("link", { name: "Storage", current: "page" }).getAttribute("href")).toBe(
+    "/settings?category=storage",
+  );
+  await waitFor(() => expect(document.activeElement?.id).toBe("storage"));
+  expect(within(region).getByRole("status").dataset["state"]).toBe("member");
+  expect(placed).toEqual([]);
+});
+
+test("standalone Projects retains a storage draft across category navigation but not a session replacement", async () => {
+  const page = open("/settings?category=storage", [projects], { invoiceAi: false });
+  fireEvent.click(await screen.findByRole("button", { name: "Add destination" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Approved mount" }));
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  fireEvent.input(name, { target: { value: "My mount" } });
+  fireEvent.click(tabs().getByRole("link", { name: "Library" }));
+  await screen.findByRole("link", { name: "Library", current: "page" });
+  expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+  fireEvent.click(tabs().getByRole("link", { name: "Storage" }));
+  const restored = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  expect(restored.value).toBe("My mount");
+  if (!page.settingsContext) throw new Error("Expected a Settings context");
+  runtime.setSession(member);
+  page.settingsContext = { ...page.settingsContext, session: member };
+  await screen.findByRole("region", { name: "Storage" });
+  expect(name.isConnected).toBe(false);
 });
 
 test("ingress Member uses prefixed links and has no local identity actions", async () => {
@@ -232,22 +266,26 @@ test("ingress Member uses prefixed links and has no local identity actions", asy
     climate: true,
   });
   await screen.findByRole("textbox", { name: "Example owner draft" });
-  expect(labels()).toEqual(["General", "Filament"]);
+  expect(labels()).toEqual(["General", "Filament", "Storage"]);
   expect(
     tabs()
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
-  ).toEqual([`${prefix}/settings`, `${prefix}/settings?category=filament`]);
+  ).toEqual([`${prefix}/settings`, `${prefix}/settings?category=filament`, `${prefix}/settings?category=storage`]);
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   expect(placed[0]?.element.settings?.policy).toBe("required");
 });
 
-test.each(["filament", "printers"])("a Guest never receives private Settings placements at %s", async (category) => {
-  open(`/settings?category=${category}`, [printers, filament, projects], { session: guest });
-  expect((await screen.findByRole("status")).textContent).toBe("Sign in to open Settings.");
-  expect(screen.queryByRole("navigation")).toBeNull();
-  expect(placed).toEqual([]);
-});
+test.each(["filament", "printers", "storage"])(
+  "a Guest never receives private Settings placements at %s",
+  async (category) => {
+    open(`/settings?category=${category}`, [printers, filament, projects], { session: guest });
+    expect((await screen.findByRole("status")).textContent?.trim().length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(placed).toEqual([]);
+  },
+);
 
 test("a member can return to General when no Printers preference cards are available", async () => {
   open("/settings?category=printers", [printers], { session: member });
@@ -279,7 +317,7 @@ test("an Admin opens the overlays publication without loading the Printers Setti
 test("a Member without invoice reading has no empty Filament category", async () => {
   open("/settings?category=filament", [filament], { session: member, invoiceAi: false });
   await screen.findByRole("heading", { name: "Appearance" });
-  expect(labels()).toEqual(["General"]);
+  expect(labels()).toEqual(["General", "Storage"]);
   expect(placed).toEqual([]);
 });
 

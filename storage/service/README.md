@@ -401,6 +401,23 @@ restart proves that I/O stopped. Abandonment never deletes physical bytes.
 
 ## Administration and fresh S3 enrollment
 
+`registry::settings` is the shared Settings protocol, not a second Storage
+server. In the split-process release it is mounted at `/api/projects/storage/admin`
+when Projects is installed, otherwise `/api/storage/admin` on the host.
+Both `GET` and `PUT` require Host Admin admission. The overview is private
+and contains only named destinations, health, capacity and the policy catalog.
+Keys are input only. Numeric byte counts are decimal strings.
+
+The migration 16 workshop suggestion starts at the initial local destination.
+Changing it only proposes a starting point for new policies. The suggestion,
+each location and each policy have separate edit revisions. The Projects
+adapter uses the Projects settings revision for removal and new-project
+defaults, locking the owner projection and checking live references. Do not
+use a destination’s display name, the workshop suggestion or a stale browser
+cache to choose an existing record’s location. A successful edit returns 204;
+refresh before submitting another change. A lost reply is not a reason to
+replay a credential or approval request.
+
 Trusted composition binds `Admin` to the current Host Identity interface.
 Checking `Administer` precedes destination validation, lookup and probing, and
 paths, bytes and stored credentials are not returned. Host supplies a

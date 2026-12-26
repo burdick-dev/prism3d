@@ -21,9 +21,9 @@ export abstract class LocalSettingsSection extends LitElement {
   }
 
   /** Do not bind a retained Settings pane to a different session than the one that placed it. */
-  protected sectionSession(admin = false): SectionSession | undefined {
+  protected sectionSession(admin = false, scope: "local" | "including-ingress" = "local"): SectionSession | undefined {
     const { settings } = this;
-    if (!this.isConnected || !settings || settings.ingressPath) return;
+    if (!this.isConnected || !settings || (settings.ingressPath && scope === "local")) return;
     if (admin && settings.session.access.role !== "admin") return;
     const runtime = this.runtime ?? settingsRuntime(this);
     const session = runtime.session;

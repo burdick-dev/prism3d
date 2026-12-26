@@ -71,3 +71,47 @@ test("a phone edits both warning units; a stale tab cannot overwrite the saved q
   await save(page, "Save quota");
   await saved(page, null, { kind: "off" });
 });
+
+test("a reviewed mount policy and a workshop suggestion leave the Library default alone", async ({ page }) => {
+  await page.goto("/settings?category=storage");
+  await action(page, "Add destination").press("Enter");
+  await action(page, "Approved mount").click();
+  await page.getByLabel("Name", { exact: true }).fill("Cold tier");
+  await page.getByLabel("Folder", { exact: true }).selectOption({ label: "Tier drive" });
+  await save(page, "Check and save");
+  await action(page, "New content").click();
+  const destination = page.getByRole("combobox", { name: "Destination", exact: true });
+  await destination.selectOption({ label: "Cold tier" });
+  const archive = await destination.inputValue();
+  await save(page, "Make default");
+  await action(page, "New policy").click();
+  const initial = page.getByRole("combobox", { name: "Initial destination" });
+  await expect(initial).toHaveValue(archive);
+  await initial.selectOption({ label: "Workshop Library" });
+  const library = await initial.inputValue();
+  await page.getByLabel("Name", { exact: true }).fill("Quarterly");
+  await page.getByRole("radio", { name: "Age", exact: true }).check();
+  await page.getByRole("combobox", { name: "Move to" }).selectOption(archive);
+  await page.getByLabel("At least this many days old").fill("90");
+  await action(page, "Review policy").click();
+  const before = await page.request.get(path);
+  expect(await before.json()).toMatchObject({
+    projects: { default_id: library },
+    suggestion: { id: archive },
+    policies: expect.not.arrayContaining([expect.objectContaining({ name: "Quarterly" })]),
+  });
+  await save(page, "Save policy");
+  await page.reload();
+  await expect(action(page, "Quarterly")).toBeVisible();
+  const savedPolicy = await page.request.get(path);
+  expect(await savedPolicy.json()).toMatchObject({
+    projects: { default_id: library },
+    policies: expect.arrayContaining([
+      expect.objectContaining({
+        name: "Quarterly",
+        initial_id: library,
+        transition: { destination_id: archive, trigger: "age_seconds", value: "7776000" },
+      }),
+    ]),
+  });
+});

@@ -7,7 +7,11 @@ export const ownerCategories = [
   { id: "filament", label: "Filament", section: "filament-settings" },
   { id: "projects", label: "Library", section: "projects-settings" },
 ] as const;
-export const categories = [{ id: "general", label: "General" }, ...ownerCategories] as const;
+export const categories = [
+  { id: "general", label: "General" },
+  ...ownerCategories,
+  { id: "storage", label: "Storage" },
+] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
 
@@ -37,7 +41,7 @@ export function readSettingsAddress(url: URL, installed: readonly InstalledApp[]
     const card = contributedCard(url.hash, installed);
     if (card) return card;
   }
-  const requested = target ? "general" : url.searchParams.get("category");
+  const requested = target ? (target === "storage" ? target : "general") : url.searchParams.get("category");
   return {
     category: categories.find(({ id }) => id === requested)?.id ?? "general",
     overlays: !target && url.searchParams.get("view") === "overlays",
@@ -52,6 +56,7 @@ function bookmark({ hash, searchParams }: URL) {
   ) {
     return "connected-accounts";
   }
+  if (hash === "#storage") return "storage";
   return cardBookmark(hash, settingsHelp);
 }
 

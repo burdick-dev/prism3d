@@ -47,7 +47,7 @@ class Schema(unittest.TestCase):
 
     def test_storage_requires_its_own_complete_history(self) -> None:
         checksum = "a" * 96
-        versions = [f"{version}|t|{checksum}\n" for version in range(1, 11)]
+        versions = [f"{version}|t|{checksum}\n" for version in range(1, 12)]
         self.assertEqual(check_history("storage", "".join(versions)), [])
         self.assertEqual(check_history("storage", "".join(versions[:-1])), [Problem(Rule.HISTORY, "storage")])
         self.assertEqual(
@@ -56,7 +56,7 @@ class Schema(unittest.TestCase):
                 Problem(
                     Rule.SCHEMA,
                     "storage: missing ['storage_installation', 'storage_local_enrollments', "
-                    "'storage_policies', 'storage_policy_assignments', 'storage_writes'], "
+                    "'storage_policies', 'storage_policy_assignments', 'storage_transfers', 'storage_writes'], "
                     "unexpected ['projects']",
                 )
             ],

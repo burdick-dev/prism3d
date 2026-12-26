@@ -34,7 +34,8 @@ impl Store {
         &self,
         write: &Write,
     ) -> Result<(), StorageError> {
-        let update = transition(write, write.reclaim, Reclaim::Removing);
+        let mut update = transition(write, write.reclaim, Reclaim::Removing);
+        update.and_where(super::transfer::protects(write).not());
         with_pool!(self, update, |pool, sql, args| {
             let row = sqlx::query_with(sql, args)
                 .execute(pool)

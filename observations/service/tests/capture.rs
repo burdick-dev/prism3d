@@ -352,6 +352,115 @@ async fn late_changes_cannot_replace_a_newer_baseline_even_after_an_unchanged_re
 }
 
 #[tokio::test]
+async fn delayed_batches_preserve_both_availability_edges_without_rewinding_the_timer() {
+    let interval = Sampling::IntervalSeconds(NonZeroU32::new(60).unwrap());
+    let outage = |t| Observation {
+        reading: Reading::Unavailable,
+        ..input(1, t)
+    };
+    for (first, second, third) in [
+        (input(1, 100), outage(90), input(1, 91)),
+        (outage(100), input(1, 90), outage(91)),
+    ] {
+        let (mut owner, _, grant) = running(Schedule::from([
+            ((Phase::Idle, Purpose::History), interval),
+            ((Phase::Idle, Purpose::Detector), Sampling::OnChange),
+        ]))
+        .await;
+        for sample in [first, second, third] {
+            assert_eq!(
+                owner.select(&grant, sample).unwrap(),
+                Selection::from([Purpose::History, Purpose::Detector])
+            );
+        }
+        let repeated = Observation {
+            reading: first.reading,
+            ..input(1, 159)
+        };
+        assert_eq!(owner.select(&grant, repeated).unwrap(), Selection::new());
+        let due = Observation {
+            reading: first.reading,
+            ..input(1, 160)
+        };
+        assert_eq!(
+            owner.select(&grant, due).unwrap(),
+            Selection::from([Purpose::History])
+        );
+    }
+}
+
+fn change_consumer(from: i64) -> Consumer {
+    let mut consumer = machine(1);
+    consumer.scope.from = at(from);
+    consumer.scope.revision = id(u128::try_from(from).unwrap());
+    consumer.requirements.push(Requirement {
+        rule: id(5),
+        detail: Required::EveryChange,
+    });
+    consumer
+}
+
+#[tokio::test]
+async fn a_late_outage_after_a_suppressed_recovery_breaks_continuity_and_keeps_the_next_edge() {
+    let (mut owner, _, _) = running(Schedule::from([(
+        (Phase::Idle, Purpose::Detector),
+        Sampling::OnChange,
+    )]))
+    .await;
+    let grant = owner
+        .register(meter(1), vec![change_consumer(0)], Phase::Idle, at(0))
+        .unwrap();
+    let detector = Selection::from([Purpose::Detector]);
+    assert_eq!(owner.select(&grant, input(1, 1)).unwrap(), detector);
+    assert_eq!(
+        owner.select(&grant, input(1, 100)).unwrap(),
+        Selection::new()
+    );
+    let down = Observation {
+        reading: Reading::Unavailable,
+        ..input(1, 90)
+    };
+    assert_eq!(owner.select(&grant, down).unwrap(), detector);
+    assert!(owner.rule_inputs(meter(1)).unwrap()[0].interrupted);
+    assert_eq!(owner.select(&grant, input(1, 101)).unwrap(), detector);
+    assert_eq!(
+        owner.select(&grant, input(1, 102)).unwrap(),
+        Selection::new()
+    );
+}
+
+#[tokio::test]
+async fn a_loss_before_a_second_binding_started_only_interrupts_the_first() {
+    let (mut owner, _, _) = running(Schedule::from([(
+        (Phase::Idle, Purpose::Detector),
+        Sampling::OnChange,
+    )]))
+    .await;
+    let mut second = change_consumer(10);
+    second.scope.resource = Resource::Place(id(8));
+    let grant = owner
+        .register(
+            meter(1),
+            vec![change_consumer(0), second],
+            Phase::Idle,
+            at(10),
+        )
+        .unwrap();
+    assert_eq!(owner.select(&grant, input(1, 9)).unwrap(), Selection::new());
+    assert_eq!(
+        owner.select(&grant, input(1, 11)).unwrap(),
+        Selection::from([Purpose::Detector])
+    );
+    assert_eq!(
+        owner.select(&grant, input(1, 12)).unwrap(),
+        Selection::new()
+    );
+    let rules = owner.rule_inputs(meter(1)).unwrap();
+    assert!(rules[0].interrupted);
+    assert!(!rules[1].interrupted);
+}
+
+#[tokio::test]
 async fn a_late_sample_does_not_hide_recovery_after_a_newer_outage() {
     let interval = Sampling::IntervalSeconds(NonZeroU32::new(60).unwrap());
     let (mut owner, _, grant) = running(Schedule::from([(
@@ -623,6 +732,11 @@ async fn a_policy_edit_or_transition_cannot_predate_a_selected_reading() {
         owner.apply(&admin, edit.clone(), at(50)).await,
         Err(PolicyError::Conflict)
     );
+    assert_eq!(owner.settings(&admin).await.unwrap(), saved);
+    assert!(matches!(
+        owner.register(meter(1), vec![machine(1)], Phase::Print, at(50)),
+        Err(WriteError::Conflict)
+    ));
     assert_eq!(owner.settings(&admin).await.unwrap(), saved);
     assert_eq!(
         owner.transition(&grant, meter(1), Phase::Print, at(50)),

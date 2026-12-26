@@ -76,7 +76,7 @@ impl Stream {
                 // repeated unchanged reading to be retained.
                 slot.mode = mode;
                 slot.since = at;
-                slot.previous = None;
+                slot.baseline = Baseline::default();
             }
             slot.interrupted |= mode == Sampling::Off;
             if purpose == Purpose::Detector {
@@ -99,18 +99,19 @@ impl Stream {
     pub fn select(&mut self, input: Observation, limit: NonZeroU16) -> Selection {
         let mut selected = Selection::new();
         for (&purpose, slot) in &mut self.slots {
-            if slot.accepts(input) {
+            let decision = slot.decide(input);
+            if decision.keep {
                 selected.insert(purpose);
                 self.watermark = self.watermark.max(input.observed_at);
-            } else if purpose == Purpose::Detector && slot.interrupted {
-                // A lost input breaks continuity even for rules whose
-                // configured sampling remains sufficient.
-                self.rules
-                    .iter_mut()
-                    .for_each(|rule| rule.interrupted = true);
             } else if purpose == Purpose::Archive {
                 // A selectively sampled archive cannot claim received fidelity.
                 slot.interrupted = true;
+            }
+            slot.interrupted |= decision.lost.is_some();
+            if purpose == Purpose::Detector
+                && let Some(lost) = decision.lost
+            {
+                interrupt(&mut self.rules, lost);
             }
         }
         if selected.contains(&Purpose::PreEvent) {
@@ -123,11 +124,22 @@ impl Stream {
     }
 }
 
+fn interrupt(rules: &mut [RuleInput], lost: DateTime<Utc>) {
+    for rule in rules {
+        rule.interrupted |= rule.binding.contains(lost);
+    }
+}
+
 struct Slot {
     mode: Sampling,
     since: DateTime<Utc>,
-    previous: Option<(DateTime<Utc>, Reading)>,
+    baseline: Baseline,
     interrupted: bool,
+}
+
+struct Decision {
+    keep: bool,
+    lost: Option<DateTime<Utc>>,
 }
 
 impl Slot {
@@ -135,37 +147,69 @@ impl Slot {
         Self {
             mode,
             since,
-            previous: None,
+            baseline: Baseline::default(),
             interrupted: false,
         }
     }
 
-    fn accepts(&mut self, input: Observation) -> bool {
+    fn decide(&mut self, input: Observation) -> Decision {
         if input.observed_at < self.since {
-            self.interrupted = true;
-            return false;
+            return Decision {
+                keep: false,
+                lost: Some(input.observed_at),
+            };
         }
-        let keep = match self.mode {
-            Sampling::Off => return false,
-            Sampling::Full => return true,
-            Sampling::OnChange => self.previous.is_none_or(|(_, last)| last != input.reading),
-            Sampling::IntervalSeconds(seconds) => self.previous.is_none_or(|(time, last)| {
-                // Never suppress an outage or the first recovery behind a timer.
-                let edge =
-                    (last == Reading::Unavailable) != (input.reading == Reading::Unavailable);
-                edge || input.observed_at - time >= TimeDelta::seconds(i64::from(seconds.get()))
-            }),
+        match self.mode {
+            Sampling::Off => Decision {
+                keep: false,
+                lost: None,
+            },
+            Sampling::Full => Decision {
+                keep: true,
+                lost: None,
+            },
+            Sampling::OnChange => self.baseline.sample(input, None),
+            Sampling::IntervalSeconds(seconds) => self
+                .baseline
+                .sample(input, Some(TimeDelta::seconds(i64::from(seconds.get())))),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Baseline {
+    newest: Option<(DateTime<Utc>, Reading)>,
+    arrival: Option<Reading>,
+    skipped: Option<DateTime<Utc>>,
+}
+
+impl Baseline {
+    fn sample(&mut self, input: Observation, interval: Option<TimeDelta>) -> Decision {
+        let at = input.observed_at;
+        let changed = |last| match interval {
+            None => last != input.reading,
+            Some(_) => (last == Reading::Unavailable) != (input.reading == Reading::Unavailable),
         };
-        // A late edge can be worth recording, but cannot move the baseline
-        // backwards. Unchanged evidence advances the change watermark, never
-        // the interval timer (a busy stream would otherwise starve it).
-        if (keep || self.mode == Sampling::OnChange)
-            && self
-                .previous
-                .is_none_or(|(time, _)| input.observed_at >= time)
-        {
-            self.previous = Some((input.observed_at, input.reading));
+        // Compare consecutive arrivals inside a delayed batch, but also
+        // preserve the first change when event time catches up again.
+        let current = self.newest.is_none_or(|(time, _)| at >= time);
+        let edge = self.arrival.is_none_or(changed)
+            || (current && self.newest.is_some_and(|(_, last)| changed(last)));
+        let due = self
+            .newest
+            .zip(interval)
+            .is_some_and(|((time, _), span)| at - time >= span);
+        let keep = edge || due;
+        self.arrival = Some(input.reading);
+        if current && (keep || interval.is_none()) {
+            self.newest = Some((at, input.reading));
         }
-        keep
+        // A late edge may reveal that a previously skipped observation
+        // was the recovery. Signal uncertainty; never reconstruct it.
+        let lost = self.skipped.filter(|time| edge && at < *time);
+        if !keep {
+            self.skipped = Some(self.skipped.map_or(at, |time| time.max(at)));
+        }
+        Decision { keep, lost }
     }
 }

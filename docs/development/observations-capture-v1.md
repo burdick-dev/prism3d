@@ -57,9 +57,12 @@ or authorization for any read.
   reading, including target, quality and availability. Interval sampling uses
   observation time since the last selection and keeps explicit outage and
   recovery edges even inside the interval. Late evidence can be selected
-  without moving the change baseline or interval timer backwards. Unchanged
-  readings advance the change baseline, not the interval timer. No timer
-  manufactures a value.
+  without moving the change baseline or interval timer backwards. Compare
+  consecutive arrivals as well, so an outage and recovery in one delayed
+  batch both survive. If a late change means a skipped observation could
+  have been the recovery, report interrupted coverage rather than backfill.
+  Unchanged readings advance the change baseline, not the interval timer.
+  No timer manufactures a value.
 - `select` identifies the purposes sharing this input. Only the pre-event
   buffer retains a window of readings here, capped at the configured number
   per series, oldest arrival evicted first. Off stops additions without
@@ -68,9 +71,9 @@ or authorization for any read.
 - `interrupted` records a disabled span even without an input. An archive
   that skipped a reading cannot claim lossless coverage. `rule_inputs`
   distinguishes current eligibility from a prior policy interruption. A late
-  input outside the detector window breaks continuity for its rules without
-  changing their configured eligibility. A change edge cannot prove periodic
-  evidence and periodic samples cannot
+  input outside the detector window breaks continuity only for rules whose
+  bindings include that time. It does not change their configured eligibility.
+  A change edge cannot prove periodic evidence and periodic samples cannot
   prove every change. Do not raise the capture rate to satisfy a rule.
   Sufficient policy alone says nothing about freshness, outages, successful
   storage or safe operation.

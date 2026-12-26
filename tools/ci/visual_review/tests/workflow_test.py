@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from tools.ci.coverage.from_rwx import RWX_URL
 from tools.ci.tests.site_workflow_test import selected
 from tools.ci.visual_review import __main__ as workflow
 from tools.ci.visual_review import comment, evidence, github
@@ -206,7 +207,7 @@ class Workflow(unittest.TestCase):
     def test_a_status_for_a_different_pr_on_the_same_sha_does_not_hide_this_prs_run(self) -> None:
         other = "e" * 32
         self.run_prs[other] = 18
-        self.reads[STATUSES] = [STATUS | {"target_url": github.RWX_URL + other, "state": "pending"}, STATUS]
+        self.reads[STATUSES] = [STATUS | {"target_url": RWX_URL + other, "state": "pending"}, STATUS]
         self.assertEqual(evidence.target(TESTED), PR)
         self.run_prs[other] = 17
         self.assertIsNone(evidence.target(TESTED))
@@ -215,7 +216,7 @@ class Workflow(unittest.TestCase):
         other = "e" * 32
         self.run_prs[other] = 18
         page2 = f"commits/{PR.head}/statuses?per_page=100&page=2"
-        self.reads[STATUSES] = [STATUS | {"target_url": github.RWX_URL + other}] * 100
+        self.reads[STATUSES] = [STATUS | {"target_url": RWX_URL + other}] * 100
         self.reads[page2] = [STATUS]
         with patch.object(evidence, "rwx", wraps=self.run_metadata) as metadata:
             self.assertEqual(evidence.target(TESTED), PR)

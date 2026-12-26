@@ -45,6 +45,7 @@ jobs:
       issues: read
       pull-requests: write
       checks: write
+      id-token: write # proves to the model provider that this is the review job on main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,5 +64,7 @@ jobs:
           RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
           VISUAL_REVIEW_PROVIDER: ${{ vars.VISUAL_REVIEW_PROVIDER }}
           VISUAL_REVIEW_MODEL: ${{ vars.VISUAL_REVIEW_MODEL }}
-          VISUAL_REVIEW_API_KEY: ${{ secrets.VISUAL_REVIEW_API_KEY }}
+          VISUAL_REVIEW_FEDERATION_RULE: ${{ vars.VISUAL_REVIEW_FEDERATION_RULE }}
+          VISUAL_REVIEW_ORGANIZATION: ${{ vars.VISUAL_REVIEW_ORGANIZATION }}
+          VISUAL_REVIEW_WORKSPACE: ${{ vars.VISUAL_REVIEW_WORKSPACE }}
         run: python3 -B -m tools.ci.visual_review publish

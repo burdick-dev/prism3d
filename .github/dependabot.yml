@@ -47,8 +47,9 @@ updates:
     open-pull-requests-limit: 1
     cooldown:
       default-days: 1 # nosemgrep: package_managers.dependabot.dependabot-missing-cooldown.dependabot-missing-cooldown
-    # Catalogs are numbered 1, 2, 3…. The older ones are named for their date, such as
-    # 2026.12.12.4, which compares as newer than any number, so they are never proposed.
+    # Catalogs have calendar versions, YYYY.M.R, from December 2026 on; before that they were
+    # numbered 1, 2, 3…. The first four, 2026.12.12.1 to .4, were named for their date and are
+    # older than any of those, but compare as newer, so they are never proposed.
     ignore:
       - dependency-name: ghcr.io/burdick-dev/filament-catalog
-        versions: [">= 1000"]
+        versions: [">= 2026.12.12, < 2026.12.13"]

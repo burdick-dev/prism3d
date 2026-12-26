@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.visual_review import anthropic, evidence, github
+from tools.ci.visual_review import anthropic, evidence, github, https
 from tools.ci.visual_review.github import Document, Target
 from tools.ci.visual_review.report import read_report
 from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
@@ -18,6 +18,11 @@ from tools.e2e.visual_report import write_report
 BASE = "a" * 40
 MERGE = "b" * 40
 PR = Target(17, "c" * 40, "d" * 32)
+CONFIG = {
+    "VISUAL_REVIEW_PROVIDER": "anthropic",
+    "VISUAL_REVIEW_FEDERATION_RULE": "fdrl_fixture",
+    "VISUAL_REVIEW_ORGANIZATION": "00000000-0000-0000-0000-000000000000",
+}
 TOKEN_PATH = "shared/web/figma-tokens.json"
 SUCCESS = {"Result": "succeeded", "FinishedSubStatus": "executed"}
 
@@ -28,12 +33,12 @@ class ReaderCredentials(unittest.TestCase):
         tool = root / "rwx"
         tool.write_text(
             '#!/bin/sh\n[ "$RWX_ACCESS_TOKEN" = reader ] || exit 1\n'
-            'if [ -z "$GITHUB_TOKEN$VISUAL_REVIEW_API_KEY" ] && [ "$#" = 3 ]; then echo true; else echo false; fi\n'
+            'withheld="$GITHUB_TOKEN$ACTIONS_ID_TOKEN_REQUEST_TOKEN$ACTIONS_ID_TOKEN_REQUEST_URL"\n'
+            'if [ -z "$withheld" ] && [ "$#" = 3 ]; then echo true; else echo false; fi\n'
         )
         tool.chmod(0o755)
-        with patch.dict(
-            os.environ, PATH=str(root), RWX_ACCESS_TOKEN="reader", GITHUB_TOKEN="writer", VISUAL_REVIEW_API_KEY="judge"
-        ):
+        runner = {"ACTIONS_ID_TOKEN_REQUEST_TOKEN": "identity", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://runner"}
+        with patch.dict(os.environ, runner, PATH=str(root), RWX_ACCESS_TOKEN="reader", GITHUB_TOKEN="writer"):
             self.assertIs(json.loads(evidence.rwx("results", PR.run_id, "--json")), True)
         with patch.dict(os.environ, PATH=str(root), RWX_ACCESS_TOKEN=""), self.assertRaises(ValueError):
             evidence.rwx("results", PR.run_id, "--json")
@@ -41,7 +46,7 @@ class ReaderCredentials(unittest.TestCase):
 
 class Evidence(unittest.TestCase):
     def setUp(self) -> None:
-        self.enterContext(patch.dict(os.environ, VISUAL_REVIEW_API_KEY=""))
+        self.enterContext(patch.dict(os.environ, VISUAL_REVIEW_FEDERATION_RULE=""))
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.report = self.root / "report"
         self.paper = self.root / "after/fleet/desktop-light"
@@ -111,7 +116,9 @@ class Evidence(unittest.TestCase):
         for side in ("before", "after"):
             (self.root / side / "fleet/desktop-light.png").write_bytes(b"\x89PNG\r\n\x1a\n" + side.encode())
         self.render()
-        self.enterContext(patch.dict(os.environ, VISUAL_REVIEW_PROVIDER="anthropic", VISUAL_REVIEW_API_KEY="fixture"))
+        self.enterContext(patch.dict(os.environ, CONFIG))
+        self.enterContext(patch.object(anthropic, "runner_token", return_value="runner.token.1"))
+        self.enterContext(patch.object(https, "send", return_value=b'{"access_token": "fixture"}'))
         node = {"number": 42, "repository": {"nameWithOwner": "burdick-dev/prism3d"}}
         pull = {"body": "Layout", "closingIssuesReferences": {"totalCount": 1, "nodes": [node]}}
         self.enterContext(patch.object(github, "linked", return_value=pull))

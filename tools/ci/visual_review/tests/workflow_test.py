@@ -98,7 +98,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(jobs["publish"]["environment"], "main-coverage")
         self.assertEqual(
             jobs["publish"]["permissions"],
-            {"contents": "read", "statuses": "read", "issues": "read", "checks": "write", "pull-requests": "write"},
+            {
+                "contents": "read",
+                "statuses": "read",
+                "issues": "read",
+                "checks": "write",
+                "pull-requests": "write",
+                "id-token": "write",
+            },
+        )
+        review = jobs["publish"]["steps"][-1]["env"]
+        self.assertEqual(
+            {name: value for name, value in review.items() if "secrets." in value},
+            {"RWX_ACCESS_TOKEN": "${{ secrets.RWX_ACCESS_TOKEN }}"},
         )
         with patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"):
             self.assertEqual(workflow.main(["publish"]), 1)

@@ -975,31 +975,49 @@ changes the selector. The reviewer uses the trusted selector from `main`.
 ##### Enable the visual judge
 
 By default no model runs. Before enabling it, confirm the repository can send the
-data below to Anthropic and set a spending limit on the provider account.
+data below to Anthropic and set a spending limit on the provider workspace.
 
-1. In the GitHub repository, open **Settings → Secrets and variables → Actions →
-   Variables → New repository variable**. Add `VISUAL_REVIEW_PROVIDER` with value
-   `anthropic` (the only implemented provider). Add `VISUAL_REVIEW_MODEL` with value
-   `claude-sonnet-5-6` (also the default if the model variable is empty).
-2. In **Settings → Environments → main-coverage**, confirm that deployment branches
-   are restricted to `main` only. Under **Environment secrets**, use **Add secret**
-   to store the Anthropic API key as `VISUAL_REVIEW_API_KEY`. Don't put the key in
-   a variable, a repository secret, the PR or a checkout. Leave `RWX_ACCESS_TOKEN`
-   unchanged. Only the publish job's review step references the new key. The RWX
-   subprocess receives neither the model key nor the GitHub token.
+The job holds no provider key. GitHub signs a short-lived token saying which repository,
+branch and environment the job runs in, and Anthropic exchanges it for an access token
+that expires within minutes ([workload identity federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation)).
+
+1. In the Claude Console, connect a workload for GitHub Actions. Make the federation
+   rule match this repository and `refs/heads/main` only, and point it at a service
+   account used for nothing else, in a workspace with a spending limit. A rule without
+   the branch also matches pull requests from forks. Keep the rule's token lifetime
+   at the Console's default of 10 minutes or at least 2 minutes. A run signs in once and
+   its four attempts can take 80 seconds.
+2. In the GitHub repository, open **Settings → Secrets and variables → Actions →
+   Variables → New repository variable**. None of these is a secret:
+
+   | Variable | Value |
+   | --- | --- |
+   | `VISUAL_REVIEW_PROVIDER` | `anthropic` (the only implemented provider) |
+   | `VISUAL_REVIEW_MODEL` | `claude-sonnet-5-6` (also the default if empty) |
+   | `VISUAL_REVIEW_FEDERATION_RULE` | The rule's ID (`fdrl_…`) |
+   | `VISUAL_REVIEW_ORGANIZATION` | The Anthropic organization's ID |
+   | `VISUAL_REVIEW_WORKSPACE` | The workspace's ID (`wrkspc_…`). Required if the rule covers more than one workspace. |
+
+   Leave `RWX_ACCESS_TOKEN` in the `main-coverage` environment unchanged. The publish
+   job's `id-token: write` permission lets it ask GitHub for the signed token. The RWX
+   subprocess can't ask for one and doesn't receive the GitHub token.
 3. Link **one** issue in this repository to the PR through GitHub's **Development**
    section or a closing keyword such as `Closes #123`. The reviewer uses GitHub's
    `closingIssuesReferences`, not arbitrary mentions or URLs in prose. It skips the
    judge and reports why for zero or multiple links, a link outside this repository,
    or unavailable context. On the next eligible push, look for **Model summary**
    beside code-explained changes in the comment and check.
-4. To turn it off, delete `VISUAL_REVIEW_API_KEY` from the environment. Reviews
-   return to rules alone, with no issue lookup or provider request. An unknown or
-   missing provider with a configured key also sends nothing.
+4. To turn it off, delete `VISUAL_REVIEW_FEDERATION_RULE`. Reviews return to rules
+   alone, with no issue lookup, sign-in or provider request. An unknown or missing
+   provider, or an incomplete identity, also sends nothing.
+
+If the comment says the model was unavailable on every PR, open the Console's workload
+identity **History** tab. Anthropic answers every refused sign-in the same way and
+records the reason there.
 
 **What leaves the repository.** The [Anthropic adapter](../../tools/ci/visual_review/anthropic.py)
 uses the [Messages API](https://platform.claude.com/docs/en/build-with-claude/vision)
-over HTTPS without tools or redirects. The key is only in the authentication header.
+over HTTPS without tools or redirects. The access token is only in the authentication header.
 Each request has fixed instructions and a response schema, the configured model, and:
 
 - One screen/profile's full before and after PNGs inline. The pictures can show other

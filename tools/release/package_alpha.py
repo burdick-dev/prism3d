@@ -16,12 +16,11 @@ from typing import Any
 
 from tools import process
 from tools.process import ToolError
+from tools.release.calver import alpha_key
 
 REGISTRY = "ghcr.io/burdick-dev"
 SOURCE = "https://github.com/burdick-dev/prism3d"
 KUBERNETES = "1.33.0"
-NUMBER = r"(?:0|[1-9][0-9]*)"
-ALPHA = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}-alpha\.[1-9][0-9]*")
 SITE = "publicUrl=https://check.invalid,existingSecret=check-auth"
 
 
@@ -29,7 +28,7 @@ class Reason(enum.Enum):
     """Why packaging stopped."""
 
     USAGE = "usage: python3 -m tools.release.package_alpha VERSION OUT_DIR [INPUT_ROOT]"
-    NOT_AN_ALPHA_VERSION = "expected an alpha version such as 0.1.0-alpha.1"
+    NOT_AN_ALPHA_VERSION = "expected a calendar alpha version such as 2026.12.0-alpha.1"
     MISSING_CHART = "missing workshop chart"
     WRONG_YQ = "requires mikefarah/yq v4"
     UNSAFE_OUTPUT = "expected a private output directory"
@@ -168,8 +167,8 @@ CHECK_VALUES = {
 
 
 def parse_version(text: str) -> str:
-    """Return the version when it is X.Y.Z-alpha.N with no leading zeros."""
-    if not ALPHA.fullmatch(text) or len(text) > 128:
+    """Accept the same bare YYYY.M.R-alpha.N version the publisher passes to Helm."""
+    if alpha_key(text) is None:
         raise PackagingError(Reason.NOT_AN_ALPHA_VERSION)
     return text
 

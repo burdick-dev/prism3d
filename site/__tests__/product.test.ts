@@ -75,7 +75,7 @@ test("the beta offers the site's install guide but keeps later features marked",
 }, 60_000);
 
 test("a published site identifies its release and UTC build date across product, docs and developers", () => {
-  const version = "v0.1.0-alpha.2";
+  const version = "v2026.12.0-alpha.1";
   const directory = build({ CF_PAGES: "", PRISM3D_SITE_VERSION: version });
   expect(existsSync(join(directory, "_headers"))).toBe(false);
   for (const path of ["/", "/docs/help/workshop/", "/developers/api/filament/listSpools/"]) {
@@ -99,7 +99,7 @@ for (const stage of ["pre-beta", "beta"]) {
     const directory = build({
       CF_PAGES: "1",
       CF_PAGES_COMMIT_SHA: `123abcd${"0".repeat(33)}`,
-      PRISM3D_SITE_VERSION: "v0.1.0-alpha.2",
+      PRISM3D_SITE_VERSION: "v2026.12.0-alpha.1",
       PRISM3D_SITE_STAGE: stage,
       PRISM3D_SITE_RELEASED: String(released),
     });

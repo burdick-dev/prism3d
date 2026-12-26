@@ -7,6 +7,8 @@ mod common;
 mod limits;
 #[path = "admin/policies.rs"]
 mod policies;
+#[path = "admin/settings.rs"]
+mod settings;
 
 use std::future::{Future, ready};
 use std::pin::Pin;

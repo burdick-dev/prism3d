@@ -133,7 +133,10 @@ impl Admin<'_> {
 }
 
 impl LocalRegistry {
-    async fn capacity_settings(&self, id: LocationId) -> Result<CapacitySettings, StorageError> {
+    pub(in crate::registry) async fn capacity_settings(
+        &self,
+        id: LocationId,
+    ) -> Result<CapacitySettings, StorageError> {
         let binding = self.store.binding(id).await.map_err(destination_error)?;
         if binding.bucket_binding.is_some() && !binding.bucket_ready {
             return Err(StorageError::Conflict);

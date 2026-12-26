@@ -93,6 +93,7 @@ mod buckets;
 mod capacity;
 mod policies;
 pub(super) mod snapshots;
+mod suggestion;
 mod writes;
 pub(super) use capacity::{Limits, Usage};
 pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Transfer, Write};

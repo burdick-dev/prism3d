@@ -1,6 +1,10 @@
 use super::*;
 use tokio::task::spawn_blocking;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "settings/administration.rs"]
+mod administration;
+
 async fn tempdir() -> tempfile::TempDir {
     spawn_blocking(tempfile::tempdir).await.unwrap().unwrap()
 }
@@ -91,6 +95,8 @@ async fn standalone_host_must_supply_one_profile_and_one_admin_grant_for_shared_
     let policies = api.endpoint.replace("/library", "/revision-policies");
     for url in [
         settings_url(&api),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        api.endpoint.replace("/library", "/storage/admin"),
         format!("{policies}/locations/{}", Uuid::new_v4()),
         policies,
     ] {

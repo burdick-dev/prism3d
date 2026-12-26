@@ -200,6 +200,7 @@ fn public_routes() -> Router<Library> {
             "/api/projects/storage/destinations",
             get(settings::destinations),
         )
+        .merge(settings::admin_routes())
         .route(
             "/api/projects/storage/settings",
             get(settings::get)

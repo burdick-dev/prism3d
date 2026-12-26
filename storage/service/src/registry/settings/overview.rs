@@ -9,14 +9,15 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::policy::Policy;
-use super::{Error, Warning};
+use super::{Error, Suggestion, Warning};
 use crate::registry::store::CatalogEntry;
-use crate::registry::{Admin, Capacity, CapacitySettings};
+use crate::registry::{Admin, AdminError, Capacity, CapacitySettings, LocalRegistry};
 
 /// Non-secret view for the authenticated Admin. The owner can further restrict
 /// removal based on its own bindings without returning the underlying records.
 #[derive(Serialize)]
 pub struct Overview {
+    suggestion: Option<Suggestion>,
     roots: BTreeSet<String>,
     can_add_s3: bool,
     locations: Vec<Destination>,
@@ -106,8 +107,10 @@ pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview,
     for entry in &entries {
         roots.remove(&entry.root_key);
     }
-    let policies = admin.policies(caller).await?;
-    let used: BTreeSet<Uuid> = policies
+    // Verify the caller on both sides of the complete read, not once per
+    // destination: ingress verification can involve an external identity provider.
+    let policies = registry.store.policies().await.map_err(AdminError::from)?;
+    let mut used: BTreeSet<Uuid> = policies
         .iter()
         .flat_map(|policy| {
             let rule = policy.placement;
@@ -118,11 +121,14 @@ pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview,
         })
         .collect();
     // Bound parallel disk and remote probes while retaining the catalog order.
+    let suggestion = registry.store.suggestion().await?;
+    used.extend(suggestion.as_ref().map(|current| current.id));
     let mut overview = Overview {
+        suggestion,
         roots,
         can_add_s3: registry.s3.is_some(),
         locations: stream::iter(entries)
-            .map(|entry| destination(admin, caller, entry))
+            .map(|entry| destination(registry, entry))
             .buffered(4)
             .try_collect()
             .await?,
@@ -133,11 +139,7 @@ pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview,
     Ok(overview)
 }
 
-async fn destination(
-    admin: &Admin<'_>,
-    caller: &Caller,
-    entry: CatalogEntry,
-) -> Result<Destination, Error> {
+async fn destination(registry: &LocalRegistry, entry: CatalogEntry) -> Result<Destination, Error> {
     let kind = if entry.bucket {
         "s3"
     } else if entry.initial {
@@ -155,11 +157,11 @@ async fn destination(
         capacity: None,
     };
     // A single slow mount must not hide the rest of the workshop.
-    let probe = admin.capacity_settings(caller, entry.id.into());
+    let probe = registry.capacity_settings(entry.id.into());
     let Ok(result) = tokio::time::timeout(Duration::from_secs(3), probe).await else {
         return Ok(item);
     };
-    let report = result?;
+    let report = result.map_err(AdminError::from)?;
     if Uuid::from(report.revision) != entry.revision {
         return Err(Error::Conflict);
     }

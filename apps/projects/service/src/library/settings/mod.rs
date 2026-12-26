@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod administration;
 mod edit;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod managed;
@@ -25,6 +27,13 @@ pub(super) use store::{default_id, lock, reserve, try_exclusive};
 pub(crate) use vault::StorageKey;
 
 pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+
+pub(super) fn admin_routes() -> axum::Router<Library> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return administration::routes();
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    axum::Router::new()
+}
 
 #[derive(Serialize)]
 pub(super) struct Settings {

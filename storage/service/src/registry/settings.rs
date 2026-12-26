@@ -11,11 +11,19 @@ use prism3d_contracts::host::identity_v1::{Caller, Identity};
 use prism3d_contracts::storage::objects_v1::StorageError;
 use prism3d_contracts::storage::warnings_v1::Threshold;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{AdminError, Locations, RegistryError};
 
 pub use edit::Update;
 pub use overview::Overview;
+
+/// The proposed initial destination for a new policy, not a move or assignment.
+#[derive(Serialize)]
+pub(super) struct Suggestion {
+    pub id: Uuid,
+    pub revision: Uuid,
+}
 
 // A slow mount or bucket must not keep a request or an owner edit open.
 const DEADLINE: Duration = Duration::from_secs(8);

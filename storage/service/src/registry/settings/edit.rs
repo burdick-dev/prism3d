@@ -42,6 +42,10 @@ pub enum Update {
         id: Uuid,
         revision: Uuid,
     },
+    Suggest {
+        id: Uuid,
+        revision: Uuid,
+    },
     Quota {
         id: Uuid,
         revision: Uuid,
@@ -102,13 +106,8 @@ impl Update {
                     .rename_location(caller, id.into(), LocationRevision(revision), &name)
                     .await?;
             }
-            Self::Remove { id, revision } => {
-                let location = admin.registry.location(id.into()).await?;
-                if location.revision != LocationRevision(revision) {
-                    return Err(Error::Conflict);
-                }
-                admin.remove_empty(caller, location).await?;
-            }
+            Self::Remove { id, revision } => remove(admin, caller, id, revision).await?,
+            Self::Suggest { id, revision } => suggest(admin, caller, id, revision).await?,
             Self::Quota {
                 id,
                 revision,
@@ -138,6 +137,33 @@ impl Update {
         }
         Ok(())
     }
+}
+
+async fn remove(admin: &Admin<'_>, caller: &Caller, id: Uuid, revision: Uuid) -> Result<(), Error> {
+    let location = admin.registry.location(id.into()).await?;
+    if location.revision != LocationRevision(revision) {
+        return Err(Error::Conflict);
+    }
+    admin.remove_empty(caller, location).await?;
+    Ok(())
+}
+
+async fn suggest(
+    admin: &Admin<'_>,
+    caller: &Caller,
+    id: Uuid,
+    revision: Uuid,
+) -> Result<(), Error> {
+    let verified = admin.capacity_settings(caller, id.into()).await?;
+    verified
+        .capacity
+        .map_err(crate::registry::AdminError::from)?;
+    admin
+        .registry
+        .store
+        .suggest(id, revision, verified.revision)
+        .await?;
+    Ok(())
 }
 
 fn credentials(access: String, secret: String) -> Result<BucketCredentials, Error> {

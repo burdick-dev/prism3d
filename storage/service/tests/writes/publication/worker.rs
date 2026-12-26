@@ -9,8 +9,25 @@ use tokio::sync::{OwnedMutexGuard, oneshot};
 
 use super::*;
 
+#[path = "acceptance.rs"]
+mod acceptance;
+
 fn due() -> SystemTime {
     UNIX_EPOCH + AGE
+}
+
+pub(crate) async fn run_once(
+    objects: &LocalObjects<&LocalRegistry>,
+    grant: &OwnerGrant,
+    request: TransferRequest,
+) -> TierOutcome {
+    let journal = Journal::new([Some(request)]);
+    let reports = journal.run(objects, grant, due()).await.unwrap();
+    let [(reported, outcome)] = reports.as_slice() else {
+        panic!("expected a single owner report");
+    };
+    assert_eq!(*reported, request);
+    *outcome
 }
 
 enum Eligibility {

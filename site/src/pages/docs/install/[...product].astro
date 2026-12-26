@@ -1,19 +1,18 @@
 ---
 import { firstWorkshop, install } from "../../../catalog.ts";
 import { products } from "../../../product.ts";
+import { guides } from "../../../install.ts";
 import ComingSoon from "../../../components/ComingSoon.astro";
+import ReleaseCode from "../../../components/ReleaseCode.astro";
 import Docs from "../../../layouts/Docs.astro";
 import "../../../styles/install.css";
 
-interface Props {
-  readonly name: string;
-  readonly description: string;
-}
+type Props = Omit<(typeof products)[number], "slug">;
 
 export function getStaticPaths() {
   return products.map(({ slug, ...props }) => ({ params: { product: slug }, props }));
 }
-const { name, description } = Astro.props;
+const { name, description, guide } = Astro.props;
 const standalonePrinters = Astro.params.product === "printers";
 ---
 <Docs page={{ ...install, title: `Install ${name}`, description: `Installation status for ${name}. ${description}` }}>
@@ -24,8 +23,33 @@ const standalonePrinters = Astro.params.product === "printers";
     ))}
   </nav>
   <p>{description}</p>
-  {standalonePrinters ? (
+  {guide ? (
+    <>
+      <h2>Choose how to run it</h2>
+      <p><a href="#compose">Docker Compose</a> or <a href="#helm">Kubernetes with Helm</a>.</p>
+      <h2 id="compose">Docker Compose</h2>
+      <h3>1. What you need</h3>
+      <p>{guide.requirements}</p>
+      <h3>2. Save the Compose file</h3>
+      <div data-pagefind-ignore>
+        <ReleaseCode title={guide.file} content={guide.compose} />
+      </div>
+      <h3>3. Start {name}</h3>
+      <div data-pagefind-ignore>
+        <ReleaseCode title="Terminal" content={guide.start} />
+      </div>
+      <h3>4. Open {name}</h3>
+      <p>{guide.open}</p>
+      <h2 id="helm">Kubernetes with Helm</h2>
+      <div data-pagefind-ignore>
+        <ReleaseCode title="Terminal" content={guide.helm} />
+      </div>
+      <p>For instructions that match your installed version, open <strong>Help</strong> in the app.</p>
+    </>
+  ) : standalonePrinters ? (
     <p><ComingSoon /> The standalone Printers package isn’t available yet. For printers, inventory and projects together, choose the <a href={install.href}>full workshop</a>.</p>
+  ) : guides ? (
+    <p><ComingSoon /> The standalone package for {name} isn’t available yet.</p>
   ) : (
     <p>Installation for {name} is coming soon with the beta.</p>
   )}

@@ -21,6 +21,8 @@ BASE = "a" * 40
 REQUEST = plan.Request("2026.12", "alpha", None, [], {}, "")
 PREVIOUS = manifest.release(build(FIRST, BASE), DAY, {})
 TAGS = [f"v{FIRST}"]
+STANDALONE = {"filament": ["Compose now preserves spool settings."]}
+SHARED = {"workshop": ["Spool totals include refills."], "filament": ["Refills count toward spool totals."]}
 
 
 class Planning(unittest.TestCase):
@@ -82,8 +84,15 @@ class Planning(unittest.TestCase):
             plan.changed(BASE, HEAD)
 
     def test_approval_is_bound_to_the_exact_commit_tag_history_and_selection(self) -> None:
-        proposed = self.proposal(["compose.filament.yaml"])
-        for changed in ({"sha": BASE}, {"tag": "v" + FIRST}, {"baseline": "old"}, {"selected": ["workshop"]}):
+        proposed = self.proposal(["compose.filament.yaml"], replace(REQUEST, notes=STANDALONE))
+        changed_notes = {**proposed.review["request"], "notes": {"filament": ["Different feature."]}}
+        for changed in (
+            {"sha": BASE},
+            {"tag": "v" + FIRST},
+            {"baseline": "old"},
+            {"selected": ["workshop"]},
+            {"request": changed_notes},
+        ):
             with (
                 self.subTest(changed=changed),
                 patch.object(plan, "annotation", return_value={**proposed.review, **changed}),
@@ -101,12 +110,43 @@ class Planning(unittest.TestCase):
                 self.assertRaises(EvidenceError),
             ):
                 plan.approved(SECOND, HEAD)
-        reviewed = self.proposal(["new/input"], replace(REQUEST, review_unknown="ship all units conservatively"))
+        reviewed = self.proposal(
+            ["new/input"], replace(REQUEST, review_unknown="ship all units conservatively", notes=SHARED)
+        )
         with (
             patch.object(plan, "annotation", return_value=reviewed.review),
             patch.object(plan, "candidate", return_value=reviewed),
         ):
             self.assertEqual(plan.approved(SECOND, HEAD).units, products.ALL)
+
+    def test_dry_run_without_notes_is_not_approval_even_with_a_valid_selection(self) -> None:
+        proposal = self.proposal(["compose.filament.yaml"])
+        self.assertIsNone(proposal.review["request"]["notes"])
+        with (
+            patch.object(plan, "annotation", return_value=proposal.review),
+            patch.object(plan, "candidate", return_value=proposal),
+            self.assertRaises(EvidenceError),
+        ):
+            plan.approved(SECOND, HEAD)
+
+    def test_notes_must_cover_exactly_the_selected_applications(self) -> None:
+        for paths, changes in (
+            (["apps/filament/help/spools.md"], STANDALONE),
+            (["compose.filament.yaml"], SHARED),
+            (["compose.filament.yaml"], {**STANDALONE, "printers": ["Unavailable."]}),
+            (["deploy/charts/postgres/values.yaml"], {**SHARED, "postgres": ["Not an application."]}),
+            ([], STANDALONE),
+        ):
+            with self.subTest(paths=paths, changes=changes), self.assertRaises(EvidenceError):
+                self.proposal(paths, replace(REQUEST, notes=changes))
+
+    def test_malformed_or_ambiguous_local_notes_stop_planning(self) -> None:
+        path = Path(self.enterContext(TemporaryDirectory())) / "notes.json"
+        for data in (None, b"\xff", b"{", b"[]", b'{"filament":["One"],"filament":["Two"]}'):
+            if data is not None:
+                path.write_bytes(data)
+            with self.subTest(data=data), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(plan.main(["--github", "--notes", str(path)]), 1)
 
     def test_no_non_alpha_channel_can_reach_this_publisher(self) -> None:
         for channel in ("dev", "beta", "rc", "stable"):
@@ -134,9 +174,16 @@ class Planning(unittest.TestCase):
             patch.object(history, "baseline", return_value=PREVIOUS),
             contextlib.redirect_stdout(output),
         ):
-            self.assertEqual(plan.main(["--github", "--month", "2026.12", "--json"]), 0)
+            args = ["--github", "--month", "2026.12"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(plan.main(args), 0)
+            with TemporaryDirectory() as root:
+                path = Path(root) / "changes.json"
+                path.write_text(encoded(STANDALONE))
+                self.assertEqual(plan.main([*args, "--notes", str(path), "--json"]), 0)
             review = json.loads(output.getvalue())
             self.assertEqual(review["tag"], tag)
+            self.assertEqual(review["request"]["notes"], STANDALONE)
             responses["git", "tag", "--list", "v*"] += "\n" + tag
             responses["git", "for-each-ref", "--format=%(contents)", f"refs/tags/{tag}"] = encoded(review)
             self.assertEqual(plan.approved(SECOND, HEAD).units, FILAMENT)
@@ -151,7 +198,8 @@ class ReviewedPipeline(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(patch.object(process, "run", side_effect=AssertionError("Unexpected external command")))
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        self.plan = plan.generate(REQUEST, HEAD, TAGS, PREVIOUS, {}, lambda *_: ["compose.filament.yaml"])
+        request = replace(REQUEST, notes=STANDALONE)
+        self.plan = plan.generate(request, HEAD, TAGS, PREVIOUS, {}, lambda *_: ["compose.filament.yaml"])
         self.evidence = build(SECOND, HEAD, FILAMENT)
         for name in self.evidence.downloads:
             (self.root / name).write_text(name)
@@ -198,7 +246,22 @@ class ReviewedPipeline(unittest.TestCase):
             self.stage("promote")
             self.stage("announce")
             promote.assert_called_once_with(SECOND, self.root, FILAMENT)
-            publish.assert_called_once_with(f"v{SECOND}", self.root, self.evidence.downloads)
+            publish.assert_called_once_with(self.plan, self.root, self.evidence.downloads, record)
+
+    def test_substituted_download_or_guidance_cannot_reach_the_announcement(self) -> None:
+        record = manifest.release(self.evidence, DAY, PREVIOUS)
+        product = record["products"]["filament"]
+        for change in ({"downloads": {"url": "https://example.invalid"}}, {"upgrade": None}, {"status": "unchanged"}):
+            with self.subTest(change=change), patch.dict(product, change), self.assertRaises(ghcr.ReleaseError):
+                self.record.write_text(encoded(record))
+                self.stage("announce")
+
+    def test_manifest_with_duplicate_keys_is_not_the_verified_artifact(self) -> None:
+        record = manifest.release(self.evidence, DAY, PREVIOUS)
+        self.record.write_text('{"products": {},' + encoded(record)[1:])
+        with patch.object(announce, "publish") as publish, self.assertRaises(EvidenceError):
+            self.stage("announce")
+        publish.assert_not_called()
 
     def test_a_failed_prior_promotion_cannot_be_carried_forward_as_unchanged(self) -> None:
         self.record.write_text(encoded(manifest.release(self.evidence, DAY, PREVIOUS)))

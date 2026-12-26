@@ -1,16 +1,19 @@
 """Read Git and, with --github, published GitHub history. Never write a tag, release or package."""
 
+from __future__ import annotations
+
 import argparse
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from tools import process
 from tools.ci.browser_apps import published_uses
 from tools.process import ToolError
-from tools.release import calver, history, impact, products
+from tools.release import calver, history, impact, notes, products
 from tools.release.manifest import (
     ALPHA_UPGRADE,
     LEGACY,
@@ -32,6 +35,7 @@ class Request:
     include: list[str]
     exclude: dict[str, str]
     review_unknown: str
+    notes: notes.Changes | None = None
 
     def __post_init__(self) -> None:
         calver.validate(self.month, self.channel, self.revision)
@@ -123,6 +127,8 @@ def generate(
     version = calver.propose(tags, request.month, request.channel, request.revision)
     reasons, unknown = select(previous, sha, consumers, diff)
     selected = apply_review(request, reasons, unknown)
+    if request.notes is not None:
+        notes.require_changes(request.notes, selected)
     prior = entries(previous)
     review = {
         "request": asdict(request),
@@ -160,6 +166,13 @@ def candidate(request: Request, sha: str, *, pushed: str | None = None, announci
     return generate(request, sha, tags, previous, published_uses(process.ROOT))
 
 
+def read_notes(path: Path) -> notes.Changes:
+    try:
+        return document(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, EvidenceError) as error:
+        raise EvidenceError(f"Cannot read --notes {path}: {error}") from error
+
+
 def annotation(tag: str) -> dict[str, Any]:
     """An authorized tag creator approves the exact dry-run JSON as the annotated tag message."""
     message = process.output(["git", "for-each-ref", "--format=%(contents)", f"refs/tags/{tag}"])
@@ -181,7 +194,20 @@ def approved(version: str, sha: str, *, announcing: bool = False) -> Plan:
         raise EvidenceError("Stale plan: review the commit, version, inputs and published baseline again")
     if not result.units or (review["unclassified"] and not request.review_unknown.strip()):
         raise EvidenceError("Cannot publish a no-op or unreviewed inputs")
+    notes.require_changes(request.notes, result.units)
     return result
+
+
+def public_changes(plan: Plan) -> list[str]:
+    changes = plan.review["request"]["notes"]
+    lines = []
+    if changes is None:
+        lines.append("Preview only; supply --notes for all selected products before tagging.")
+    else:
+        for unit in sorted(changes):
+            lines.append(f"Public changes for {unit}:")
+            lines.extend(f"  - {change}" for change in changes[unit])
+    return [*lines, *notes.guidance(plan.review["upgrade"])]
 
 
 def summary(plan: Plan) -> str:
@@ -199,6 +225,8 @@ def summary(plan: Plan) -> str:
     lines.extend([*data["downloads"], *data["oci"]])
     if not plan.units:
         lines.append("No application release; do not tag.")
+    else:
+        lines.extend(public_changes(plan))
     if data["request"]["channel"] != "alpha":
         lines.append("Planning only; publication is disabled for this channel.")
     return "\n".join(lines)
@@ -214,6 +242,7 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--include", action="append", default=[], choices=sorted(SHIPPING))
     parser.add_argument("--exclude", action="append", default=[], metavar="PRODUCT=REASON")
     parser.add_argument("--review-unknown", default="", metavar="REASON")
+    parser.add_argument("--notes", type=Path, metavar="FILE", help="reviewed JSON changes by selected product")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -222,7 +251,10 @@ def main(argv: Sequence[str]) -> int:
         for spec in args.exclude:
             unit, _, reason = spec.partition("=")
             exclusions[unit] = reason
-        request = Request(args.month, args.channel, args.revision, args.include, exclusions, args.review_unknown)
+        changes = read_notes(args.notes) if args.notes else None
+        request = Request(
+            args.month, args.channel, args.revision, args.include, exclusions, args.review_unknown, changes
+        )
         if process.output(["git", "status", "--porcelain"]):
             raise ToolError("Check out a clean reviewed commit before planning")
         sha = process.output(["git", "rev-parse", "HEAD"]).strip()

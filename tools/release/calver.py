@@ -46,12 +46,17 @@ def _parse(version: str) -> _Version | None:
     return _Version((int(year), int(month), int(revision)), channel or "stable", int(counter or 0))
 
 
-def alpha_key(version: str) -> tuple[int, int, int, int] | None:
-    """Order valid package versions by release line and counter, never by the runner's clock."""
+def channel_key(version: str, channel: str) -> tuple[int, int, int, int] | None:
+    """Compare versions only within the selected release channel."""
     parsed = _parse(version)
-    if not parsed or parsed.channel != "alpha":
+    if not parsed or parsed.channel != channel:
         return None
     return *parsed.line, parsed.counter
+
+
+def alpha_key(version: str) -> tuple[int, int, int, int] | None:
+    """Order valid package versions by release line and counter, never by the runner's clock."""
+    return channel_key(version, "alpha")
 
 
 def _next_counter(versions: list[_Version], line: tuple[int, int, int], channel: str) -> int:

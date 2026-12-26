@@ -39,9 +39,16 @@ def encoded(value: object) -> str:
 
 
 def document(data: str) -> dict[str, Any]:
-    """Read one JSON object at the plan, artifact or GitHub boundary."""
+    """Reject ambiguous keys at every release input boundary, including tag review."""
+
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise EvidenceError("Duplicate key in release JSON")
+        return result
+
     try:
-        value = json.loads(data)
+        value = json.loads(data, object_pairs_hook=unique)
     except ValueError as error:
         raise EvidenceError("Expected valid release JSON") from error
     if not isinstance(value, dict):

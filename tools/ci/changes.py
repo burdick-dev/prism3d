@@ -32,6 +32,7 @@ DOCUMENTATION = (
     "CONTRIBUTING.md",
     "SECURITY.md",
     "docs/*",
+    ".coderabbit.yaml",
     ".github/ISSUE_TEMPLATE/*",
     ".github/PULL_REQUEST_TEMPLATE.md",
     ".github/CODEOWNERS",

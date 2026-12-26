@@ -124,6 +124,8 @@ class ImpactTest(unittest.TestCase):
             "apps/filament/service/migrations/README.md",
             "tools/ci/browser_apps.py",
             ".github/workflows/site.yml",
+            ".coderabbit.yaml",
+            "REVIEW.md",
         )
 
     def test_test_inputs_stay_out_even_when_they_exercise_a_public_contract(self) -> None:
@@ -146,6 +148,7 @@ class ImpactTest(unittest.TestCase):
     def test_unknown_inputs_and_consumers_require_review(self) -> None:
         for path in (
             "new-build-input",
+            ".new-policy.yaml",
             "deploy/charts/new/Chart.yaml",
             "deploy/compose/new.yaml",
             "apps/new/help/page.md",

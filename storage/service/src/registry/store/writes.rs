@@ -6,11 +6,13 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, Store, capacity};
+use crate::registry::TransferRequest;
 use crate::registry::capacity::{Budget, MIN_CHARGE};
 use crate::registry::writes::uncertain;
 
 mod publication;
 mod reclaim;
+mod transfer;
 pub(in crate::registry) use reclaim::Reclaim;
 
 const WRITES: &str = "storage_writes";
@@ -61,6 +63,7 @@ pub(in crate::registry) struct Write {
     pub disposition: Disposition,
     release_id: Option<Uuid>,
     pub reclaim: Reclaim,
+    is_transfer: bool,
 }
 
 impl Write {
@@ -103,8 +106,15 @@ impl Store {
         owner: OwnerId,
         id: WriteId,
     ) -> Result<Option<Write>, StorageError> {
-        self.find_write(owner, Expr::col("write_id").eq(Uuid::from(id)))
-            .await
+        let found = self
+            .find_write(owner, Expr::col("write_id").eq(Uuid::from(id)))
+            .await?;
+        // Even an owner who knows the operation ID cannot supply arbitrary
+        // bytes, abandon, or publish this private copy as a new object.
+        if found.as_ref().is_some_and(|write| write.is_transfer) {
+            return Err(StorageError::Conflict);
+        }
+        Ok(found)
     }
 
     async fn find_write(
@@ -119,6 +129,7 @@ impl Store {
                     .into_iter()
                     .chain(["disposition", "release_id", "reclaim"]),
             )
+            .expr_as(transfer::is_candidate(), "is_transfer")
             .from(WRITES)
             .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
             .and_where(predicate);
@@ -138,6 +149,7 @@ impl Store {
         request: WriteRequest,
         bytes: i64,
         budget: Budget,
+        transfer: Option<(TransferRequest, LocationId)>,
     ) -> Result<Reservation, StorageError> {
         let mut insert = Query::insert();
         insert
@@ -190,6 +202,17 @@ impl Store {
                 .map_err(uncertain)?;
             if budget.rows_affected() == 0 {
                 return Err(StorageError::Capacity);
+            }
+            if let Some((copy, source)) = transfer {
+                let journal = transfer::journal(owner, copy, source, bytes)?;
+                let (sql, args) = journal.build_sqlx(builder());
+                let row = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(uncertain)?;
+                if row.rows_affected() != 1 {
+                    return Err(StorageError::Conflict);
+                }
             }
             tx.commit().await.map_err(uncertain)?;
             Ok(Reservation::Accepted)

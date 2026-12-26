@@ -163,7 +163,8 @@ printers-camera .printers-camera-print-overlay {
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-32) var(--camera-overlay-inset, var(--space-12)) calc(var(--camera-overlay-inset, var(--space-12)) + var(--space-4));
+  padding: var(--space-32) var(--camera-overlay-inset, var(--space-12))
+    calc(var(--camera-overlay-inset, var(--space-12)) + var(--space-4));
   background: linear-gradient(transparent, color-mix(in srgb, var(--scrim) 92%, transparent));
   color: var(--on-scrim);
   pointer-events: none;

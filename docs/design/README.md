@@ -110,7 +110,7 @@ A dryer is a place. Putting a spool there only changes where it sits. Drying is 
 
 Follow the approved [Library and Workspace navigation and My Designs flow](projects.md#library-and-workspace) for [#363](https://github.com/burdick-dev/prism3d/issues/363). The older import and detail frames below still describe those operations, not the top-level navigation.
 
-The [Library guide](../guides/projects-library.md) covers the Discover dialog and Library's manual import form. Both [show the destination](projects.md#multiple-workshop-storage-locations) before saving.
+The [Library guide](https://prism3d.app/docs/projects/import/) covers the Discover dialog and Library's manual import form. Both [show the destination](projects.md#multiple-workshop-storage-locations) before saving.
 
 An optional [filesystem Inbox](projects.md#optional-filesystem-inbox) lets either import use a completed 3MF on the server instead of uploading one from the browser.
 

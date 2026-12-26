@@ -1,6 +1,14 @@
 # Contributing
 
-Prism3D is the filament workshop: print, slice, model, and manage. The [development guide](docs/development/README.md) is the source for how a change is made. This file is the public path into that guide.
+Start with [How to contribute](https://prism3d.app/developers/contribute/) for an overview or the [development guide](docs/development/README.md) for work in this checkout.
+
+## Documentation
+
+The [user guide](https://prism3d.app/docs/help/workshop/) and in-app Help share the same
+[app-owned pages](docs/development/code-structure.md#publishing-help). Edit those pages once.
+The [developer site](https://prism3d.app/developers/) is for integrations; its source is in
+[`site/`](site/). Keep contributor material in [`docs/`](docs/README.md) and
+[alpha installation and verification](deploy/alpha/README.md) with the deployment files.
 
 ## Changes
 

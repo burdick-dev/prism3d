@@ -1,6 +1,8 @@
-# List sign-in providers
+# Alpha provider file reference
 
-People sign in with passkeys. A deployment may also offer providers, such as GitHub, Google, Apple or its own identity server, beside them. Providers are listed in a file the deployment mounts. Settings shows them but never edits them ([ADR 0004](../adr/0004-oidc-sign-in.md)).
+For current setup instructions, see [Add a sign-in provider](https://prism3d.app/docs/help/sign-in-providers/).
+This reference covers the file fields and migration from older deployments.
+Settings shows providers but never edits them ([ADR 0004](../../docs/adr/0004-oidc-sign-in.md)).
 
 Set `PRISM3D_PROVIDERS_FILE` to the file's path. Without it, no provider is offered. A file Prism3D cannot read, or a provider in it that is not right, stops the start with a message naming the provider.
 

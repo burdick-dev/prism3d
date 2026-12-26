@@ -56,7 +56,7 @@ On desktop and mobile, hide Library, Workspace and Settings from guest navigatio
 
 Make the visibility of workshop cameras and stock clear before an Admin opens the workshop. Read-only access does not include connection details, credentials, personal cloud services, private file links or queue records. Apply the same boundary to APIs, images and event streams. Stop guest streams and clear protected data when sign-in becomes required.
 
-Preserve [sign-in address requirements](../guides/https-address.md). Before upgrading a workshop accessed only by LAN IP, verify a usable sign-in path at its intended public address. If none exists, explain how to establish one; never restore anonymous controls as a fallback.
+Preserve [sign-in address requirements](https://prism3d.app/docs/help/https-address/). Before upgrading a workshop accessed only by LAN IP, verify a usable sign-in path at its intended public address. If none exists, explain how to establish one; never restore anonymous controls as a fallback.
 
 ## Where to enforce
 
@@ -85,7 +85,7 @@ Mirror current capabilities in navigation, Settings and controls. Refresh them o
 
 **Standalone Projects** uses its host's trusted identity and administrative boundary, not a printer-service dependency. The host must protect page and API requests and forward one verified profile. Shared storage settings and workshop/location policies also require exactly one `admin` role. This does not grant access to another profile's designs, projects or staged files. The standalone web build does not implement sign-in.
 
-**[Standalone Filament](../guides/filament-standalone.md)** mounts the same sign-in host on its own [Host database](../../host/service/migrations/README.md). A fresh install starts with no profiles, credentials or Admin nomination. Only the setup code and a verified credential create the first Admin. Bundled Filament uses the Workshop Host.
+**[Standalone Filament](../../deploy/alpha/filament-standalone.md)** mounts the same sign-in host on its own [Host database](../../host/service/migrations/README.md). A fresh install starts with no profiles, credentials or Admin nomination. Only the setup code and a verified credential create the first Admin. Bundled Filament uses the Workshop Host.
 
 Standalone Caddy strips identity headers, supplies the client address and removes cookies from integration requests. Keep the service listener private. The local host checks each page or API request before handing inventory handlers only the verified identity. Login and its static assets stay available when sign-in is required. Client settings additionally require an Admin and required sign-in. The token endpoint and all v1 operations are unavailable in open mode. Spoolman uses only its address policy. This is not the [Home Assistant App ingress](https://github.com/burdick-dev/prism3d/issues/491).
 

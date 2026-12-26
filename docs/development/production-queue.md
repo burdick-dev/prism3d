@@ -30,7 +30,7 @@ The one-shot `prism3d migrate` command and normal startup use the same owner
 selection and SQLx baselines. This is for fresh databases; it does not import
 or switch data between engines.
 
-The full [Compose and Helm packages](../guides/deployment.md#database-selection)
+The full [Compose and Helm packages](../../deploy/alpha/deployment.md#database-selection)
 default to `/var/lib/prism3d/database/production.sqlite3` on local persistent
 storage. Opt Production into PostgreSQL independently of the other owners.
 Neither omission profile opens a Production database, even if its settings are

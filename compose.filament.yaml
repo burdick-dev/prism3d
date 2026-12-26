@@ -16,7 +16,7 @@ services:
       PRISM3D_PUBLIC_URL: ${FILAMENT_STANDALONE_PUBLIC_URL:-http://localhost:${FILAMENT_STANDALONE_PORT:-18080}}
       PRISM3D_SESSION_KEY: ${FILAMENT_STANDALONE_SESSION_KEY:?Generate a separate session key for standalone Filament}
       # Set PRISM3D_SETTINGS_KEY_FILE only alongside the optional secret mount
-      # in docs/guides/filament-standalone.md. An empty path is not keyless.
+      # in deploy/alpha/filament-standalone.md. An empty path is not keyless.
       PRISM3D_SETTINGS_KEY_REPLACE: ${FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE:-false}
       # Mount the file and its client secrets only here, not on the proxy.
       PRISM3D_PROVIDERS_FILE: ${FILAMENT_STANDALONE_PROVIDERS_FILE:-}

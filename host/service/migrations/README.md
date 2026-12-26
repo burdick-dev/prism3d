@@ -9,7 +9,7 @@ open or migration stops startup. The deployment permissions command uses the
 same selection but requires an existing, migrated local-sign-in Host; it does
 not create a database or accept a Supervisor Host.
 
-The [Compose and Helm packages](../../../docs/guides/deployment.md#database-selection)
+The [Compose and Helm packages](../../../deploy/alpha/deployment.md#database-selection)
 default to a persistent SQLite file per installed owner. Host selects its
 engine independently: opting another owner into PostgreSQL does not change
 where Host stores sign-in and settings.

@@ -1,9 +1,10 @@
 # Public alpha packages
 
-Use a version listed on the [GitHub Releases page](https://github.com/burdick-dev/prism3d/releases).
-If there isn't a prerelease yet, there isn't an installable alpha yet. The
-version below is an example. An alpha is for evaluation; back up your data
-and keys before changing versions.
+Choose a prerelease on [GitHub Releases](https://github.com/burdick-dev/prism3d/releases)
+and follow the installation link in its notes for the guide at that tag.
+The version below is an example. An alpha is for evaluation; back up your data
+and keys before changing versions. The [public Install guides](https://prism3d.app/docs/install/)
+are for the beta.
 
 The four images and three OCI charts are public on GHCR after initial setup.
 Neither a GitHub account nor a registry login is needed to install them.

@@ -1,0 +1,146 @@
+"""Download RWX artifacts and verify their identity and contents against GitHub."""
+
+import base64
+import json
+import os
+import re
+import tarfile
+from http.client import HTTPException
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from tools.ci.changes import visual_change
+from tools.ci.coverage.from_rwx import DEFINITION, REPOSITORY
+from tools.ci.visual_review import github
+from tools.ci.visual_review.figma import TokenDiff
+from tools.ci.visual_review.github import Target
+from tools.ci.visual_review.report import read_report
+from tools.ci.visual_review.rules import Design, Note, Review, classify
+from tools.design.figma_tokens import TokenFormatError, Tokens, from_text
+from tools.design.token_outputs import EXPORT
+from tools.process import ToolError, run
+
+INVALID = (
+    OSError,
+    HTTPException,
+    LookupError,
+    TypeError,
+    ValueError,
+    AttributeError,
+    RecursionError,
+    OverflowError,
+    TokenFormatError,
+    ToolError,
+    tarfile.TarError,
+)
+
+
+def rwx(*args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+    result = run(["rwx", *args], env=env, capture=True, check=False)
+    if result.returncode or len(result.stdout) > github.MAX_RESPONSE:
+        raise ValueError
+    return result.stdout
+
+
+def verify_run(pr: Target, result: dict[str, Any]) -> None:
+    expected = {
+        "RepositorySlug": REPOSITORY,
+        "DefinitionPath": DEFINITION,
+        "Trigger": "github.pull_request",
+        "CommitSha": pr.head,
+        "RunID": pr.run_id,
+    }
+    if result.get("TargetedTaskKeys") or any(result[key] != value for key, value in expected.items()):
+        raise ValueError
+    init = result["Init"]
+    if (init["pr-number"], init["head-sha"], init["merge-sha"]) != (
+        str(pr.number),
+        pr.head,
+        f"refs/pull/{pr.number}/merge",
+    ):
+        raise ValueError
+
+
+def require_task(result: dict[str, Any], key: str) -> None:
+    (status,) = [t["Status"] for t in result["Tasks"] if t["Key"] == key]
+    if status["Result"] != "succeeded" or status["FinishedSubStatus"] != "executed":
+        raise ValueError
+
+
+def download(pr: Target, root: Path, task: str, key: str) -> Path:
+    path = root / key
+    rwx("artifacts", "download", pr.run_id, "--task", task, key, "--output", str(path))
+    return path
+
+
+def selection(pr: Target, root: Path) -> bool:
+    path = download(pr, root, "selection", "selection")
+    (flag,) = [line for line in path.read_text().splitlines() if line.startswith("visual=")]
+    return {"visual=true": True, "visual=false": False}[flag]
+
+
+def merge_files(pr: Target, merge: str, base: str) -> set[str]:
+    """GitHub compares a merge commit to its first parent, as RWX does."""
+    files: set[str] = set()
+    for page in range(1, 31):
+        commit = github.request(f"commits/{merge}?per_page=100&page={page}")
+        if [p["sha"] for p in commit["parents"]] != [base, pr.head]:
+            raise ValueError
+        for entry in commit["files"]:
+            files.add(entry["filename"])
+            files.add(entry.get("previous_filename", entry["filename"]))
+        if len(commit["files"]) < 100:
+            return files
+    raise ValueError  # GitHub truncates at 3,000. Never rely on a partial file list.
+
+
+def tested(pr: Target, root: Path) -> tuple[str, str, set[str]]:
+    merge, base, head = download(pr, root, "selection", "merge").read_text().split()
+    if head != pr.head or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (merge, base)):
+        raise ValueError
+    # Page one also returns the diff against today's main. We need only ancestry.
+    comparison = github.request(f"compare/{base}...main?per_page=1&page=2")
+    if comparison["status"] not in ("identical", "ahead"):
+        raise ValueError
+    return merge, base, merge_files(pr, merge, base)
+
+
+def tokens(sha: str) -> Tokens:
+    content = github.request(f"contents/{EXPORT}?ref={sha}")
+    if content["encoding"] != "base64" or content["size"] > 128 * 1024:
+        raise ValueError
+    return from_text(base64.b64decode(content["content"]).decode())
+
+
+def design(merge: str, base: str, files: set[str]) -> Design:
+    if str(EXPORT) in files:
+        return TokenDiff(tokens(base), tokens(merge)).match
+    return lambda _: None
+
+
+def review(pr: Target, intended: dict[str, str]) -> Review:
+    """An evidence failure is neither a visual regression nor an empty report."""
+    problem = Note.RUN
+    try:
+        if not pr.run_id:
+            return Review(note=problem)
+        result = json.loads(rwx("results", pr.run_id, "--json"))
+        verify_run(pr, result)
+        require_task(result, "selection")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            selected = selection(pr, root)
+            problem = Note.MERGE
+            merge, base, files = tested(pr, root)
+            if not selected:
+                return Review(note=Note.MERGE if any(map(visual_change, files)) else Note.SKIPPED)
+            problem = Note.REPORT
+            require_task(result, "visual-report")
+            changes = read_report(download(pr, root, "visual-report", "visual-report"), base)
+            problem = Note.EXPORT
+            match = design(merge, base, files)
+            return Review(tuple(classify(change, match, files, intended) for change in changes))
+    except INVALID:
+        return Review(note=problem)

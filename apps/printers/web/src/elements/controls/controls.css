@@ -5,6 +5,11 @@ printers-controls {
   min-inline-size: 0;
 }
 
+/* Lit leaves whitespace when there are no available controls or notices. */
+printers-controls:not(:has(> *)) {
+  display: none;
+}
+
 printers-controls .printers-controls-row {
   display: flex;
   align-items: start;

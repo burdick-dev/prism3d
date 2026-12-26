@@ -32,9 +32,12 @@ printers-prusa .printers-prusa-check {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-8);
-  margin-top: var(--space-16);
   border-top: 1px solid var(--line);
   padding-top: var(--space-12);
+}
+
+printers-prusa .printers-prusa-check:not(:first-child) {
+  margin-top: var(--space-16);
 }
 
 printers-prusa .printers-prusa-last-check {

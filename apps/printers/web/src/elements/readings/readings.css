@@ -4,11 +4,7 @@
 @import "./duct.css";
 
 printers-readings {
-  display: block;
-}
-
-printers-readings .printers-readings-section {
-  margin-top: var(--space-16);
+  display: contents;
 }
 
 printers-readings .printers-readings-section-title {
@@ -153,10 +149,6 @@ printers-readings .printers-readings-caution {
 }
 
 @container card (width < 420px) {
-  printers-readings .printers-readings-section {
-    margin-top: 0.875rem;
-  }
-
   printers-readings .printers-readings-tile:not(.fan) {
     min-height: 4.3125rem;
     /* allow-raw-spacing: The small detail Reading tile has a fixed 1px gap in Figma. */

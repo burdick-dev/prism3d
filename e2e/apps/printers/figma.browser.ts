@@ -7,22 +7,28 @@ import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
 import { card, printer, workshopApi } from "./workshop-fixture";
 
-const widths = { phone: 390, tablet: 840, desktop: 1280, wide: 1920 };
+const widths = { phone: 390, tablet: 820, desktop: 1280, wide: 1920 };
 
-for (const [size, width] of Object.entries(widths)) {
-  for (const layout of ["fleet", "compact"]) {
-    if (layout === "compact" && (size === "tablet" || size === "wide")) continue;
-    test(`${size} ${layout} cards show each printer in its Figma state`, async ({ page }) => {
+// Compact uses the same fleet grid with the details collapsed. Also check the
+// separate Compact masters: the desktop sample has two 12px wider tracks.
+for (const [layout, view, samples] of [
+  ["fleet", "cards", widths],
+  ["fleet", "compact", { phone: widths.phone, desktop: widths.desktop }],
+  ["compact", "compact", { phone: widths.phone, desktop: widths.desktop + 24 }],
+] as const) {
+  for (const [size, width] of Object.entries(samples)) {
+    test(`${size} ${layout} master matches each printer in ${view} view`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await openFleet(page, layout === "fleet" ? "cards" : "compact");
-      const expanded = layout === "fleet";
+      await openFleet(page, view);
+      const expanded = view === "cards";
+      const usage = expanded ? "printers-card" : "printers-card:collapsed";
       for (const { printer, state } of cards) {
         const root = card(page, printer.name);
         const disclosure = `${expanded ? "Hide" : "Show"} details, ${printer.name}`;
         await expect(root.getByRole("button", { name: disclosure, expanded })).toBeVisible();
         await expect(root.getByRole("region", { name: "Job" })).toHaveAttribute("data-state", state);
         const variant = `layout=${layout}, size=${size}, printer=${printer.id}`;
-        await checkComponent(page, "printers-card", "Printer card", variant, {
+        await checkComponent(page, usage, "Printer card", variant, {
           root,
           name: root.getByRole("heading", { name: printer.name, exact: true }),
           model: root.getByTitle(printer.model.name, { exact: true }),
@@ -32,10 +38,15 @@ for (const [size, width] of Object.entries(widths)) {
   }
 }
 
-// Match the master cards, not the viewport of a fleet without its sidebar.
-// The isolated host uses 3vw insets and a 20px gutter between desktop cards.
+test("Core's finished job uses the primary action for Plate cleared", async ({ page }) => {
+  await openFleet(page);
+  const action = card(page, "Core").getByRole("button", { name: "Plate cleared" });
+  await expect(action).toHaveCSS("height", "40px");
+  await checkControls(page, "printers-job", { primary: action });
+});
+
 for (const [size, width, cardWidth] of [
-  ["large", 1043, 480],
+  ["large", widths.desktop, 480],
   ["small", widths.phone, 358],
 ] as const) {
   test(`${size} reading tiles distinguish the active nozzle from the bed`, async ({ page }) => {
@@ -127,10 +138,12 @@ for (const [layout, width] of [
       for (const selected of [false, true]) {
         if (selected) await root.click();
         await expect(root).toHaveAttribute("aria-pressed", String(selected));
+        const text = root.getByText(label, { exact: true }).filter({ visible: true });
+        await expect(text).toHaveCSS("font-weight", selected ? "700" : "400");
         const variant = `layout=${layout}, status=${status}, selected=${selected}`;
         await checkComponent(page, "printers-fleet", "Fleet status", variant, {
           root,
-          label: root.getByText(label, { exact: true }).filter({ visible: true }),
+          label: text,
           value: root.getByRole("strong"),
           ...(status === "all-printers" ? {} : { dot: root.locator('[aria-hidden="true"]') }),
         });

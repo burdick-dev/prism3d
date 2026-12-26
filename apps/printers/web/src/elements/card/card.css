@@ -8,7 +8,16 @@ printers-card {
 
 printers-card > .card {
   container: card / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  border-radius: var(--radius-xl);
   min-width: 0;
+}
+
+/* Keep the disclosure target without a grid row of its own. */
+printers-card .printers-card-readings:not([hidden]) {
+  display: contents;
 }
 
 printers-card .printers-card-header {
@@ -150,7 +159,7 @@ printers-card .printers-card-access {
   justify-content: space-between;
   gap: var(--space-8);
   width: 100%;
-  margin: 0.65rem 0;
+  margin: 0;
   padding: 0.55rem 0.7rem;
   border-radius: 0.65rem;
   border: 1px solid var(--line);
@@ -167,7 +176,7 @@ printers-card .printers-card-facts {
   padding: 0;
   gap: 0.35rem;
   list-style: none;
-  margin: 0.65rem 0;
+  margin: 0;
   color: var(--muted);
   font: var(--type-secondary);
 }
@@ -201,10 +210,6 @@ printers-card .printers-card-notices-panel {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 
-printers-card .printers-card-place-message {
-  margin-top: 0.65rem;
-}
-
 printers-card .printers-card-prusa-source,
 printers-card .printers-card-prusa-sources-label {
   display: inline-flex;
@@ -214,18 +219,10 @@ printers-card .printers-card-prusa-sources-label {
   font: var(--type-secondary);
 }
 
-printers-card .printers-card-prusa-route {
-  margin-top: var(--space-12);
-}
-
 printers-card .printers-card-prusa-sources {
   border: 1px solid var(--line);
   border-radius: 0.65rem;
   padding: var(--space-8);
-}
-
-printers-card .printers-card-cloud-job {
-  margin-top: var(--space-12);
 }
 
 printers-card .printers-card-cloud-bar {

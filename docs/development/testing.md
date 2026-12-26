@@ -225,6 +225,14 @@ the checked tick's size and paint; in forced colors the browser draws the native
 instead. An input with no wrapping label has no group to measure; an ARIA name alone has no text
 layer. Missing parts are reported, not replaced by test markup.
 
+The isolated fleet reserves the workshop sidebar and page insets, not a fixed card width.
+At 390, 820, 1280 and 1920 px the real grid produces 358, 376, 480 and 526⅔ px tracks.
+[Compact](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=831-76170)
+collapses the same cards. Also check the 492 px Compact component sample at a wider viewport.
+The [Core card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=490-50)
+grew by 2 px when **Plate cleared** changed from 38 to 40 px. Check the primary Action,
+not a fixed card height: the card grows with its contents.
+
 Measure the [detail Reading tiles](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1080)
 inside 480 px and 358 px printer cards. The isolated fleet has no sidebar, so check the actual
 card width. The tiles fill their tracks on [wider cards](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=547-11870);

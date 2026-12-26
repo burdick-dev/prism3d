@@ -1,7 +1,7 @@
 # Moonraker WebRTC playback
 
 Prism3D receives WebRTC on the printer service, not in the browser
-([#88](https://github.com/burdick-dev/prism3d/issues/88)). Discovery reads only
+([#88](https://github.com/prism3d-app/prism3d/issues/88)). Discovery reads only
 the webcam list. Viewing a feed or requesting a snapshot starts signaling.
 Multiple viewers and snapshots share one WebRTC session. The browser uses
 the existing same-origin camera WebSocket and Media Source Extensions,

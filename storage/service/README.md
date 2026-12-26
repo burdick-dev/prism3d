@@ -436,5 +436,5 @@ From the repository root, run `cargo test --locked -p prism3d-storage` with
 Docker available. The same owner scenarios exercise fresh file-backed SQLite
 and PostgreSQL, using disposable directories and RustFS buckets.
 
-[issue]: https://github.com/burdick-dev/prism3d/issues/616
+[issue]: https://github.com/prism3d-app/prism3d/issues/616
 [v1]: ../../docs/development/storage-objects-v1.md

@@ -1,6 +1,6 @@
 # Filament in-process owner contracts v1
 
-Part of [#535](https://github.com/burdick-dev/prism3d/issues/535), for the [#537 database cutover](https://github.com/burdick-dev/prism3d/issues/537) and optional Production matching. These are versioned Rust interfaces under `prism3d_contracts::filament`, not storage types or new endpoints. Filament remains the only writer of spools, places, inventory charges and drying history. [Public HTTP v1](../adr/0021-public-filament-api.md) and its OpenAPI rules, private screen routes, and browser SSE stay separate. Changes to a published signature, type/variant, field, or meaning require a new version.
+Part of [#535](https://github.com/prism3d-app/prism3d/issues/535), for the [#537 database cutover](https://github.com/prism3d-app/prism3d/issues/537) and optional Production matching. These are versioned Rust interfaces under `prism3d_contracts::filament`, not storage types or new endpoints. Filament remains the only writer of spools, places, inventory charges and drying history. [Public HTTP v1](../adr/0021-public-filament-api.md) and its OpenAPI rules, private screen routes, and browser SSE stay separate. Changes to a published signature, type/variant, field, or meaning require a new version.
 
 ## Stock, placement and matching
 

@@ -187,7 +187,7 @@ class PullRequestMerge(unittest.TestCase):
             "GIT_ALLOW_PROTOCOL": "file",
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{self.source.as_uri()}.insteadOf",
-            "GIT_CONFIG_VALUE_0": "https://github.com/burdick-dev/prism3d.git",
+            "GIT_CONFIG_VALUE_0": "https://github.com/prism3d-app/prism3d.git",
         }
         script = ["bash", "-e", "-c", tasks["selection"]["run"]]
         run(script, cwd=checkout, env=settings, capture=True)

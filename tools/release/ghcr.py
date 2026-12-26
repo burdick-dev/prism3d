@@ -31,7 +31,7 @@ class Reason(enum.Enum):
     """Why a release step refused to go on."""
 
     MISSING_CONTEXT = "The GitHub Actions context for this run is missing"
-    WRONG_REPOSITORY = "Only burdick-dev/prism3d publishes"
+    WRONG_REPOSITORY = f"Only {REPOSITORY} publishes"
     PUBLISHING_DISABLED = "Publishing is disabled"
     NOT_A_NEW_PROTECTED_TAG = "Expected the push that created a protected tag"
     BAD_COMMIT = "Expected a full commit SHA"

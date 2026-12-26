@@ -53,7 +53,7 @@ class Evidence(unittest.TestCase):
         self.paper = self.root / "after/fleet/desktop-light"
         self.run_info: Document = {
             "RunID": PR.run_id,
-            "RepositorySlug": "burdick-dev/prism3d",
+            "RepositorySlug": "prism3d-app/prism3d",
             "DefinitionPath": ".rwx/benchmark.yml",
             "Trigger": "github.pull_request",
             "CommitSha": PR.head,
@@ -130,7 +130,7 @@ class Evidence(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, CONFIG))
         self.enterContext(patch.object(anthropic, "runner_token", return_value="runner.token.1"))
         self.enterContext(patch.object(https, "send", return_value=b'{"access_token": "fixture"}'))
-        node = {"number": 42, "repository": {"nameWithOwner": "burdick-dev/prism3d"}}
+        node = {"number": 42, "repository": {"nameWithOwner": "prism3d-app/prism3d"}}
         pull = {"body": "Layout", "closingIssuesReferences": {"totalCount": 1, "nodes": [node]}}
         self.enterContext(patch.object(github, "linked", return_value=pull))
         post = self.enterContext(patch.object(anthropic, "post"))

@@ -176,11 +176,11 @@ for (const width of [1440, 390]) {
     const article = main.getByRole("article");
     await expect(article.getByRole("link", { name: "Prism3D repository", exact: true })).toHaveAttribute(
       "href",
-      "https://github.com/burdick-dev/prism3d",
+      "https://github.com/prism3d-app/prism3d",
     );
     await expect(article.getByRole("link", { name: "Prism3D README", exact: true })).toHaveAttribute(
       "href",
-      "https://github.com/burdick-dev/prism3d",
+      "https://github.com/prism3d-app/prism3d",
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect([...origins]).toEqual([baseURL]);

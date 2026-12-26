@@ -44,4 +44,4 @@ If the problem persists, prepare a public report. Complete the three required fi
 > [!WARNING]
 > Keep access codes, keys, tokens, passwords, private addresses and personal details out of the report. Don’t attach workshop data, raw logs or unredacted screenshots.
 
-Open the [GitHub issue chooser](https://github.com/burdick-dev/prism3d/issues/new/choose) and select **Bug**.
+Open the [GitHub issue chooser](https://github.com/prism3d-app/prism3d/issues/new/choose) and select **Bug**.

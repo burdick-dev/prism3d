@@ -18,9 +18,9 @@ result is `{}`. Never substitute an empty file for missing history.
 - `verified-apps.json` must cover exactly the `updated` products explicitly listing
   `home-assistant` in `distributions`. Each record has `distribution` set to
   `home-assistant`, `verified` set to `true`, the product's `sha` and `version`,
-  its dedicated untagged `image` repository under `ghcr.io/burdick-dev/`, the
+  its dedicated untagged `image` repository under `ghcr.io/prism3d-app/`, the
   `digest` recorded for `image:version` in that product's `oci`, and `url` set to
-  `https://github.com/burdick-dev/prism3d/releases/tag/v{version}`.
+  `https://github.com/prism3d-app/prism3d/releases/tag/v{version}`.
 - The snapshot uses the same shape. Only `image`, `version` and `url` are App
   config fields. Supervisor [pulls the version tag](https://developers.home-assistant.io/docs/apps/publishing);
   keep the digest for verification. Do not retag. Unselected Apps retain their

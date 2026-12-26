@@ -101,14 +101,22 @@ test.each([
   expect(only(body)).toContainEqual(expect.objectContaining(problem));
 });
 
-test.each([
-  "https://github.com/burdick-dev/prism3d/blob/main/deploy/alpha/README.md",
-  "https://github.com/burdick-dev/prism3d/tree/main/docs",
-  "https://raw.githubusercontent.com/burdick-dev/prism3d/main/compose.yaml",
-  "HTTPS://github.com:443/burdick-dev/prism3d/blob/main/README.md",
-])("a link to a file in this repository is rejected: %s", (url) => {
-  expect(only(`[x](${url})\n`)).toEqual([{ code: "repository-link", url, line: 5 }]);
-});
+for (const owner of ["prism3d-app", "burdick-dev"]) {
+  test.each([
+    `https://github.com/${owner}/prism3d/blob/main/deploy/alpha/README.md`,
+    `https://github.com/${owner}/prism3d/tree/main/docs`,
+    `http://www.github.com/${owner}/prism3d/raw/main/LICENSE`,
+    `https://raw.githubusercontent.com/${owner}/prism3d/main/compose.yaml`,
+    `HTTPS://github.com:443/${owner.toUpperCase()}/prism3d/blob/main/README.md`,
+  ])("a link to a file in this repository is rejected: %s", (url) => {
+    expect(only(`[x](${url})\n`)).toEqual([{ code: "repository-link", url, line: 5 }]);
+  });
+
+  test(`the ${owner} repository and its issues can be linked`, () => {
+    const root = `https://github.com/${owner}/prism3d`;
+    expect(only(`[a](${root}) [b](${root}/issues/new)\n`)).toEqual([]);
+  });
+}
 
 test("a word split by styling or a line break reads as written in search", () => {
   expect(converted("print**er**  \nnext\nline\n").text).toBe("printer next line");
@@ -116,11 +124,6 @@ test("a word split by styling or a line break reads as written in search", () =>
 
 test("an address's scheme is read in any case", () => {
   expect(only("[a](HTTPS://example.com)\n")).toEqual([]);
-});
-
-test("the repository and its issues can be linked", () => {
-  const body = "[a](https://github.com/burdick-dev/prism3d) [b](https://github.com/burdick-dev/prism3d/issues/new)\n";
-  expect(only(body)).toEqual([]);
 });
 
 test("two headings that would share an anchor are rejected", () => {

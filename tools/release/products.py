@@ -4,8 +4,9 @@ from dataclasses import dataclass
 
 from tools.process import ToolError
 
-REPOSITORY = "burdick-dev/prism3d"
-REGISTRY = "ghcr.io/burdick-dev"
+OWNER = "prism3d-app"
+REPOSITORY = f"{OWNER}/prism3d"
+REGISTRY = f"ghcr.io/{OWNER}"
 SOURCE = f"https://github.com/{REPOSITORY}"
 
 

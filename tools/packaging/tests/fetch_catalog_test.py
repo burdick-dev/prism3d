@@ -170,7 +170,7 @@ class FetchCatalog(unittest.TestCase):
         tagged, _, digest = reference.partition("@")
         repository, _, version = tagged.rpartition(":")
         algorithm, _, value = digest.partition(":")
-        self.assertEqual(repository, "ghcr.io/burdick-dev/filament-catalog")
+        self.assertEqual(repository, "ghcr.io/prism3d-app/filament-catalog")
         self.assertTrue(all(part.isdecimal() for part in version.split(".")), version)
         self.assertEqual((algorithm, len(value)), ("sha256", 64))
         self.assertEqual(f"{int(value, 16):064x}", value)

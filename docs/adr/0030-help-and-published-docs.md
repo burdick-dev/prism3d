@@ -180,7 +180,7 @@ Review rejects a help page under `docs/`, an address written in place of a help 
 
 ## More Information
 
-- [#811](https://github.com/burdick-dev/prism3d/issues/811) is the epic. [#813](https://github.com/burdick-dev/prism3d/issues/813) builds Help, [#814](https://github.com/burdick-dev/prism3d/issues/814) the site, and [#816](https://github.com/burdick-dev/prism3d/issues/816) writes the pages.
+- [#811](https://github.com/prism3d-app/prism3d/issues/811) is the epic. [#813](https://github.com/prism3d-app/prism3d/issues/813) builds Help, [#814](https://github.com/prism3d-app/prism3d/issues/814) the site, and [#816](https://github.com/prism3d-app/prism3d/issues/816) writes the pages.
 - Look again when slicing arrives: the parameter reference and its short descriptions are to be generated from the parameter definitions, and the panel will sit beside a dense list.
 - Translations and versioned public docs are not decided here.
 

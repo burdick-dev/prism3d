@@ -3,7 +3,7 @@ use serde_json::{Value, json, to_vec};
 
 const FIRST: &str = "2027.1.0-alpha.1";
 const NEXT: &str = "2027.1.0-alpha.10";
-const SITE: &str = "https://github.com/burdick-dev/prism3d/releases";
+const SITE: &str = "https://github.com/prism3d-app/prism3d/releases";
 
 fn checksum(bytes: &[u8]) -> String {
     let mut hash = String::from("sha256:");
@@ -39,7 +39,7 @@ fn package(name: &str, version: &str, images: &[&str]) -> Value {
         .copied()
         .chain([format!("charts/{name}").as_str()])
     {
-        let key = format!("ghcr.io/burdick-dev/{image}:{version}");
+        let key = format!("ghcr.io/prism3d-app/{image}:{version}");
         package["oci"][&key] = json!(checksum(key.as_bytes()));
     }
     package
@@ -105,6 +105,23 @@ fn workshop(items: &[Value], installed: &str) -> Result<Option<Update>, Invalid>
 }
 
 #[test]
+fn only_the_pre_transfer_matrix_can_name_the_former_owner() {
+    let published = "2026.12.0-alpha.1";
+    let original = |version| {
+        let text = matrix(version, "alpha")
+            .to_string()
+            .replace("prism3d-app", "burdick-dev");
+        release(serde_json::from_str(&text).unwrap())
+    };
+    let update = workshop(&[original(published)], LEGACY).unwrap().unwrap();
+    assert_eq!(update.notes, format!("{SITE}/tag/v{published}"));
+    assert!(matches!(
+        workshop(&[original(NEXT)], LEGACY),
+        Err(Invalid::Package)
+    ));
+}
+
+#[test]
 fn only_public_versions_with_canonical_digits_can_be_checked() {
     for valid in ["0.1.0-alpha.1", "2026.12.0", "2027.1.1-beta.3", FIRST] {
         assert!(supported(valid));
@@ -153,7 +170,7 @@ fn skipped_workshop_uses_its_original_notes_and_full_fresh_install_guidance() {
         serde_json::to_value(notice).unwrap(),
         json!({
             "version":"2027.1.0-alpha.1",
-            "notes":"https://github.com/burdick-dev/prism3d/releases/tag/v2027.1.0-alpha.1",
+            "notes":"https://github.com/prism3d-app/prism3d/releases/tag/v2027.1.0-alpha.1",
             "upgrade":guidance,
         })
     );

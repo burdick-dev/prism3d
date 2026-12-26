@@ -37,7 +37,7 @@ A release is the host plus a chosen set of apps ([ADR 0010](0010-running-service
 | **Projects by Prism3D** | Projects, Settings, Help | Files kept together across their life, from CAD source to sliced file, with discovery and import |
 | **Prism3D** | Printers, Filament, Projects, Production, Automations, Settings, Help | The full workshop |
 
-[Automations](0010-running-services.md#user-defined-automations) ships in Milestone 1. Its availability in the three standalone releases is still to be specified under [#585](https://github.com/burdick-dev/prism3d/issues/585). Built-in behavior such as automatic drying in standalone Filament does not depend on the editor.
+[Automations](0010-running-services.md#user-defined-automations) ships in Milestone 1. Its availability in the three standalone releases is still to be specified under [#585](https://github.com/prism3d-app/prism3d/issues/585). Built-in behavior such as automatic drying in standalone Filament does not depend on the editor.
 
 Every release includes the host, which supplies sign-in, shared configuration and the shell, and the Settings app, which shows the sections its installed apps contribute. The two are different things: the host holds configuration and each service stores what it acts on ([ADR 0011](0011-settings.md)), while Settings is only the screens that edit it. Production is only in Prism3D, because it needs both Projects and Printers.
 
@@ -73,7 +73,7 @@ The host coordinates a recovery point across the installed modules. Each owner p
 
 Publish a versioned manifest only when the set is ready. Identify the release, snapshot ID, included modules, schema versions, database images, managed file versions and integrity checks. List any external data and deployment keys the operator must preserve separately, not secret values. Protect snapshot access like the underlying private data. A failed or interrupted capture must not appear ready.
 
-Document and test recovery into a fresh installation using external tools and the matching keys and files ([#544](https://github.com/burdick-dev/prism3d/issues/544)). If one owner is restored to a different point, [reconcile gaps](0010-running-services.md#when-an-app-is-absent-or-restored) rather than assuming the stores agree. Never replay an equipment command or start a second machine-session owner to verify recovery.
+Document and test recovery into a fresh installation using external tools and the matching keys and files ([#544](https://github.com/prism3d-app/prism3d/issues/544)). If one owner is restored to a different point, [reconcile gaps](0010-running-services.md#when-an-app-is-absent-or-restored) rather than assuming the stores agree. Never replay an equipment command or start a second machine-session owner to verify recovery.
 
 ### Consequences
 
@@ -111,7 +111,7 @@ Check clean install, upgrade, restore and the applicable access boundary for eac
 
 ## More Information
 
-[#16](https://github.com/burdick-dev/prism3d/issues/16) covers Compose and Helm for the workshop and Filament. [#478](https://github.com/burdick-dev/prism3d/issues/478) covers standalone Filament, including its Home Assistant App. The [full workshop App](https://github.com/burdick-dev/prism3d/issues/499) and [Projects distributions](https://github.com/burdick-dev/prism3d/issues/500) are independent deliverables. [#567](https://github.com/burdick-dev/prism3d/issues/567) covers Printers by Prism3D.
+[#16](https://github.com/prism3d-app/prism3d/issues/16) covers Compose and Helm for the workshop and Filament. [#478](https://github.com/prism3d-app/prism3d/issues/478) covers standalone Filament, including its Home Assistant App. The [full workshop App](https://github.com/prism3d-app/prism3d/issues/499) and [Projects distributions](https://github.com/prism3d-app/prism3d/issues/500) are independent deliverables. [#567](https://github.com/prism3d-app/prism3d/issues/567) covers Printers by Prism3D.
 
 ## Amendments
 
@@ -119,7 +119,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~None.~~
 
-**[#539](https://github.com/burdick-dev/prism3d/issues/539):**
+**[#539](https://github.com/prism3d-app/prism3d/issues/539):**
 ~~Today standalone Filament still refuses to switch to bundled migrations in place ([ADR 0015](0015-filament-service-process.md)).~~
 Standalone, bundled and Supervisor ingress Filament use one fresh inventory
 baseline. The Host database owns sign-in in each release. This does not turn

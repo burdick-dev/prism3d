@@ -5,20 +5,20 @@
     "workshop": {
       "version": "2027.1.0-beta.1",
       "file": "compose.yaml",
-      "compose": "services:\n  app:\n    image: ghcr.io/burdick-dev/prism3d:2027.1.0-beta.1\n",
+      "compose": "services:\n  app:\n    image: ghcr.io/prism3d-app/prism3d:2027.1.0-beta.1\n",
       "requirements": "Requirements for the Workshop fixture",
-      "start": "# https://github.com/burdick-dev/prism3d/releases/download/v2027.1.0-beta.1/prism3d-compose-2027.1.0-beta.1.tar.gz\n",
+      "start": "# https://github.com/prism3d-app/prism3d/releases/download/v2027.1.0-beta.1/prism3d-compose-2027.1.0-beta.1.tar.gz\n",
       "open": "Open the Workshop fixture <locally>",
-      "helm": "# oci://ghcr.io/burdick-dev/charts/prism3d --version 2027.1.0-beta.1\n"
+      "helm": "# oci://ghcr.io/prism3d-app/charts/prism3d --version 2027.1.0-beta.1\n"
     },
     "filament": {
       "version": "2027.1.0-beta.2",
       "file": "compose.filament.yaml",
-      "compose": "services:\n  app:\n    image: ghcr.io/burdick-dev/prism3d-filament:2027.1.0-beta.2\n",
+      "compose": "services:\n  app:\n    image: ghcr.io/prism3d-app/prism3d-filament:2027.1.0-beta.2\n",
       "requirements": "Requirements for the Filament fixture",
-      "start": "# https://github.com/burdick-dev/prism3d/releases/download/v2027.1.0-beta.2/filament-compose-2027.1.0-beta.2.tar.gz\n",
+      "start": "# https://github.com/prism3d-app/prism3d/releases/download/v2027.1.0-beta.2/filament-compose-2027.1.0-beta.2.tar.gz\n",
       "open": "Open the Filament fixture <locally>",
-      "helm": "# oci://ghcr.io/burdick-dev/charts/filament --version 2027.1.0-beta.2\n"
+      "helm": "# oci://ghcr.io/prism3d-app/charts/filament --version 2027.1.0-beta.2\n"
     }
   }
 }

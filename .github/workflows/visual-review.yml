@@ -16,7 +16,7 @@ permissions: {}
 jobs:
   discover:
     if: >-
-      github.repository == 'burdick-dev/prism3d' &&
+      github.repository == 'prism3d-app/prism3d' &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 3

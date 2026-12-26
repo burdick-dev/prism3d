@@ -75,7 +75,7 @@ Start with typed commands and snapshots over `postMessage`. Include identities w
 
 Prefer transferring a fresh canvas with `transferControlToOffscreen()` and drawing in the model worker when its render context is supported. The viewport owns DOM input, focus, sizing and the canvas lifetime. The worker owns the render target after transfer. Detach the target on teardown; attach a new canvas on remount or after a failed transfer that has already taken ownership. If direct rendering is unavailable, the smallest fallback is bounded draw data from the same worker and drawing on the main thread, not running the engine there. Use it only if a real workload fits that budget. Otherwise show preview unavailable without disabling unrelated controls. Do not silently upload a model or busy-loop retries if a local session fails.
 
-Publish the viewer once and place that tag through the manifest loader from Production (slicer and CAD), Projects and a printer plate preview. A placement supplies its own session and chooses which commands to expose; merely loading the viewer does not load a slicer or CAD kernel. Keep the provider optional in release sets that don't have it. [#557](https://github.com/burdick-dev/prism3d/issues/557) tests the seam with a stand-in worker, not a decision on the permanent publisher, engine, context type or binary format.
+Publish the viewer once and place that tag through the manifest loader from Production (slicer and CAD), Projects and a printer plate preview. A placement supplies its own session and chooses which commands to expose; merely loading the viewer does not load a slicer or CAD kernel. Keep the provider optional in release sets that don't have it. [#557](https://github.com/prism3d-app/prism3d/issues/557) tests the seam with a stand-in worker, not a decision on the permanent publisher, engine, context type or binary format.
 
 ### Composing the slicer's pickers
 
@@ -96,11 +96,11 @@ Review rejects an import across app folders, a copy of another app's element, a 
 
 Review also rejects a second UI framework, Bun's bundler in place of Vite, a second Filament page inside the shell, or an app that draws its own sign-in or frame.
 
-[#550](https://github.com/burdick-dev/prism3d/issues/550) defines the build and manifest contract and bare host. Fail the build on duplicate or wrongly prefixed tags and on a second copy of Lit or the runtime. [#553](https://github.com/burdick-dev/prism3d/issues/553) integrates the shell document and import map with the release host and proxy.
+[#550](https://github.com/prism3d-app/prism3d/issues/550) defines the build and manifest contract and bare host. Fail the build on duplicate or wrongly prefixed tags and on a second copy of Lit or the runtime. [#553](https://github.com/prism3d-app/prism3d/issues/553) integrates the shell document and import map with the release host and proxy.
 
-[#552](https://github.com/burdick-dev/prism3d/issues/552) proves the spool and printer card together, including Filament not installed, an installed app failing to load, and recovery after reload. Measure startup, first screen on a phone and telemetry updates. Keep the behavior asserted by existing component and browser tests.
+[#552](https://github.com/prism3d-app/prism3d/issues/552) proves the spool and printer card together, including Filament not installed, an installed app failing to load, and recovery after reload. Measure startup, first screen on a phone and telemetry updates. Keep the behavior asserted by existing component and browser tests.
 
-[#557](https://github.com/burdick-dev/prism3d/issues/557) uses two separately built app layouts and the same published viewer with no release shell. The [local browser proof](../../e2e/fixtures/viewport/README.md) records what Chromium exercised and what it did not establish. The fixtures have no release entry. Under [#558](https://github.com/burdick-dev/prism3d/issues/558), retire them once real app suites cover the same publication, command/subscription, rendering and failure behavior; keep that coverage rather than a demo.
+[#557](https://github.com/prism3d-app/prism3d/issues/557) uses two separately built app layouts and the same published viewer with no release shell. The [local browser proof](../../e2e/fixtures/viewport/README.md) records what Chromium exercised and what it did not establish. The fixtures have no release entry. Under [#558](https://github.com/prism3d-app/prism3d/issues/558), retire them once real app suites cover the same publication, command/subscription, rendering and failure behavior; keep that coverage rather than a demo.
 
 ## Pros and Cons of the Options
 
@@ -157,7 +157,7 @@ Where **My Designs** belongs, the private list Workspace opens, is not decided. 
 
 Keep the canonical short routes (`/library`, `/library/discover`, `/library/import`, `/library/{id}` and `/workspace`), the legacy `/projects` aliases, and their labels until an approved design changes them. Today the proxy sends all of them, and `/api/projects/`, to the `project-service`. Keep the same [profile check and sign-in return](0015-filament-service-process.md) when the host serves the HTML. Do not add another top-level path for these pages. Do not redirect the old Discover entry point to the Library default.
 
-Workspace is not Production's screen. `/workspace` opens My Designs and stays a Projects page. The approved design shows the Production Queue beside it when that workflow is available, and that placement stays until a design changes it. Who owns the queue's data is a boundary, not a change to the navigation. Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here ([#569](https://github.com/burdick-dev/prism3d/issues/569), [#572](https://github.com/burdick-dev/prism3d/issues/572)). Preserve deep links on direct loads and history navigation; the [navigation rules](../design/projects.md#library-and-workspace) specify their destinations.
+Workspace is not Production's screen. `/workspace` opens My Designs and stays a Projects page. The approved design shows the Production Queue beside it when that workflow is available, and that placement stays until a design changes it. Who owns the queue's data is a boundary, not a change to the navigation. Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here ([#569](https://github.com/prism3d-app/prism3d/issues/569), [#572](https://github.com/prism3d-app/prism3d/issues/572)). Preserve deep links on direct loads and history navigation; the [navigation rules](../design/projects.md#library-and-workspace) specify their destinations.
 
 A structural refactor that changes no screen needs no Figma work. A change to the navigation, or to what a screen shows, goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
 
@@ -169,7 +169,7 @@ Projects by Prism3D does not depend on Printers, Filament or Production. The sha
 
 ~~Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here.~~
 
-[#572](https://github.com/burdick-dev/prism3d/issues/572) publishes a [Production placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/production`. The Host lists it after Workspace and admits the page under `ViewProduction` (signed-in Member or Admin). It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
+[#572](https://github.com/prism3d-app/prism3d/issues/572) publishes a [Production placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/production`. The Host lists it after Workspace and admits the page under `ViewProduction` (signed-in Member or Admin). It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
 
 ### One slicer interface, two execution locations
 
@@ -177,4 +177,4 @@ Projects by Prism3D does not depend on Printers, Filament or Production. The sha
 
 ~~WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker.~~
 
-The first slicing engine runs as a server job managed by Production ([#32](https://github.com/burdick-dev/prism3d/issues/32)), not by Projects. A later browser engine runs in a WebAssembly worker behind the same interface ([#364](https://github.com/burdick-dev/prism3d/issues/364)). Both use the same preparation and review UI. A local failure is not consent to upload the input to the server. The browser CAD kernel still runs in a worker. Neither engine is the page.
+The first slicing engine runs as a server job managed by Production ([#32](https://github.com/prism3d-app/prism3d/issues/32)), not by Projects. A later browser engine runs in a WebAssembly worker behind the same interface ([#364](https://github.com/prism3d-app/prism3d/issues/364)). Both use the same preparation and review UI. A local failure is not consent to upload the input to the server. The browser CAD kernel still runs in a worker. Neither engine is the page.

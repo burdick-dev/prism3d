@@ -17,7 +17,7 @@ from tools.release import package_alpha, products
 from tools.release.package_alpha import BUNDLES, PackagingError, Problem, Reason
 
 VERSION = "2026.12.3-alpha.12"
-IMAGE = "ghcr.io/burdick-dev/prism3d"
+IMAGE = "ghcr.io/prism3d-app/prism3d"
 BUNDLE = Path("/bundle")
 
 
@@ -407,7 +407,7 @@ class Downloads(unittest.TestCase):
                 self.assertEqual(chart["version"], VERSION)
                 self.assertEqual(chart["appVersion"], VERSION)
                 self.assertEqual(
-                    chart["annotations"]["org.opencontainers.image.source"], "https://github.com/burdick-dev/prism3d"
+                    chart["annotations"]["org.opencontainers.image.source"], "https://github.com/prism3d-app/prism3d"
                 )
 
     def test_each_compose_download_carries_only_its_own_files_owned_by_nobody(self) -> None:

@@ -24,14 +24,14 @@ function text(fields: Record<string, unknown>, key: string) {
 function checkReferences(guide: Guide, chart: string) {
   const { version, start, helm, compose } = guide;
   const archive = `${chart}-compose-${version}.tar.gz`;
-  const download = `https://github.com/burdick-dev/prism3d/releases/download/v${version}/${archive}`;
+  const download = `https://github.com/prism3d-app/prism3d/releases/download/v${version}/${archive}`;
   const image = chart === "prism3d" ? chart : `prism3d-${chart}`;
   const words = helm.split(/[\s"']+/);
   if (
     !start.includes(download) ||
-    !words.includes(`oci://ghcr.io/burdick-dev/charts/${chart}`) ||
+    !words.includes(`oci://ghcr.io/prism3d-app/charts/${chart}`) ||
     words[words.indexOf("--version") + 1] !== version ||
-    !compose.split(/[\s"']+/).includes(`ghcr.io/burdick-dev/${image}:${version}`)
+    !compose.split(/[\s"']+/).includes(`ghcr.io/prism3d-app/${image}:${version}`)
   ) {
     throw new Error(`Inconsistent package references for ${chart}`);
   }

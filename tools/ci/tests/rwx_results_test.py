@@ -160,7 +160,7 @@ class FrameworkResults(unittest.TestCase):
 
         def captain(command: list[str], *, cwd: Path, env: dict[str, str], check: bool) -> CompletedProcess[str]:
             self.assertFalse(check)
-            self.assertEqual(env["RWX_GIT_REPOSITORY_NAME"], "burdick-dev/prism3d")
+            self.assertEqual(env["RWX_GIT_REPOSITORY_NAME"], "prism3d-app/prism3d")
             self.assertEqual(env["RWX_GIT_REF"], "refs/heads/ci/example")
             self.assertEqual(env["RWX_GIT_COMMIT_SHA"], "a" * 40)
             self.assertEqual(cwd, directory)

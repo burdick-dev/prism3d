@@ -1,4 +1,4 @@
-//! A filament's type, as the catalog places it (burdick-dev/prism3d-filament-catalog#49): a base
+//! A filament's type, as the catalog places it (prism3d-app/prism3d-filament-catalog#49): a base
 //! material plus the one printing trait that changes how it prints most, such as PLA-CF, with the
 //! type's default and usual range for each setting, so a setting the filament lacks can be filled
 //! with the type's default, and a maker's value far from the usual range can be marked.

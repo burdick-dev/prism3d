@@ -12,7 +12,7 @@ printers-readings .printers-readings-duct-label {
 printers-readings .printers-readings-duct-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6);
+  gap: var(--space-4);
 }
 
 printers-readings .printers-readings-duct-option {
@@ -21,7 +21,7 @@ printers-readings .printers-readings-duct-option {
   gap: var(--space-6);
   padding: var(--space-8) var(--space-10);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--muted);
   font: var(--type-secondary);

@@ -103,10 +103,8 @@ def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def assessment(item: dict[str, Any]) -> Assessment:
-    if item.keys() != {"id", "advice", "summary"}:
-        raise ValueError
-    advice = CHOICES.get(item["advice"])
-    if not advice:
+    advice = CHOICES.get(item.get("advice", ""))
+    if not advice or item.keys() != {"id", "advice", "summary"}:
         raise ValueError
     summary = item["summary"].strip()
     if advice is Advice.UNAVAILABLE:

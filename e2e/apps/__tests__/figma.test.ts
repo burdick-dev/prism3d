@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compare, reportedValue } from "../figma/compare";
+import { compare, components, reportedValue } from "../figma/compare";
 
 const box = {
   fill: null,
@@ -40,6 +40,18 @@ test("even one changed side, gap or corner fails for bound and exceptional sizes
     { property: "padding", design: "10px 14px 10px 14px", actual: "10px 16px 10px 14px" },
     { property: "gap", design: "1px 1px", actual: "1px 2px" },
   ]);
+});
+
+test.each(["Checkbox", "Fleet status"])("every %s label rejects unbound type", (name) => {
+  const variants = components[name];
+  if (!variants) throw new Error(`Missing ${name}`);
+  for (const [variant, parts] of Object.entries(variants)) {
+    const label = parts["label"];
+    if (!label) throw new Error(`Missing ${name} ${variant} label`);
+    const differences = compare(label, { ...actual, text: "unbound" });
+    const text = differences.find(({ property }) => property === "text");
+    expect(text?.actual, variant).toBe("unbound");
+  }
 });
 
 test("only the failed dimension's display value loses platform-specific glyph rounding", () => {

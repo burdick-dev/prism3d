@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { places } from "../../../apps/filament/web/src/places/__tests__/answers";
 import { verifyBudget } from "../figma/check";
-import { checkControls } from "../figma/controls";
+import { checkControls, pointerStates } from "../figma/controls";
 import { emptyStock, fixture, json } from "./api";
 
 test("empty inventory links to the catalog with a Figma chip", async ({ context, page }) => {
@@ -10,6 +10,30 @@ test("empty inventory links to the catalog with a Figma chip", async ({ context,
   await checkControls(page, "filament-my-spools", {
     chip: [page.getByRole("link", { name: "Find a filament in the catalog to add one" })],
   });
+});
+
+test("an interrupted press releases the pointer without submitting or toggling the place form", async ({
+  context,
+  page,
+}) => {
+  await fixture(context, { "GET /api/filament/places": json(places) });
+  await page.goto("/filament/places");
+  await page.getByRole("button", { name: "Add a place" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a place" });
+  const submit = dialog.getByRole("button", { name: "Add place" });
+  const checkbox = dialog.getByRole("checkbox", { name: "Divide into columns and rows" });
+  const failure = new Error("Interrupted measurement");
+  for (const control of [submit, checkbox, dialog.getByRole("textbox", { name: "Name" })]) {
+    await expect(
+      pointerStates(control, async (state) => {
+        if (state === "pressed") throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(await control.evaluate((node) => node.matches(":hover, :active"))).toBe(false);
+  }
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.click();
+  await expect(checkbox).toBeChecked();
 });
 
 test("Filament place controls match the Figma components", async ({ context, page }) => {

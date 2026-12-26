@@ -114,8 +114,8 @@ Padding is top, right, bottom, left. The `sizes` table gives the pixels observed
 variables. Each name and value must match the committed token export. Numbers are unbound values, including the
 1px gap on small detail tiles. The 14px Mode inset inside East's duct control is outside the
 card surface. A numeric dimension is fixed; `HUG` and `FILL` are not. A null paint means none.
-`text: null` means Figma assigned no style (Checkbox and selected Fleet status labels); do not
-guess a token from the displayed font. Text here hugs its content. Focus rings use the
+`text: null` means Figma assigned no style; do not guess a token from the displayed font.
+Text here hugs its content. Focus rings use the
 outline's stroke, thickness and distance from the control.
 
 ```js

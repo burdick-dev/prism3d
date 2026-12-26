@@ -47,8 +47,7 @@ filament-place-detail .filament-place-detail-search {
   letter-spacing: normal;
   text-transform: none;
 }
-filament-place-detail .filament-place-detail-place-fields,
-filament-place-detail .filament-place-detail-place-check {
+filament-place-detail .filament-place-detail-place-fields {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -60,12 +59,6 @@ filament-place-detail .filament-place-detail-actions-end {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-8);
-}
-filament-place-detail .filament-place-detail-place-checkbox {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--ink);
 }
 @media (max-width: 719px) {
   filament-place-detail .filament-place-detail-header-note {

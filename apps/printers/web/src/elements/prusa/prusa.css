@@ -143,20 +143,6 @@ printers-prusa .printers-prusa-form {
   gap: var(--space-16);
 }
 
-printers-prusa .printers-prusa-checkbox {
-  display: flex;
-  gap: var(--space-8);
-  align-items: center;
-}
-
-printers-prusa .printers-prusa-toggle {
-  appearance: auto;
-  width: 1.25rem;
-  height: 1.25rem;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
 printers-prusa .printers-prusa-link {
   justify-self: start;
 }

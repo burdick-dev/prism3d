@@ -55,10 +55,8 @@ export class AssignmentConfirmation {
   }
 
   private linkField(scope: string) {
-    return html`<label class="${scope}-place-check place-check">
-      <input type="checkbox" class=${`${scope}-place-checkbox`} .checked=${this.link} ?disabled=${this.task.busy} @change=${(
-        event: Event,
-      ) => {
+    return html`<label class="checkbox">
+      <input type="checkbox" .checked=${this.link} ?disabled=${this.task.busy} @change=${(event: Event) => {
         if (event.target instanceof HTMLInputElement) this.link = event.target.checked;
         this.update();
       }} />

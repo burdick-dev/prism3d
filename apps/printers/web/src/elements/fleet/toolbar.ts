@@ -140,7 +140,7 @@ function controls({ view, results, hidden, change }: Toolbar) {
     ${printing ? sort(view.printOrder, change) : nothing}
     ${
       all
-        ? html`<label class="toggle printers-fleet-toggle"><input type="checkbox" .checked=${live(view.hideOffline)}
+        ? html`<label class="checkbox printers-fleet-toggle"><input type="checkbox" .checked=${live(view.hideOffline)}
       @change=${(event: Event) => {
         if (event.currentTarget instanceof HTMLInputElement) change({ hideOffline: event.currentTarget.checked });
       }}>Hide offline</label>`

@@ -99,8 +99,8 @@ function buddyField({ id, printer, draft, busy, patch }: EditView) {
 function snapshotField({ id, printer, draft, busy, patch }: EditView) {
   if (typeof printer.cloud_snapshots !== "boolean") return nothing;
   return html`
-    <label class="printers-prusa-checkbox">
-      <input type="checkbox" class="printers-prusa-toggle" ?disabled=${busy}
+    <label class="checkbox">
+      <input type="checkbox" ?disabled=${busy}
         .checked=${live(draft.snapshots ?? printer.cloud_snapshots)} aria-describedby=${`${id}-photo-hint`}
         @change=${(event: Event) => patch({ snapshots: input(event)?.checked })}>
       Prusa Connect snapshots

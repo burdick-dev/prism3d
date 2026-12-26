@@ -220,9 +220,10 @@ values as applicable. These states check appearance, not permission or interacti
 | [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, member grants, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
 
 This samples each control, not every place an app uses it. Production has no controls. Compact
-printer cards have no summary readings, so neither summary tile is mapped. The browser owns a
-native checkbox's tick. An input with no wrapping label has no group to measure; an ARIA name
-alone has no text layer. These parts are reported, not replaced by test markup.
+printer cards have no summary readings, so neither summary tile is mapped. The suite measures
+the checked tick's size and paint; in forced colors the browser draws the native checkbox
+instead. An input with no wrapping label has no group to measure; an ARIA name alone has no text
+layer. Missing parts are reported, not replaced by test markup.
 
 Only in the isolated test document, the suite requests reduced motion, disables animations and
 transitions, waits for bundled Figtree and sets `text-rendering: geometricPrecision` on elements

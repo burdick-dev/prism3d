@@ -18,6 +18,8 @@ test("capture the fleet with a printing and an idle card", async ({ page }, info
   }
   await expect(printing.getByRole("progressbar", { name: "Job progress" })).toBeVisible();
   await expect(printing.getByRole("button", { name: "Pause" })).toBeVisible();
+  const hideOffline = page.getByRole("checkbox", { name: "Hide offline" });
+  await hideOffline.check();
   const root = "apps/printers/web/src/elements";
   const sources = [`${root}/card/card.ts`, `${root}/card/card.css`, "shared/web/document.css"];
   await capture(page, info, "fleet", {
@@ -30,6 +32,15 @@ test("capture the fleet with a printing and an idle card", async ({ page }, info
     search: {
       locator: page.getByRole("textbox", { name: "Find a printer" }),
       sources: [`${root}/fleet/toolbar.ts`, `${root}/fleet/fleet.css`],
+    },
+    "hide-offline": {
+      locator: hideOffline,
+      sources: [
+        `${root}/fleet/toolbar.ts`,
+        "shared/web/document.css",
+        "shared/web/checkbox.css",
+        "shared/web/checkbox-tick.svg",
+      ],
     },
   });
 });

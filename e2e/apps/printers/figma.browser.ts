@@ -103,11 +103,22 @@ for (const [layout, width] of [
 
 test("fleet search and visibility controls use the workshop styles", async ({ page }) => {
   await openFleet(page);
-  // Hide offline keeps the native checkbox; search supplies the fleet's own field spacing and border.
+  // Hide offline uses the shared checkbox; search supplies the fleet's own field spacing and border.
   await checkControls(page, "printers-fleet", {
     checkbox: page.getByRole("checkbox", { name: "Hide offline" }),
     field: page.getByRole("textbox", { name: "Find a printer" }),
   });
+});
+
+test("forced colors leave the fleet checkbox's appearance to Chromium", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await openFleet(page);
+  const checkbox = page.getByRole("checkbox", { name: "Hide offline" });
+  await expect(checkbox).toHaveCSS("appearance", "auto");
+  await checkbox.press("Space");
+  await expect(checkbox).toBeChecked();
+  await checkbox.press("Space");
+  await expect(checkbox).not.toBeChecked();
 });
 
 test("camera preferences use the Printers toggle styles", async ({ page }) => {
@@ -157,7 +168,7 @@ test("Prusa Connect edits pair shared form controls with a larger snapshot check
   await office.getByRole("button", { name: "Actions for Office" }).click();
   await office.getByRole("button", { name: "Edit printer" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit printer" });
-  // Unlike the local editor, this dialog keeps the shared buttons and input but sizes and tints the checkbox.
+  // Prusa Connect uses the shared buttons and checkbox.
   await checkControls(page, "printers-prusa", {
     primary: dialog.getByRole("button", { name: "Save changes" }),
     secondary: dialog.getByRole("button", { name: "Cancel" }),

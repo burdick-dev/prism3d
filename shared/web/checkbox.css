@@ -1,0 +1,58 @@
+label.checkbox {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--ink);
+  font: var(--type-body);
+  /* The Figma label is Body's size and weight, but has automatic line height. */
+  line-height: initial;
+}
+
+label.checkbox:has(> input:disabled) {
+  color: var(--muted);
+}
+
+label.checkbox > input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+/* In forced colors, leave the box, tick and focus indicator to the browser. */
+@media (forced-colors: none) {
+  label.checkbox > input[type="checkbox"] {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--on-accent);
+  }
+
+  label.checkbox > input:checked {
+    border-width: 0;
+    background: var(--accent);
+  }
+
+  label.checkbox > input:disabled {
+    background: var(--sunken);
+    color: var(--muted);
+  }
+
+  label.checkbox > input:checked::after {
+    content: "";
+    width: var(--space-12);
+    height: var(--space-12);
+    background: currentColor;
+    mask: url("./checkbox-tick.svg") center / contain no-repeat;
+  }
+
+  label.checkbox > input:focus-visible {
+    outline: var(--space-2) solid var(--accent);
+    outline-offset: var(--space-2);
+  }
+}

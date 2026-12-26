@@ -91,6 +91,7 @@ function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, 
       fill: style.backgroundColor,
       strokes: [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor],
       widths: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+      mask: style.maskImage,
       outlineStyle: style.outlineStyle,
       ring: style.outlineColor,
       foreground: style.color,
@@ -105,23 +106,29 @@ function readStyles(target: HTMLElement | SVGElement, { css, second, part, tag, 
   }
 }
 
+function pseudoElement(part: string, tag: string) {
+  if (part === "knob") return tag === "printers-settings" ? "::before" : "::after";
+  return part === "tick" ? "::after" : null;
+}
+
 export async function measure(locator: Locator, part: string, tag: string) {
-  const pseudo = part === "knob" ? (tag === "printers-settings" ? "::before" : "::after") : null;
   const facts = await locator.evaluate(readStyles, {
     css,
     second,
     part,
     tag,
-    pseudo,
+    pseudo: pseudoElement(part, tag),
     useLabel: part === "controlLabel" || part === "group",
   });
   if (!facts) return null;
-  const { strokes, widths, outlineStyle, foreground, probed, original, gaps, ...geometry } = facts;
+  const { strokes, widths, outlineStyle, foreground, probed, original, gaps, mask, ...geometry } = facts;
+  // The tick is a stroke-shaped mask. Its background paints the stroke, not the empty area around it.
+  const maskedTick = part === "tick" && mask !== "none";
   return {
     ...geometry,
     gap: gaps.map(gap).join(" "),
-    fill: color(facts.fill),
-    stroke: stroke(strokes, widths),
+    fill: maskedTick ? "none" : color(facts.fill),
+    stroke: maskedTick ? color(facts.fill) : stroke(strokes, widths),
     ring: outlineStyle === "auto" ? "auto" : color(facts.ring),
     color: color(foreground),
     text: names.get(probed) ?? original,

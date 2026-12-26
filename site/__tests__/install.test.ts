@@ -104,6 +104,22 @@ test(
     const images = join(site, "dist/docs/help/start/images");
     expect(new Uint8Array(readFileSync(join(images, "spool.png")))).toEqual(image);
     expect(existsSync(join(images, "other.png"))).toBe(false);
+    // The Docs destination follows the first General article, even when its source file moves.
+    const output = join(site, "dist");
+    const home = "/docs/help/start/";
+    const alias = document.createElement("template");
+    alias.innerHTML = readFileSync(join(output, "docs/index.html"), "utf8");
+    expect(alias.content.querySelector('meta[http-equiv="refresh"]')?.getAttribute("content")).toBe(`0;url=${home}`);
+    const redirects = readFileSync(join(output, "_redirects"), "utf8").trim().split("\n");
+    expect(redirects.map((rule) => rule.split(/\s+/))).toEqual([
+      ["/docs", home, "302"],
+      ["/docs/", home, "302"],
+    ]);
+    const product = document.createElement("template");
+    product.innerHTML = readFileSync(join(output, "index.html"), "utf8");
+    for (const area of ["header", "dialog", ".hero", "footer"]) {
+      expect(product.content.querySelector(`${area} a[href="${home}"]`)).not.toBeNull();
+    }
   },
   BUILD_PAIR_TIMEOUT_MS,
 );

@@ -712,6 +712,73 @@ async fn missing_lineage(db: &Fixture) {
     );
 }
 
+async fn blocked_by(pool: &sqlx::PgPool, blocker: i32) -> i32 {
+    // Bound a broken test, not the ordering: PostgreSQL's wait graph is the barrier.
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+    tokio::time::timeout(LIMIT, async {
+        loop {
+            let waiting = sqlx::query_scalar(
+                "select pid from pg_stat_activity where datname = current_database()
+                 and $1 = any(pg_blocking_pids(pid))",
+            )
+            .bind(blocker)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+            if let Some(pid) = waiting {
+                return pid;
+            }
+        }
+    })
+    .await
+    .expect("expected a blocked database session")
+}
+
+#[tokio::test]
+async fn postgres_holds_lineage_through_measurement_commit() {
+    let db = test_support::postgres().await;
+    let owner = Observations::postgres(&db.url, history()).await.unwrap();
+    let s = series();
+    owner.activate(s.source, None, s.generation).await.unwrap();
+
+    // Submission checks lineage before updating the source. Hold the source
+    // so the write is paused between checking lineage and inserting its row.
+    let mut gate = db.pool.begin().await.unwrap();
+    let gate_pid =
+        sqlx::query_scalar("select pg_backend_pid() from observation_sources for update")
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+    let (grant, access) = bind_producer(s);
+    let writer = owner.writer(access);
+    let mut submission = writer.submit(&grant, reading(55, 25, 1.0));
+    let writer_pid = tokio::select! {
+        result = &mut submission => panic!("submission passed the source lock: {result:?}"),
+        pid = blocked_by(&db.pool, gate_pid) => pid,
+    };
+
+    let mut replacement = db.pool.acquire().await.unwrap();
+    let replacement_pid: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *replacement)
+        .await
+        .unwrap();
+    let rotate = sqlx::query("update observation_owner set timeline = installation")
+        .execute(&mut *replacement);
+    tokio::pin!(rotate);
+    tokio::select! {
+        result = &mut rotate => panic!("rotation passed an active writer: {result:?}"),
+        pid = blocked_by(&db.pool, writer_pid) => assert_eq!(pid, replacement_pid),
+    }
+    gate.commit().await.unwrap();
+    let (submitted, rotated) = tokio::join!(submission, rotate);
+    assert_eq!(submitted, Ok(WriteOutcome::Committed));
+    assert_eq!(rotated.unwrap().rows_affected(), 1);
+    assert_eq!(
+        writer.submit(&grant, reading(56, 26, 2.0)).await,
+        Err(WriteError::Unavailable)
+    );
+}
+
 macro_rules! both {
     ($test:ident, $sqlite:ident, $postgres:ident) => {
         #[tokio::test]

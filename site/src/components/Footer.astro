@@ -1,6 +1,7 @@
 ---
 import { groups } from "../catalog.ts";
 import { architecture, destinations } from "../developers.ts";
+import { preview } from "../preview.ts";
 import Brand from "./Brand.astro";
 
 const links = destinations.filter(({ href }) => href !== architecture.href);
@@ -9,6 +10,9 @@ const links = destinations.filter(({ href }) => href !== architecture.href);
   <div>
     <Brand />
     <p>Open source under AGPL-3.0.</p>
+    {preview && (
+      <p data-pagefind-ignore>Preview build <code>{preview.commit}</code> · <time datetime={preview.date}>{preview.date} UTC</time></p>
+    )}
   </div>
   <section>
     <h2 class="label">Docs</h2>

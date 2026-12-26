@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repository } from "../../shared/web/__tests__/help/fixtures.ts";
 import "../../shared/web/__tests__/setup.ts";
@@ -50,14 +50,21 @@ test("the default product marks every job, app and installation without offering
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 });
 
-test("the beta offers the site's install guide but keeps later features marked", () => {
+function build(env: Record<string, string>, expectedExitCode = 0) {
   const directory = join(repository({}), "dist");
   const result = Bun.spawnSync(["node", "node_modules/astro/bin/astro.mjs", "build", "--outDir", directory], {
     cwd: site,
-    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", PRISM3D_SITE_STAGE: "beta" },
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", ...env },
   });
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  expect(result.exitCode, result.stderr.toString()).toBe(expectedExitCode);
+  return directory;
+}
+
+test("the beta offers the site's install guide but keeps later features marked", () => {
+  const directory = build({ PRISM3D_SITE_STAGE: "beta", CF_PAGES: "", PRISM3D_SITE_RELEASED: "true" });
   const product = page(directory);
+  expect(product.querySelector(".preview-banner, footer time")).toBeNull();
+  expect(existsSync(join(directory, "_headers"))).toBe(false);
   checkApps(product);
   expect(marked(product)).toEqual(["slice", "model", "production"]);
   for (const area of ["header", "dialog", ".hero", "#install"]) {
@@ -65,3 +72,38 @@ test("the beta offers the site's install guide but keeps later features marked",
   }
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 }, 60_000);
+
+test("a Pages build cannot silently lose its preview identity", () => {
+  const directory = build({ CF_PAGES: "1", CF_PAGES_COMMIT_SHA: "" }, 1);
+  expect(existsSync(join(directory, "index.html"))).toBe(false);
+}, 60_000);
+
+for (const stage of ["pre-beta", "beta"]) {
+  test(`the ${stage} Pages preview identifies the build without changing availability`, () => {
+    const released = stage === "pre-beta";
+    const directory = build({
+      CF_PAGES: "1",
+      CF_PAGES_COMMIT_SHA: `123abcd${"0".repeat(33)}`,
+      PRISM3D_SITE_STAGE: stage,
+      PRISM3D_SITE_RELEASED: String(released),
+    });
+    expect(
+      readFileSync(join(directory, "_headers"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.trim()),
+    ).toEqual(["/*", "X-Robots-Tag: noindex"]);
+    const product = page(directory);
+    expect(product.querySelector("header a[href='/docs/install/']") !== null).toBe(stage === "beta");
+    const date = product.querySelector("footer time")?.getAttribute("datetime") ?? "";
+    expect(new Date(date).toISOString().slice(0, 10)).toBe(date);
+    for (const path of ["/", "/docs/help/workshop/", "/developers/api/filament/listSpools/"]) {
+      const content = page(directory, path);
+      const banner = content.querySelector(".preview-banner");
+      expect(banner?.hasAttribute("data-pagefind-ignore")).toBe(true);
+      expect(banner?.querySelector("a")?.getAttribute("href")).toBe(released ? "https://prism3d.app/" : undefined);
+      expect(content.querySelector("footer code")?.textContent).toBe("123abcd");
+      expect(content.querySelector("footer time")?.getAttribute("datetime")).toBe(date);
+    }
+  }, 60_000);
+}

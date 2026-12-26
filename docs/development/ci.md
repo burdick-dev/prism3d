@@ -295,15 +295,15 @@ The build never queries GitHub. The page belongs to the site, not the installed 
 ### Owner opt-in: production
 
 [Publish release site](../../.github/workflows/site.yml) is **off by default**. Merging code
-doesn't provision Pages or deploy the site. The repository owner must approve and complete
+doesn't provision Pages or deploy the public site. The repository owner must approve and complete
 these steps before the first public release:
 
-1. Create a **Direct Upload** Cloudflare Pages project, production branch `main`, with no
-   automatic Git builds. Attach `prism3d.app` as its custom domain and verify DNS and TLS.
-   `main` here is the Pages production branch label, not a Git push trigger.
+1. Use the **Direct Upload** Cloudflare Pages project `prism3d-live`, production branch
+   `main`, with no Git integration. `main` is the Pages branch label, not a Git push
+   trigger. GitHub Actions uploads the build; no manual file upload is needed.
 2. Protect all release tags against untrusted creation, movement and deletion. Create the
    GitHub environment `site-production`, allow only protected release tags and require a
-   trusted reviewer. Configure `CLOUDFLARE_ACCOUNT_ID` and `PAGES_PROJECT` as environment
+   trusted reviewer. Configure `CLOUDFLARE_ACCOUNT_ID` and `PAGES_PROJECT` (`prism3d-live`) as environment
    variables. Store `CLOUDFLARE_API_TOKEN` **only** as a secret of that environment. Limit
    the token to Cloudflare Pages Edit on the target account; grant no DNS or zone access.
    Do not put it in a build, preview, PR, repository file or command line.
@@ -323,23 +323,59 @@ An absent setting or failed build, check or upload fails the run. No step delete
 previous deployment. Verify that Pages still serves the last successful deployment before
 retrying. Approve only the intended current release; don't retry an old release over a
 newer one. The artifact expires after one day; repeat the site build if it has expired.
-After owner activation, verify the production origin, a docs deep link and local search
-on the first approved prerelease before beta.
+Verify the first approved prerelease on `prism3d-live.pages.dev` before attaching
+`prism3d.app` to that project. Verify HTTPS, a docs deep link and local search on
+the public domain. Only then enable the link to it from the development preview.
 
-### Owner opt-in: pull request previews
+### Private development preview
 
-Previews are **not provisioned** by this repository. Use a separate Pages project with
-the GitHub integration, no production domain, no credentials or bindings available
-to builds, and no automatic production builds. Grant the integration access only to this
-repo. Enable preview builds and PR links for site changes. Use repository root as the
-working directory, the Node and Bun versions above, `bun install --frozen-lockfile && bun run build:site`
-as the build command and `site/dist` as output. Include at least the `site` inputs in
-`tools/ci/check_inputs.py` if filtering paths. Don't reuse the production project's API token.
+`preview.prism3d.app` is one review site, not a deployment per PR. Use the Git-connected
+Pages project `prism3d` with repository access limited to `burdick-dev/prism3d`. In
+[branch control](https://developers.cloudflare.com/pages/configuration/branch-build-controls/),
+set preview branches to **None** and disable PR comments. Pages calls `main` this project's
+**production branch**. Keep its automatic deployments off until access is verified.
+Use the repository root, Node and Bun versions above, `SKIP_DEPENDENCY_INSTALL=true`,
+`bun install --frozen-lockfile && bun run build:site` and output `site/dist`. Watch at
+least the `site` inputs in [the selector](../../tools/ci/check_inputs.py). No production
+credentials, build secrets or bindings belong here.
 
-Confirm a site PR gets a preview URL on the PR, and that a merge leaves the public site
-unchanged. Confirm fork handling with the owner before allowing any untrusted build. If the
-integration cannot report a preview for that PR, leave the preview pending; never use
-`pull_request_target`, a privileged checkout of PR code, or the release workflow as a fallback.
+1. Create the **Prism3D Reviewers** [Access rule group](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/groups/)
+   with explicit email addresses. Attach a reusable Allow policy for that group to each
+   preview hostname, with a seven-day session. Use [one-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
+   for login, not as the allowlist. Do not grant everyone who can receive a PIN access.
+2. Protect both `prism3d.pages.dev` and `*.prism3d.pages.dev` using
+   [Cloudflare's Pages Access procedure](https://developers.cloudflare.com/pages/platform/known-issues/).
+   The built-in preview switch alone covers only the wildcard. Previously published
+   branch and commit addresses can remain reachable even after branch builds stop.
+3. With the owner, attach `preview.prism3d.app` to `prism3d`, then protect that exact
+   hostname with Access. Pages must validate the custom domain before Access is applied.
+   Coordinate this step while the existing content is still public. Do not broaden the
+   rule to the public release site. Keep the bare `prism3d.pages.dev` protected or
+   redirect it to the protected custom hostname, preserving path and query.
+4. Confirm signed-out and unlisted visitors cannot read the site, images or search index
+   on any of these hosts, including an old deployment URL. Check an approved email can
+   sign in, follow a deep link and search. Then enable automatic **production branch**
+   deployments on `prism3d` only. Check a site PR does not deploy and a watched merge
+   updates the private preview without changing `prism3d-live`. If a check fails, pause
+   builds and keep Access in place. Pausing builds does not hide existing deployments.
+
+Pages sets `CF_PAGES=1` and `CF_PAGES_COMMIT_SHA` at build time. These select the
+development notice, short commit, UTC build date and `X-Robots-Tag: noindex` response
+header. The header discourages indexing; it is not authentication. Set
+`PRISM3D_SITE_RELEASED=true` only on the preview project once the public site is live.
+The public release build runs on GitHub, not in the Pages build environment. Neither
+path changes the independent `PRISM3D_SITE_STAGE` availability switch.
+
+To exercise the preview locally, use the same environment for the build and browser tests:
+
+```sh
+(
+  export CF_PAGES=1 CF_PAGES_COMMIT_SHA="$(git rev-parse HEAD)"
+  bun run build:site && (cd e2e && bunx playwright test -c site.config.ts)
+)
+```
+
+Rebuild without those variables for the default output.
 
 ## RWX primary check
 

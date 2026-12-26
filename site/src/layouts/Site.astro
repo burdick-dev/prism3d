@@ -5,6 +5,7 @@ import "../styles/site.css";
 import favicon from "../../../shared/web/favicon.svg?url";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
+import { preview } from "../preview.ts";
 import { appearanceKey, asAppearance, colorScheme, darkPreference, storedAppearance } from "../../../shared/web/src/appearance.ts";
 
 interface Props {
@@ -27,6 +28,12 @@ const initialScheme = `document.documentElement.dataset.colorScheme = (${colorSc
   </head>
   <body>
     <Header />
+    {preview && (
+      <aside class="preview-banner" aria-labelledby="preview-label" data-pagefind-ignore>
+        <span><strong id="preview-label">Development preview</strong> This site may describe features that haven’t shipped yet.</span>
+        {preview.released && <a href="https://prism3d.app/">View released site →</a>}
+      </aside>
+    )}
     <slot />
     <Footer />
   </body>

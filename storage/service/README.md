@@ -302,6 +302,50 @@ write and release receipts survive. This is not a measurement of filesystem
 space freed. If an operation is interrupted, retry the original request:
 never substitute a file, root or new release ID.
 
+### Installation snapshot pins
+
+`LocalRegistry::snapshots` implements the private
+[`SnapshotStorage` port](../../docs/development/snapshots-v1.md) on the same
+registry. This is **not** a backup command or a complete installation snapshot.
+Host must still coordinate the owner exports and publish the complete manifest.
+An owner grant, a Storage Admin role and possession of the manifest are not
+snapshot authority.
+
+Trusted composition binds a fresh `StorageScope` audience and supplies
+`SnapshotCustody`. Its permits must establish the current installation,
+timeline and Storage lineage independently of the stores being checked.
+They must hold authority against revocation and restore for each operation,
+including each read. Use `PinMode::Capture` only under the original coordinated
+capture fence. On restart use `Reconcile`: a missing receipt or incomplete
+selection cannot be repaired by taking a new cut. A database match alone
+does not demonstrate that the installation was restored consistently.
+
+Migration 14 records each snapshot ID once. The selection fingerprint covers
+the contract version and ordered owner, object, length and digest tuples.
+The set moves through these states:
+
+| State | Meaning |
+| --- | --- |
+| Claimed | The request ID and selection are bound. An interrupted selection cannot be retried against newer publications. |
+| Protected | Every exact physical version was selected in one transaction. Cleanup is blocked but reads are not yet admitted. |
+| Ready | All selected bytes were reopened and verified. This is a Storage receipt only, not Host readiness. |
+| Released | New reads are fenced and only this snapshot's pins are gone. The ID cannot be reused. |
+
+The SQLite writer or PostgreSQL publication locks order selection against
+ordinary release and tier switches. No backend I/O spans that transaction.
+The journal retains the captured location, physical object ID and file or
+bucket stamp, not paths or credentials. A tier change never redirects an
+existing pin. A pin on the old placement blocks its retirement; one on the
+new placement does not block cleanup of the old one.
+
+Each open verifies the exact bytes and rechecks admission with the descriptor
+held. Local readers keep the shared file lock. Bucket reads use the same
+exclusive deployment custody, immutable keys and verified, bounded scratch
+copies as ordinary reads. Do not use a bucket that allows outside overwrites
+or deletion. Missing or changed bytes fail closed. Release is idempotent and
+does not revoke an admitted reader, release the live publication, refund a
+charge, or permit a physical delete.
+
 ### Recovering a reservation
 
 After a lost reply, retry the same request under the original owner and write

@@ -47,21 +47,26 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         owner: OwnerId,
         location: LocationId,
     ) -> Result<Destination, StorageError> {
+        self.registry.destination(owner, location).await
+    }
+}
+
+impl LocalRegistry {
+    pub(super) async fn destination(
+        &self,
+        owner: OwnerId,
+        location: LocationId,
+    ) -> Result<Destination, StorageError> {
         let binding = self
-            .registry
             .store
             .binding(location)
             .await
             .map_err(destination_error)?;
         if binding.bucket_binding.is_some() {
-            let deployment = self.registry.s3.as_ref().ok_or(StorageError::Unavailable)?;
+            let deployment = self.s3.as_ref().ok_or(StorageError::Unavailable)?;
             return Ok(Destination::Bucket(deployment.open(&binding).await?, owner));
         }
-        let root = self
-            .registry
-            .open_local(&binding)
-            .await
-            .map_err(destination_error)?;
+        let root = self.open_local(&binding).await.map_err(destination_error)?;
         Ok(Destination::Local(root))
     }
 }

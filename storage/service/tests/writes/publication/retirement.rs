@@ -4,6 +4,7 @@ use prism3d_storage::registry::{
 };
 use tokio::sync::OwnedMutexGuard;
 
+use super::super::snapshots::{Handoff, contents};
 use super::*;
 use TierRetirement::{Backing, Source};
 
@@ -62,6 +63,60 @@ async fn verified(registry: &LocalRegistry, archive: &Path) -> (CopyCase, Keeper
         part: Source,
     };
     (case, Keeper(Arc::new(Mutex::new(target))))
+}
+
+#[tokio::test]
+async fn snapshots_on_opposite_sides_of_a_switch_protect_only_their_captured_placements() {
+    on_both_engines(async |fixture| {
+        let registry = fixture.connect().await;
+        let (case, keeper) = verified(&registry, fixture.path(OTHER)).await;
+        let registry = Arc::new(registry.with_reclaim_coordinator(Box::new(keeper.clone())));
+        let (grant, access) = bind_owner(case.owner);
+        let objects = registry.objects(access);
+        let copy = case.transfer;
+        let versions = [copy.reference];
+        let old = Handoff::start(&registry).await;
+        let original = old.pin(case.owner, &versions).await.unwrap();
+        assert_eq!(original.objects[0].location, case.original.location);
+        objects.switch_transfer(&grant, copy).await.unwrap();
+        let new = Handoff::start(&registry).await;
+        let moved = new.pin(case.owner, &versions).await.unwrap();
+        assert_eq!(moved.objects[0].location, case.destination);
+        let release = release(copy.reference);
+        objects.release(&grant, release).await.unwrap();
+        drop(registry);
+
+        let registry = Arc::new(
+            fixture
+                .connect()
+                .await
+                .with_reclaim_coordinator(Box::new(keeper.clone())),
+        );
+        let old = old.restart(&registry);
+        let new = new.restart(&registry);
+        let (grant, access) = bind_owner(case.owner);
+        let objects = registry.objects(access);
+        let retire = |part| objects.reclaim_tier_local(&grant, copy, part);
+        assert_eq!(retire(Source).await, Err(StorageError::Uncertain));
+        assert_eq!(old.pin(case.owner, &versions).await, Ok(original.clone()));
+        let mut reader = old.open(original.objects[0]).await.unwrap();
+        assert_eq!(contents(&mut *reader).await, BYTES);
+        drop(reader);
+        old.release().await.unwrap();
+        retire(Source).await.unwrap();
+        assert!(candidates(fixture.path(ROOT)).is_empty());
+        let backing = Backing(release.id);
+        keeper.0.lock().await.part = backing;
+        assert_eq!(retire(backing).await, Err(StorageError::Uncertain));
+        let mut reader = new.open(moved.objects[0]).await.unwrap();
+        new.release().await.unwrap();
+        assert_eq!(retire(backing).await, Err(StorageError::Unavailable));
+        assert_eq!(contents(&mut *reader).await, BYTES);
+        drop(reader);
+        retire(backing).await.unwrap();
+        assert!(candidates(fixture.path(OTHER)).is_empty());
+    })
+    .await;
 }
 
 #[tokio::test]

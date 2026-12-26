@@ -82,6 +82,7 @@ macro_rules! with_pool {
 mod buckets;
 mod capacity;
 mod policies;
+pub(super) mod snapshots;
 mod writes;
 pub(super) use capacity::Usage;
 pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Transfer, Write};

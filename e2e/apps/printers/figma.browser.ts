@@ -145,7 +145,7 @@ test("local printer edits use the editor's action and field styles", async ({ pa
   });
 });
 
-test("Prusa Connect edits pair shared form controls with a larger snapshot checkbox", async ({ page }) => {
+test("Prusa Connect edit controls use the shared styles", async ({ page }) => {
   const personal: PrusaPrinter = {
     id: "5d21484d-2daf-45fb-a88b-b72f343bcd00",
     account_id: "08f850bd-74c3-468e-a955-d3b142100099",

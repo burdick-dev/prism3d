@@ -6,8 +6,8 @@ settings-page .settings-page-people-you {
 settings-page .settings-page-people-code {
   background: var(--sunken);
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
-  padding: 0.9rem var(--space-16);
+  border-radius: var(--radius-xl);
+  padding: var(--space-16);
   display: grid;
   gap: var(--space-8);
 }
@@ -48,9 +48,9 @@ settings-page .settings-page-people-divider {
 settings-page .settings-page-people-role {
   display: inline-block;
   margin-inline-start: var(--space-8);
-  border-radius: 1rem;
+  border-radius: var(--radius-pill);
   background: var(--sunken);
-  padding: 0.15rem 0.55rem;
+  padding: var(--space-2) var(--space-8);
   font-size: 0.8rem;
 }
 
@@ -74,10 +74,10 @@ settings-page .settings-page-people-passkeys {
   flex-basis: 100%;
   list-style: none;
   margin: 0;
-  padding: 0.6rem 0 0;
+  padding: var(--space-10) 0 0;
   border-top: 1px solid var(--line);
   display: grid;
-  gap: 0.6rem;
+  gap: var(--space-10);
 }
 
 settings-page .settings-page-people-passkey {
@@ -102,7 +102,7 @@ settings-page .settings-page-people-rename {
 settings-page .settings-page-people-rename-label {
   display: grid;
   min-width: 0;
-  gap: 0.3rem;
+  gap: var(--space-6);
 }
 
 settings-page .settings-page-people-confirm,
@@ -112,7 +112,7 @@ settings-page .settings-page-network-confirm {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
 }
 
@@ -124,8 +124,8 @@ settings-page .settings-page-network-confirm::backdrop {
 settings-page .settings-page-people-confirm-body,
 settings-page .settings-page-network-confirm-body {
   display: grid;
-  gap: 0.9rem;
-  padding: 1.75rem;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 settings-page .settings-page-people-confirm-title,
@@ -143,5 +143,5 @@ settings-page .settings-page-network-confirm-detail {
 settings-page .settings-page-people-confirm-actions,
 settings-page .settings-page-network-confirm-actions {
   justify-content: flex-end;
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
 }

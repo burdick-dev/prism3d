@@ -3,7 +3,7 @@ help-panel {
   --help-title: var(--type-headline);
   --help-heading: var(--type-reading-small);
   --help-intro: var(--ink);
-  --help-spacing: 0.875rem;
+  --help-spacing: var(--space-16);
   display: block;
   width: var(--help-panel-width);
 }
@@ -36,7 +36,7 @@ help-panel .help-panel-dialog:modal {
   width: 100%;
   height: calc(100dvh - 4.5rem);
   border: 0;
-  border-radius: 1rem 1rem 0 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
 }
 
 help-panel .help-panel-dialog::backdrop {
@@ -52,7 +52,7 @@ help-panel .help-panel-header {
 }
 
 help-panel[sheet] .help-panel-header {
-  padding-top: 1.625rem;
+  padding-top: var(--space-24);
 }
 
 help-panel[sheet] .help-panel-header::before {
@@ -62,7 +62,7 @@ help-panel[sheet] .help-panel-header::before {
   left: calc(50% - 1.25rem);
   width: 2.5rem;
   height: 0.25rem;
-  border-radius: 0.125rem;
+  border-radius: var(--radius-pill);
   background: var(--line);
 }
 

@@ -43,7 +43,7 @@ settings-page .settings-page-category {
   display: inline-flex;
   align-items: center;
   min-height: 2.125rem;
-  padding: 0.325rem var(--space-12);
+  padding: var(--space-6) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -70,7 +70,7 @@ settings-page .settings-page-category:focus-visible {
 
 settings-page .settings-page-columns {
   --columns: 1;
-  --settings-gap: 1rem;
+  --settings-gap: var(--space-16);
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: var(--settings-gap);
@@ -118,7 +118,7 @@ settings-page .settings-page-appearance-picker {
   gap: var(--space-4);
   padding: var(--space-4);
   max-width: 100%;
-  border-radius: 0.8rem;
+  border-radius: var(--radius-xl);
   background: var(--sunken);
 }
 
@@ -144,7 +144,7 @@ settings-page .settings-page-appearance-label {
   align-items: center;
   gap: var(--space-6);
   min-height: 2.75rem;
-  padding: var(--space-4) 0.35rem;
+  padding: var(--space-4) var(--space-6);
   border: 2px solid transparent;
   border-radius: var(--radius-md);
   color: var(--ink);
@@ -178,6 +178,6 @@ settings-page .settings-page-appearance-option:focus-within {
 
   settings-page .settings-page-columns {
     --columns: 2;
-    --settings-gap: 1.25rem;
+    --settings-gap: var(--space-20);
   }
 }

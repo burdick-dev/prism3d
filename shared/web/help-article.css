@@ -11,7 +11,7 @@
 }
 
 .help-article > * + * {
-  margin-block-start: var(--help-spacing, 1.125rem);
+  margin-block-start: var(--help-spacing, var(--space-20));
 }
 
 .help-article h1 {
@@ -70,7 +70,7 @@
 }
 
 .help-article pre {
-  padding: 0.875rem;
+  padding: var(--space-16);
   overflow-x: auto;
   border-radius: var(--radius-lg);
   background: var(--sunken);
@@ -130,7 +130,7 @@
 
 .help-article [data-callout],
 .help-article .help-link-box {
-  padding: 0.875rem;
+  padding: var(--space-16);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }

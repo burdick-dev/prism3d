@@ -40,6 +40,9 @@ for (const width of [1356, 390]) {
     await search.fill("sidebar");
     const result = page.getByRole("link", { name: "Find your way around Prism3D · General" });
     await expect(result).toHaveAttribute("href", "/help/help/workshop");
+    await expect(result).toHaveCSS("padding-block", "32px");
+    await expect(result).toBeInViewport({ ratio: 1 });
+    expect(await result.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await search.press("Enter");
     await expect(page).toHaveURL("/help/help/workshop");
     await expect(page.getByRole("article").getByRole("heading", { level: 2 }).first()).toBeVisible();

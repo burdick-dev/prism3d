@@ -8,7 +8,7 @@ filament-label-card .filament-label-card-panel {
   gap: var(--space-12);
   padding: var(--space-20);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 
@@ -58,7 +58,7 @@ filament-label-card .filament-label-card-choice {
 
 filament-label-card .filament-label-card-select {
   width: 100%;
-  padding: 9px var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
   background: var(--surface);

@@ -8,7 +8,7 @@ filament-places .filament-places-printer-box {
   gap: var(--space-8);
   padding: var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 filament-places .filament-places-printer-head,

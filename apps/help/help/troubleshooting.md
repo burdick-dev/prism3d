@@ -35,10 +35,11 @@ Help in the app matches the installed version. The [public release notes](site:d
 
 ## Report a problem
 
-If the problem persists, prepare a public report. Use these two fields in the **Bug** form:
+If the problem persists, prepare a public report. Complete the three required fields in the **Bug** form:
 
-- **What happened**: Give the shortest steps that led to the problem, what you expected and what happened instead. Include which checks helped or failed. For a printer, give the model and connection type, not its name or serial number.
-- **Where**: Give the build or commit if known, or describe the deployment, such as Docker Compose. Include the affected app and browser.
+- **Steps to reproduce**: Give the shortest steps that led to the problem, what you expected and what happened instead. Include which checks helped or failed.
+- **Prism3D version**: Give the release, build, or commit you tested.
+- **Environment**: Include the install method, affected app, and relevant details such as the browser or printer model and connection type. Leave out printer names and serial numbers.
 
 > [!WARNING]
 > Keep access codes, keys, tokens, passwords, private addresses and personal details out of the report. Don’t attach workshop data, raw logs or unredacted screenshots.

@@ -9,10 +9,8 @@ permissions: {}
 
 jobs:
   request:
-    if: >-
-      github.repository == 'burdick-dev/prism3d' &&
-      github.event.pull_request.head.repo.full_name == 'burdick-dev/prism3d'
+    if: github.repository == 'burdick-dev/prism3d'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - run: echo "Request visual review from the default-branch workflow"
+      - run: echo "Request review checks from the default branch"

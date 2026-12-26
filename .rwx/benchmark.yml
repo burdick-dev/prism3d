@@ -15,7 +15,8 @@ on:
         head-sha: ${{ event.git.sha }}
         head-branch: main
     pull_request:
-      if: ${{ event.github.pull_request.pull_request.head.repo.full_name == 'burdick-dev/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
+      # RWX requires a maintainer to start each run from a fork.
+      if: ${{ event.github.pull_request.pull_request.base.repo.full_name == 'burdick-dev/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
       status-checks:
         name: Prism3D
       init:

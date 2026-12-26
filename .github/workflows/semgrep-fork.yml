@@ -1,0 +1,87 @@
+name: Semgrep fork review
+
+on:
+  workflow_run:
+    workflows: [Visual review request]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  discover:
+    if: >-
+      github.repository == 'burdick-dev/prism3d' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.lookup.outputs.number }}
+      head: ${{ steps.lookup.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: lookup
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B -m tools.ci.visual_review discover
+
+  scan:
+    needs: discover
+    if: needs.discover.outputs.number != ''
+    concurrency:
+      group: semgrep-fork-scan-${{ needs.discover.outputs.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    outputs:
+      merge: ${{ steps.scan.outputs.merge }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Fetch the public merge tree without credentials
+        env:
+          PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
+        run: python3 -B -m tools.ci.fork_semgrep fetch
+      - name: Scan the verified merge as data
+        id: scan
+        env:
+          PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+        run: python3 -B -m tools.ci.fork_semgrep scan
+
+  publish:
+    needs: [discover, scan]
+    if: ${{ !cancelled() && needs.scan.outputs.merge != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish the required check for the current head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.discover.outputs.number }}
+          PR_HEAD: ${{ needs.discover.outputs.head }}
+          PR_MERGE: ${{ needs.scan.outputs.merge }}
+          SCAN_RESULT: ${{ needs.scan.result }}
+        run: python3 -B -m tools.ci.fork_semgrep publish

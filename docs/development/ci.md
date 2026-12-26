@@ -124,7 +124,8 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 ## Today
 
 `main` requires [RWX: Prism3D](#rwx-primary-check) from RWX Integration, plus attribution and
-Semgrep from GitHub Actions. RWX runs the PR matrix and enforces coverage. Actions
+Semgrep from GitHub Actions and the [Visual review published](#visual-review) receipt. RWX
+runs the PR matrix and enforces coverage. Actions
 [publishes Main coverage](#main-publication-on-actions).
 
 `main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. [CodeRabbit reviews](#selective-coderabbit-reviews) leave the PR description alone.
@@ -146,7 +147,7 @@ Use `python3 -m tools.ci.local_plan` to preview PR tasks without installers or t
 - `image-*`: build the [selected sandbox images](#rwx-image-builds) after selection, in parallel with owner checks.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
 - `screenshots`: capture [documentation screenshots](#documentation-screenshots) in a fresh SQLite Workshop and report stale images.
-- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules, in their own workflow. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The job skips Dependabot pull requests, which GitHub counts as a pass
+- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The same-repository job skips Dependabot pull requests, which GitHub counts as a pass. The [fork workflow](#fork-pull-requests) publishes the required check separately.
 
 Only scans of `refs/heads/main` publish GitHub issues. Semgrep scans every push to `main` (including merges), on the daily schedule, and on manual runs. Manual runs on other branches and pull request scans never publish issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high, and Supply Chain vulnerabilities marked blocking in Semgrep's final scan output. It creates issues of type **Bug** with `semgrep` and a severity label.
 
@@ -593,11 +594,11 @@ Rebuild without those variables for the default output.
 
 ## RWX primary check
 
-[`benchmark.yml`](../../.rwx/benchmark.yml) runs on same-repository PRs to `main`.
+[`benchmark.yml`](../../.rwx/benchmark.yml) runs on PRs to `main`.
 `RWX: Prism3D` is the whole-run status, including the uncached [coverage gate](#coverage)
 when the plan selects owners. A push to `main` runs `RWX: Prism3D Main coverage` to prepare
-the [coverage baseline](#required-on-rwx). There is no fork, deployment or release trigger.
-Forks therefore cannot satisfy the RWX requirement. Changing the check name requires a coordinated
+the [coverage baseline](#required-on-rwx). There is no deployment or release trigger.
+Changing the check name requires a coordinated
 update to the `Protect main` ruleset; keep it bound to RWX Integration, not any status of that name.
 New commits supersede older runs of the same PR, not other PRs or Main baselines.
 
@@ -629,6 +630,37 @@ The uncached coverage task checks the current plan and every restored file befor
 Missing, changed, extra or symlinked inputs fail the comparison. These receipts check consistency
 within RWX, not the trustworthiness of a PR or its code. They are not signatures or authorization
 to import artifacts into Actions. Use the current run's coverage verdict, never a cached status.
+
+### Fork pull requests
+
+Forks use the same RWX selection, tests and coverage gate as same-repository PRs. In
+[RWX's repository settings](https://www.rwx.com/docs/open-source), enable **runs on forks** for
+Prism3D and verify that fork runs cannot access privileged vaults, caches or deployment
+credentials. Leave **public runs** off for rollout: it exposes new runs' tasks, logs and artifacts
+to anyone with the URL and is not required for GitHub checks. An RWX
+organization member must review the exact candidate, including workflow, build and dependency
+changes, before starting its queued run. Repeat that review on a new head. In GitHub's
+**Settings → Actions → General**, require workflow approval for **all outside collaborators**
+and leave the default token read-only. Review the changes before approving Actions; that approval
+does not start RWX.
+
+The [fork Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch.
+It matches the request to an open PR using the source repository, branch and exact head. It fetches
+the upstream's public merge ref without credentials. The pinned scanner then gets the AppSec
+Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
+The scan rejects symlinks and does not install dependencies or run scripts from the fork. A
+separate job publishes `semgrep/ci` on the tested merge only if GitHub still reports that merge
+for the same open PR and head. Once that merge is identified, scan policy rejections are reported
+as failures on it. A checkout that cannot be verified does not get a check, and a failed or
+skipped scan cannot pass the gate.
+The existing `semgrep.yml` job is named `Semgrep fork handoff` on forks so its skip cannot
+satisfy `semgrep/ci`.
+
+After the workflows land, verify a docs-only fork PR and a small UI fork PR from a non-member
+account. Verify that GitHub recognizes attribution and RWX and both merge-scoped checks,
+`semgrep/ci` and `Visual review published`, for the current PR. If the test merge changes, rerun
+the request and RWX for that merge. If visual review times out waiting for approval or RWX, run it
+again after RWX completes. Do not remove ruleset requirements to make the pilot pass.
 
 ### Captain results
 
@@ -967,20 +999,25 @@ and new commits to the PR. It has no token permissions, checkout or secrets. The
 [reviewer](../../.github/workflows/visual-review.yml) starts from its completion or by manual
 dispatch. It does not subscribe to comments or repository-wide commit statuses. Both reviewer
 jobs check out `refs/heads/main` without persisted credentials. Neither checks out or runs the PR.
-Forks get no verdict: RWX doesn't run for them and the reviewer checks the head repository.
 
-The read-only job identifies an open PR to `main` and pins the requested head. Writers serialize
-per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from `rwx-integration[bot]`
-on that head to go terminal. They stop if the PR closes or its head changes. A pending retry
-never falls back to an older run. If the wait times out, rerun the reviewer after RWX finishes.
+The read-only job identifies an open PR to `main` by its source repository, branch and exact head.
+Writers serialize per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from
+`rwx-integration[bot]` for that PR to go terminal. They use RWX metadata to distinguish PRs that
+share a head, checking newer statuses first across up to ten pages. An unverified or pending run
+does not allow fallback past it. They stop if the PR closes or its head changes.
+An evidence failure after the reviewer verifies which terminal RWX run belongs to the PR can
+produce a neutral advisory. If the reviewer cannot identify that run, it times out without
+publishing a comment or receipt. Before rerunning the reviewer, check that RWX finished and
+restore read access to its run metadata or rerun RWX for the PR.
 The writer reuses the `main`-only `main-coverage` environment because it already holds
 `RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
 GitHub's workflow token reads contents, issues and statuses and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
-**Visual review** check per head. A fail verdict shows a red **failure** on the PR, but
-doesn't fail the publishing job or block merging. After both writes succeed, the publisher
-records **Visual review published** on that head, regardless of verdict. This is the merge gate,
-not **Visual review**. A timed-out or failed publication doesn't produce a successful receipt.
+**Visual review** check on GitHub's current test merge. A fail verdict is advisory. After both
+writes succeed, **Visual review published** records publication on the same merge, not the shared
+head. A failed publication or a different tested merge does not get a successful receipt.
+GitHub checks still attach to commits, not PR conversations; if two PRs share the same test
+merge SHA, verify the marked comment is present on the PR being merged.
 
 For rollout, first land both workflows on `main`. Verify the advisory verdict, PR comment and
 successful publication check on a same-repository PR. Refresh any open PRs whose current heads

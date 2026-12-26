@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   semgrep:
-    name: semgrep/ci
+    # A skipped fork job must not report the required check as successful.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Semgrep fork handoff' || 'semgrep/ci' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,7 +26,9 @@ jobs:
     # container images in workflows.
     container:
       image: semgrep/semgrep
-    if: github.event_name != 'pull_request' || github.actor != 'dependabot[bot]'
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

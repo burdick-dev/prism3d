@@ -13,7 +13,7 @@ filament-place-detail .filament-place-detail-form {
   display: flex;
   max-width: none;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   padding: 0;
   border: 0;
   background: none;
@@ -33,7 +33,7 @@ filament-place-detail .filament-place-detail-input,
 filament-place-detail .filament-place-detail-search {
   width: 100%;
   min-width: 0;
-  padding: 9px var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -56,6 +56,9 @@ filament-place-detail .filament-place-detail-actions-end {
   gap: var(--space-8);
 }
 @media (max-width: 719px) {
+  filament-place-detail .filament-place-detail-form {
+    gap: var(--space-12);
+  }
   filament-place-detail .filament-place-detail-header-note {
     margin-top: var(--space-16);
     font: var(--type-secondary);

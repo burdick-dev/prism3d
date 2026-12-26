@@ -173,7 +173,12 @@ for (const width of [1440, 390]) {
     await query.press("Enter");
     await main.locator('a[href^="/developers/contribute/"]').press("Enter");
     await expect(main.locator("pre").first()).toBeVisible();
-    await expect(main.getByRole("article").getByRole("link")).toHaveAttribute(
+    const article = main.getByRole("article");
+    await expect(article.getByRole("link", { name: "Prism3D repository", exact: true })).toHaveAttribute(
+      "href",
+      "https://github.com/burdick-dev/prism3d",
+    );
+    await expect(article.getByRole("link", { name: "Prism3D README", exact: true })).toHaveAttribute(
       "href",
       "https://github.com/burdick-dev/prism3d",
     );

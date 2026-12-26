@@ -13,7 +13,7 @@ filament-places .filament-places-form {
   display: flex;
   max-width: none;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
   padding: 0;
   border: 0;
   background: none;
@@ -32,7 +32,7 @@ filament-places .filament-places-field {
 filament-places .filament-places-input {
   width: 100%;
   min-width: 0;
-  padding: 9px var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -53,4 +53,9 @@ filament-places .filament-places-actions-end {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-8);
+}
+@media (max-width: 719px) {
+  filament-places .filament-places-form {
+    gap: var(--space-12);
+  }
 }

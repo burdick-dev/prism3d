@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Prism3D project
-    url: https://github.com/orgs/burdick-dev/projects/1
-    about: Milestone 1 is the first usable deliverable. The board tracks the rest.
+  - name: Report a security vulnerability
+    url: https://github.com/burdick-dev/prism3d/security/policy
+    about: Read the security policy before sharing details about a suspected vulnerability.
+  - name: Setup and usage help
+    url: https://prism3d.app/docs/help/workshop/
+    about: Start with the user guide for help setting up or using Prism3D.

@@ -1,6 +1,6 @@
 # Design tokens
 
-The colors, type and logo come from the Prism3D foundations in the design file (Foundations page), agreed in #89. [`shared/web/foundation-tokens.css`](../../shared/web/foundation-tokens.css) defines them as custom properties, except for the page background in [`shared/web/appearance-canvas.css`](../../shared/web/appearance-canvas.css). Both, and the two tables below, are generated from the [Figma export](figma-export.md): change a token in Figma and export it, not here. The Host inlines that stylesheet in each packaged entry so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
+The colors, type, spacing and radius come from the Foundations page in the Prism3D design file. [`shared/web/foundation-tokens.css`](../../shared/web/foundation-tokens.css) defines them as custom properties, except for the page background in [`shared/web/appearance-canvas.css`](../../shared/web/appearance-canvas.css). Both and the tables below are generated from the [Figma export](figma-export.md): change a token in Figma and export it, not here. The Host inlines the canvas stylesheet in each packaged entry so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
 
 ## Color
 
@@ -72,6 +72,45 @@ Figtree, self-hosted from `@fontsource-variable/figtree`, so the workshop needs 
 <!-- tokens:type:end -->
 
 Each is a `font` shorthand: `font: var(--type-body);`.
+
+## Spacing
+
+Use these for padding, margin and gaps. Like type, the steps scale with the reader's root font size. The name gives the number of pixels at a 16px root.
+
+<!-- tokens:space:start -->
+
+| Token | Figma (px) | CSS | Use |
+| --- | --- | --- | --- |
+| `--space-2` | 2 | `0.125rem` | Hairline gap. Between a label and its value in a tight tile. |
+| `--space-4` | 4 | `0.25rem` | Tight gap. Between an icon or dot and its text. |
+| `--space-6` | 6 | `0.375rem` | Small gap. Between items in a compact row. |
+| `--space-8` | 8 | `0.5rem` | Default gap inside a control. Padding of small tiles and chips. |
+| `--space-10` | 10 | `0.625rem` | Vertical padding of buttons and fields. |
+| `--space-12` | 12 | `0.75rem` | Gap between parts of a card. Padding of small cards. |
+| `--space-16` | 16 | `1rem` | Card padding. Horizontal padding of buttons. |
+| `--space-20` | 20 | `1.25rem` | Gap between sections of a page. |
+| `--space-24` | 24 | `1.5rem` | Page padding. Gap between cards in a grid. |
+| `--space-32` | 32 | `2rem` | Padding of page sections. Gap between groups on a page. |
+| `--space-40` | 40 | `2.5rem` | Outer padding of a page on desktop. |
+| `--space-48` | 48 | `3rem` | Largest page padding. Space above and below a page footer. |
+
+<!-- tokens:space:end -->
+
+## Radius
+
+Use these for rounded corners. Only the pill stays in pixels so its ends stay round even at small font sizes.
+
+<!-- tokens:radius:start -->
+
+| Token | Figma (px) | CSS | Use |
+| --- | --- | --- | --- |
+| `--radius-sm` | 6 | `0.375rem` | Chips, badges, and small inline parts. |
+| `--radius-md` | 8 | `0.5rem` | Tiles, fields, and menu items. |
+| `--radius-lg` | 10 | `0.625rem` | Buttons and inset panels. |
+| `--radius-xl` | 14 | `0.875rem` | Cards, dialogs, and sheets. |
+| `--radius-pill` | 999 | `999px` | Fully rounded ends. Pills, toggles, and round buttons. |
+
+<!-- tokens:radius:end -->
 
 ## Logo
 

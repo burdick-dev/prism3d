@@ -7,6 +7,7 @@ from tools.design.figma_tokens import (
     Color,
     Kind,
     Problem,
+    Size,
     TextStyle,
     TokenFormatError,
     Tokens,
@@ -40,8 +41,19 @@ def text_style(name: str = "Card title", **changes: object) -> dict[str, Any]:
     return {**entry, **changes}
 
 
+def size(name: str, value: object, **changes: object) -> dict[str, Any]:
+    return variable(name, type="FLOAT", values={"Value": value}, description="A tile&#39;s\ngap") | changes
+
+
 def export(variables: list[dict[str, Any]], styles: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    return {"collection": "Color", "modes": ["Light", "Dark"], "variables": variables, "textStyles": styles or []}
+    sizes = {"collection": "Size", "modes": ["Value"], "variables": [size("space/8", 8), size("radius/md", 8)]}
+    return {
+        "collection": "Color",
+        "modes": ["Light", "Dark"],
+        "variables": variables,
+        "textStyles": styles or [],
+        "sizes": sizes,
+    }
 
 
 INK = Color("ink", "#23262d", "#eceef1", "The mark's nozzle")
@@ -49,6 +61,43 @@ CARD_TITLE = TextStyle("card-title", "Figtree", 600, 18, 24, 6, "UPPER", "A prin
 
 
 class FromExport(unittest.TestCase):
+    def test_bad_size_variables_report_the_reason_and_name(self) -> None:
+        cases = [
+            (Kind.SIZE_NAME, size("space/10", 8)),
+            (Kind.SIZE_NAME, size("radius/bad/name", 6)),
+            (Kind.SIZE_NAME, size("width/8", 8)),
+            (Kind.DUPLICATE, size("space/8", 8)),
+            (Kind.SIZE_USE, size("space/2", 2, description=" ")),
+            (Kind.NOT_A_SIZE, size("space/2", 2, type="STRING")),
+            (Kind.NOT_A_SIZE, size("radius/lg", 10, values={})),
+        ]
+        for value in (True, None, 0, -1, 1.5, "2", float("inf"), {"type": "VARIABLE_ALIAS"}):
+            cases.append((Kind.NOT_A_SIZE, size("radius/lg", value)))
+        for kind, entry in cases:
+            with self.subTest(entry=entry):
+                dump = export([])
+                dump["sizes"]["variables"].append(entry)
+                self.assertEqual(from_export(dump)[1], [Problem(kind, entry["name"])])
+
+    def test_other_modes_or_a_missing_scale_are_not_a_size_collection(self) -> None:
+        dump = export([])
+        dump["sizes"]["modes"] = ["Light", "Dark"]
+        self.assertEqual(from_export(dump)[1], [Problem(Kind.SIZE_COLLECTION, "Size")])
+        dump["sizes"]["modes"] = ["Value"]
+        dump["sizes"]["variables"].pop()
+        self.assertEqual(from_export(dump)[1], [Problem(Kind.SIZE_GROUP, "radius")])
+
+    def test_size_variables_round_trip_as_pixel_dimensions_with_their_use(self) -> None:
+        tokens, problems = from_export(export([], []))
+        self.assertEqual(problems, [])
+        document = json.loads(to_text(tokens))
+        for group, key in (("space", "8"), ("radius", "md")):
+            self.assertEqual(document[group]["$type"], "dimension")
+            self.assertEqual(
+                document[group][key], {"$value": {"value": 8, "unit": "px"}, "$description": "A tile's gap"}
+            )
+        self.assertEqual(from_text(to_text(tokens)), tokens)
+
     def test_a_dump_becomes_hex_colors_in_both_modes_and_text_styles_with_weights(self) -> None:
         tokens, problems = from_export(export([variable(), variable("status/printing")], [text_style()]))
         self.assertEqual(problems, [])
@@ -69,6 +118,8 @@ class FromExport(unittest.TestCase):
             (Kind.DUPLICATE, "status-printing", export([variable("status/printing"), variable("status-printing")])),
             (Kind.RESERVED, "font", export([variable("font")])),
             (Kind.RESERVED, "type/body", export([variable("type/body")])),
+            (Kind.RESERVED, "space/8", export([variable("space/8")])),
+            (Kind.RESERVED, "radius-md", export([variable("radius-md")])),
             (Kind.WEIGHT, "card-title", export([], [text_style(style="Black")])),
             (Kind.UNIT, "card-title", export([], [text_style(lineHeight={"unit": "AUTO"})])),
             (Kind.UNIT, "card-title", export([], [text_style(letterSpacing={"unit": "PIXELS", "value": 1})])),
@@ -97,7 +148,11 @@ class FromExport(unittest.TestCase):
 
 
 class TokenFile(unittest.TestCase):
-    tokens = Tokens((INK, Color("status/printing", "#1f6fb8", "#6ca8ee", "Printing")), (CARD_TITLE,))
+    tokens = Tokens(
+        (INK, Color("status/printing", "#1f6fb8", "#6ca8ee", "Printing")),
+        (CARD_TITLE,),
+        (Size("space/4", 4, "Gap"), Size("radius/sm", 6, "Badge")),
+    )
 
     def test_the_file_reads_back_as_the_tokens_it_was_written_from(self) -> None:
         self.assertEqual(from_text(to_text(self.tokens)), self.tokens)
@@ -123,3 +178,10 @@ class TokenFile(unittest.TestCase):
         for text in ("", "[]", '{"color": {}}', '{"color": {"ink": {"$value": "#000000"}}, "type": {}}'):
             with self.subTest(text=text), self.assertRaises(TokenFormatError):
                 from_text(text)
+
+    def test_a_dimension_must_be_in_pixels_and_keep_its_use(self) -> None:
+        for change in ({"$value": {"value": 4, "unit": "rem"}}, {"$description": 42}, {"$description": " "}):
+            with self.subTest(change=change), self.assertRaises(TokenFormatError):
+                document = json.loads(to_text(self.tokens))
+                document["space"]["4"].update(change)
+                from_text(json.dumps(document))

@@ -1,8 +1,9 @@
 import re
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
-from tools.design.figma_tokens import Color, TextStyle, Tokens
+from tools.design.figma_tokens import Color, Size, TextStyle, Tokens
 from tools.design.token_outputs import (
     CANVAS,
     DOCUMENT,
@@ -23,6 +24,7 @@ TOKENS = Tokens(
         Color("spectrum/red", "#e5484d", "#e5484d", "The logo | only"),
     ),
     (TextStyle("label", "Figtree", 600, 11, 14, 6, "UPPER", "Labels"),),
+    (Size("space/2", 2, "Gap"), Size("radius/sm", 6, "Badge")),
 )
 CANVAS_TEXT = """:root {
   color-scheme: light;
@@ -45,6 +47,12 @@ Prose between the tables.
 
 <!-- tokens:type:start -->
 <!-- tokens:type:end -->
+
+<!-- tokens:space:start -->
+<!-- tokens:space:end -->
+
+<!-- tokens:radius:start -->
+<!-- tokens:radius:end -->
 """
 
 
@@ -76,6 +84,8 @@ class Stylesheet(unittest.TestCase):
                 "--spectrum-red": "#e5484d",
                 "--font": '"Figtree Variable", "Avenir Next", "Segoe UI", sans-serif',
                 "--type-label": "600 0.6875rem / 0.875rem var(--font)",
+                "--space-2": "0.125rem",
+                "--radius-sm": "0.375rem",
             },
         )
 
@@ -84,7 +94,7 @@ class Stylesheet(unittest.TestCase):
         self.assertEqual(dark, {"--ink": "#eceef1", "--status-printing": "#6ca8ee"})
 
     def test_a_face_without_a_stack_is_refused(self) -> None:
-        serif = Tokens(TOKENS.colors, (TextStyle("label", "Lora", 600, 11, 14, 0, "ORIGINAL", "Labels"),))
+        serif = replace(TOKENS, text_styles=(TextStyle("label", "Lora", 600, 11, 14, 0, "ORIGINAL", "Labels"),))
         with self.assertRaises(OutputError) as raised:
             stylesheet(serif)
         self.assertEqual(raised.exception.problem, UnknownFont("Lora"))
@@ -100,7 +110,7 @@ class Canvas(unittest.TestCase):
         light_only = CANVAS_TEXT.split("\n\n", maxsplit=1)[0] + "\n"
         cases = [
             (TOKENS, light_only, MissingPlace(CANVAS, ':root[data-color-scheme="dark"]')),
-            (Tokens(TOKENS.colors[1:], TOKENS.text_styles), CANVAS_TEXT, MissingPlace(EXPORT, "bg")),
+            (replace(TOKENS, colors=TOKENS.colors[1:]), CANVAS_TEXT, MissingPlace(EXPORT, "bg")),
         ]
         for tokens, text, problem in cases:
             with self.subTest(problem=problem), self.assertRaises(OutputError) as raised:

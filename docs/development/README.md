@@ -363,6 +363,62 @@ Example rule: `{"capture":"session","minutes":30,"retention":"last","amount":10,
 
 History adds `automatic`, `pinned`, `session` (first revision number or null) and `retention` (`kept`, `protected`, `outside`). Writers send `PUT /api/projects/library/{id}/revisions/{revision}/pin` with `{"pinned":true}` or `{"pinned":false}`. Pinning does not publish a new working copy.
 
+### Approved whole-project tiering
+
+`Staging::tiering()` is a private Projects port on the release's managed
+registry. It is not an HTTP route. The Settings integration
+([#625](https://github.com/burdick-dev/prism3d/issues/625)) must supply the
+authenticated profile; administering Storage alone does not grant project
+access. Do not expose filenames, member identities, object IDs or other
+projects' usage in a workshop-wide report.
+
+- A writer calls `approve` with the observed project binding revision, prior
+  assignment (or `None`) and exact saved Storage policy version. After a lost
+  approval reply, compare `assignment` with `status`. If Storage accepted the
+  approval but Projects has no matching receipt, withdraw that assignment or
+  approve again using it as the prior selection **only if the move is wanted**.
+  Neither store's record alone authorizes a move.
+- After an interrupted withdrawal, if Storage reports no assignment but
+  `status` still names the withdrawn operation, retry `withdraw` with that
+  exact saved assignment to clear its journal and holds. If both are absent,
+  withdrawal is complete. A replacement is a separate decision: do not
+  withdraw it or grant a new approval to finish the old withdrawal.
+- `preview` estimates a fresh copy of every distinct original and decoded
+  package part across retained revisions, even when another project shares
+  the source. The age clock starts at the newest retained save. A capacity
+  rule uses the source's remaining admission budget. Thresholds include
+  equality. A default change or a policy without a transition never moves
+  existing files.
+- The supervised worker waits ten seconds before its first attempt and
+  starts the next wait only after `run_once` finishes. It rotates past blocked
+  projects. `run_once` returns `Stay`, `Switched`, or
+  `Blocked` with a step and a Storage error. `status` records the assignment
+  revision (also the operation ID), admitted destination, blocked step and
+  committed switch. A preview neither reserves capacity nor promises a move.
+- At **Selection** or **Preview**, check writer access, member and revision
+  changes, pins, snapshots, production holds, source binding and policy.
+  Changes require fresh approval. At **Copy** or **Switch**, restore the
+  original destination and check its integrity and capacity. An admitted
+  retry uses the same publication receipts rather than requiring free space
+  for a second full copy. Withdraw the assignment to abandon it. Projects
+  protects pending destination digests from cleanup across restarts.
+
+Manual and automatic moves use the same [verified copy and switch](../../apps/projects/service/src/library/moves.rs).
+The project stays at the source until the final transaction rechecks the
+selection, locks the exact policy and assignment and records the switch.
+After commit there is no fallback to stale source bytes. Normal reference
+accounting still protects shared inputs, and Storage pins keep their original
+versions. A switch does not grant physical deletion rights.
+
+For the release scenario, run `PROJECTS_TEST_ENGINE=sqlite cargo test --locked -p project-service --test library -- tiering::`
+and repeat with `PROJECTS_TEST_ENGINE=postgres`. The fixtures exercise files
+and RustFS without a live workshop. For installed acceptance under
+[#478](https://github.com/burdick-dev/prism3d/issues/478), approve a project
+with shared parts and pinned history, cross the threshold, interrupt the
+copy, restart, and verify one binding change, unchanged history, readable
+originals and no duplicate charges. Repeat with a withdrawn policy and
+confirm the project stays at the source.
+
 ### Referenced storage usage
 
 Project members can read `GET /api/projects/library/{id}/usage`. The response includes `location_id`, the working `generation` and `project` totals across **all** saved revisions. `GET /api/projects/library/{id}/revisions/{revision}/usage` also returns `revision` totals for that save and `branch` totals from that save back through its edit parents. Select a tip from `/files` for a complete branch. Derived inputs, copied origins and siblings are not edit parents. Unknown or inaccessible projects and unrelated revisions return `404`.

@@ -113,6 +113,13 @@ An owner can withdraw a stale selection. Each change has its own revision,
 so withdrawing and reassigning the same policy does not revive earlier work.
 An assigned policy cannot be removed, even if the owner is offline.
 
+For a whole-project move, call `LocalObjects::hold_assignment` only after
+copying and verifying all bytes. Keep the returned guard through Projects'
+final metadata commit, then drop it immediately. It prevents edits to the
+accepted policy and replacement or withdrawal of the selection. SQLite
+reserves the Storage writer, so do not call back into Storage while holding
+the guard. Projects still checks its own authority and bindings.
+
 ### Previewing a tier transition
 
 `LocalObjects::preview_tiering` evaluates one owner-selected unit at a

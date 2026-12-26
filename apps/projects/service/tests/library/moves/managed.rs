@@ -3,10 +3,15 @@ use prism3d_storage::registry::LocalRegistry;
 
 use super::*;
 
+#[path = "tiering.rs"]
+mod tiering;
+pub(crate) use tiering::save_policy;
+
 struct ManagedMove {
     case: LibraryMove,
     dest: std::path::PathBuf,
     source: LocationId,
+    registry: Arc<LocalRegistry>,
     storage_db: test_support::Postgres,
 }
 
@@ -34,8 +39,11 @@ impl ManagedMove {
         }
         let registry = Arc::new(registry);
         let source = registry.register("from", "Library").await.unwrap().id;
-        let storage =
-            project_service::ManagedStorage::from_registry(Uuid::new_v4(), registry, source);
+        let storage = project_service::ManagedStorage::from_registry(
+            registry.installation().await.unwrap().lineage,
+            registry.clone(),
+            source,
+        );
         let config =
             Config::from_lookup(|key| (key == "PROJECT_STORAGE_ROOTS").then(|| configured.clone()))
                 .unwrap();
@@ -55,6 +63,7 @@ impl ManagedMove {
             case,
             dest,
             source,
+            registry,
             storage_db,
         }
     }

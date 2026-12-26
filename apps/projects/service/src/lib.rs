@@ -37,6 +37,8 @@ pub use database::{Database, Engine, Pool};
 pub use library::{
     Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, PROJECTS_OWNER, accounting,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use library::{ProjectTierOutcome, ProjectTierStatus, ProjectTierStep, ProjectTiering};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 
@@ -90,6 +92,14 @@ pub struct Staging {
 }
 
 impl Staging {
+    /// Private Projects operations. The release supplies an authenticated
+    /// profile for each interactive call, never a Storage administration role.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[must_use]
+    pub fn tiering(&self) -> Option<ProjectTiering> {
+        ProjectTiering::new(self.library.clone())
+    }
+
     /// Bind v1 preparation to the registered workflow and the Projects
     /// audience of Host Identity. The release supplies externally verified
     /// Projects history; it must not bind against an unreconciled restore.

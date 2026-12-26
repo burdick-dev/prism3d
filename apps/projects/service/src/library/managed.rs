@@ -24,7 +24,7 @@ use super::original::Original;
 use crate::database::{Pool, Read, Transaction};
 use crate::three_mf::BlobKey;
 pub(super) use reader::VerifiedReader;
-pub(super) use store::{DIGEST_BATCH, binding, publication, published};
+pub(super) use store::{DIGEST_BATCH, binding, pending_inputs, publication, published};
 
 /// Projects' durable namespace in each Storage installation.
 pub const PROJECTS_OWNER: Uuid = Uuid::from_u128(0x76cab827_5675_4551_9617_dc1239e0dd6f);
@@ -32,10 +32,12 @@ pub const PROJECTS_OWNER: Uuid = Uuid::from_u128(0x76cab827_5675_4551_9617_dc123
 /// A release-authorized Storage port for the sole Projects owner.
 #[derive(Clone)]
 pub struct ManagedStorage {
-    lineage: Uuid,
+    pub(super) lineage: Uuid,
     port: Arc<dyn ManagedObjects>,
     verifier: Arc<dyn LocationVerifier>,
-    grant: Arc<OwnerGrant>,
+    pub(super) grant: Arc<OwnerGrant>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) tiers: Option<Arc<prism3d_storage::registry::LocalObjects<Arc<LocalRegistry>>>>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     locations: Option<Locations>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -58,6 +60,8 @@ impl ManagedStorage {
             port,
             grant: Arc::new(grant),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
+            tiers: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             locations: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             workspace: None,
@@ -71,7 +75,9 @@ impl ManagedStorage {
     #[must_use]
     pub fn from_registry(lineage: Uuid, registry: Arc<LocalRegistry>, initial: LocationId) -> Self {
         let (grant, access) = bind_owner(PROJECTS_OWNER.into());
-        let mut storage = Self::new(lineage, Arc::new(registry.owned_objects(access)), grant);
+        let port = Arc::new(registry.owned_objects(access));
+        let mut storage = Self::new(lineage, port.clone(), grant);
+        storage.tiers = Some(port);
         storage.locations = Some(registry.locations());
         storage.workspace = Some(registry.projects_workspace());
         storage.initial = Some((initial, "Workshop Library".into()));

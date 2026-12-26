@@ -292,6 +292,31 @@ impl Store {
         })
     }
 
+    pub(in crate::registry) async fn hold_assignment(
+        &self,
+        owner: OwnerId,
+        assignment: PolicyAssignment,
+    ) -> Result<Box<dyn Send>, StorageError> {
+        // SQLite must reserve the writer before checking. On PostgreSQL
+        // accepted() takes FOR SHARE on both the assignment and the policy.
+        let begin = match self {
+            Store::Sqlite(_) => "BEGIN IMMEDIATE",
+            Store::Postgres(_) => "BEGIN",
+        };
+        let query = accepted(owner, assignment);
+        with_pool!(self, query, |pool, sql, args| {
+            let mut tx = pool.begin_with(begin).await.map_err(uncertain)?;
+            sqlx::query_with(sql, args)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(uncertain)?
+                .ok_or(StorageError::Conflict)?;
+            // No Storage change to commit. SQLx rolls back on drop, including
+            // when the owner's future is cancelled.
+            Ok(Box::new(tx))
+        })
+    }
+
     pub(in crate::registry) async fn unassign(
         &self,
         owner: OwnerId,

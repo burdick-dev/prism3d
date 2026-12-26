@@ -67,6 +67,23 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         self.registry.store.resolve_policy(owner, assignment).await
     }
 
+    /// Hold the exact assignment and policy revision through the owner's
+    /// final metadata commit. Acquire only after all object I/O and verification.
+    /// Drop immediately after commit or cancellation; SQLite excludes all
+    /// Storage writers while held. This does not authorize the owner-side move.
+    ///
+    /// # Errors
+    /// Refuses foreign grants, stale or withdrawn assignments, changed policies
+    /// and unconfirmed catalog reads.
+    pub async fn hold_assignment(
+        &self,
+        grant: &OwnerGrant,
+        assignment: PolicyAssignment,
+    ) -> Result<impl Send + 'static + use<R>, StorageError> {
+        let owner = self.access.authorize(grant)?;
+        self.registry.store.hold_assignment(owner, assignment).await
+    }
+
     /// Preview an owner's saved selection. Recheck both revisions after
     /// probing the tiers so a concurrent edit cannot silently retarget it.
     ///

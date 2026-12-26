@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import type { NozzleInfo } from "../../../apps/printers/web/src/fleet-data/details";
 import type { PrinterModel } from "../../../apps/printers/web/src/fleet-data/printers";
 import { card, printer, workshopApi } from "./workshop-fixture";
@@ -25,9 +25,33 @@ function nozzle(diameter: number | null): NozzleInfo {
   };
 }
 
+async function ductPositions(duct: Locator) {
+  await duct.evaluate(() => document.fonts.ready);
+  return duct.getByRole("button").evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
+  );
+}
+
 for (const width of [390, 1356]) {
   test.describe(`${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
+
+    test("the air duct selection keeps both controls in place when the reported mode changes", async ({ page }) => {
+      let mode = 0;
+      await workshopApi(page, () => [printer("atlas", "Atlas", { details: { air_duct: { mode, modes: [0, 1] } } })]);
+      await page.goto("/");
+      const duct = card(page, "Atlas").getByRole("group", { name: "Air duct" });
+      await expect(duct.getByRole("button", { name: "Air duct: Cooling", pressed: true })).toBeVisible();
+      const before = await ductPositions(duct);
+      expect(before).toHaveLength(2);
+      mode = 1;
+      await page.reload();
+      await expect(duct.getByRole("button", { name: "Air duct: Heating", pressed: true })).toBeVisible();
+      expect(await ductPositions(duct)).toEqual(before);
+    });
 
     test("a preparation warning is advisory and disappears at layer one", async ({ page }) => {
       let layer = 0;

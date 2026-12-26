@@ -126,7 +126,7 @@ printers-readings .printers-readings-sr-only {
 printers-readings .printers-readings-caption.fault {
   display: flex;
   align-items: center;
-  gap: 0.2rem;
+  gap: var(--space-4);
   color: var(--tone);
 }
 

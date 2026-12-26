@@ -12,10 +12,10 @@ printers-card .printers-card-connection-anchor {
 printers-card .printers-card-connection-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--space-6);
   border-radius: var(--radius-pill);
   border: 1px solid var(--line);
-  padding: 0.3rem 0.55rem;
+  padding: var(--space-4) var(--space-8);
   color: var(--muted);
   background: var(--sunken);
   font: var(--type-secondary);
@@ -32,11 +32,11 @@ printers-card .printers-card-connection-dialog {
   inset: 100% auto auto var(--connection-shift, 0);
   width: min(22rem, calc(100vw - 2rem));
   max-height: var(--connection-room, 75vh);
-  margin: 0.45rem 0 0;
+  margin: var(--space-8) 0 0;
   padding: 0;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
@@ -44,7 +44,7 @@ printers-card .printers-card-connection-dialog {
 
 printers-card .printers-card-connection-dialog[data-above] {
   inset: auto auto 100% var(--connection-shift, 0);
-  margin: 0 0 0.45rem;
+  margin: 0 0 var(--space-8);
 }
 
 printers-card .printers-card-connection-head {
@@ -52,7 +52,7 @@ printers-card .printers-card-connection-head {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-16);
-  padding: 0.65rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border-bottom: 1px solid var(--line);
 }
 
@@ -63,8 +63,8 @@ printers-card .printers-card-connection-body {
 printers-card .printers-card-connection-details {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.35rem var(--space-12);
-  margin: 0 0 0.65rem;
+  gap: var(--space-6) var(--space-12);
+  margin: 0 0 var(--space-10);
 }
 
 printers-card .printers-card-connection-term {

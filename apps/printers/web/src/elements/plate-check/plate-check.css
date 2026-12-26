@@ -68,7 +68,7 @@ printers-plate-check .printers-plate-check-button,
 printers-plate-check .printers-plate-check-thumb-view {
   border: 0;
   border-radius: var(--radius-lg);
-  padding: 0.55rem var(--space-16);
+  padding: var(--space-10) var(--space-16);
   font: inherit;
   font-weight: 600;
   min-height: 2.5rem;
@@ -122,7 +122,7 @@ printers-plate-check .printers-plate-check-result {
 printers-plate-check .printers-plate-check-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   padding: var(--space-16);
 }
 
@@ -146,12 +146,12 @@ printers-plate-check .printers-plate-check-view {
 printers-plate-check .printers-plate-check-advisory,
 printers-plate-check .printers-plate-check-result {
   padding: var(--space-16);
-  border-radius: 0.85rem;
+  border-radius: var(--radius-xl);
   background: var(--sunken);
 }
 
 printers-plate-check .printers-plate-check-advisory {
-  padding-block: 1.35rem;
+  padding-block: var(--space-20);
   font-weight: 600;
 }
 
@@ -216,7 +216,7 @@ printers-plate-check .printers-plate-check-name {
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  padding: 0.55rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
 }
 
 printers-plate-check .printers-plate-check-checkbox {

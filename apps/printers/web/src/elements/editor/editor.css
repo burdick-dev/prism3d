@@ -23,10 +23,18 @@ printers-editor .printers-editor-dialog {
   width: min(100%, 38.75rem);
   box-sizing: border-box;
   margin: var(--space-16) auto 0;
-  padding: clamp(var(--space-16), 4vw, var(--space-24));
+  padding: var(--space-24);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
+}
+
+@media (width < 600px) {
+  printers-editor .printers-editor-form,
+  printers-editor .printers-editor-panel,
+  printers-editor .printers-editor-dialog {
+    padding: var(--space-16);
+  }
 }
 
 printers-editor .printers-editor-form,
@@ -35,7 +43,7 @@ printers-editor .printers-editor-flow,
 printers-editor .printers-editor-identity {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.85rem;
+  gap: var(--space-12);
 }
 
 printers-editor .printers-editor-identity,
@@ -55,7 +63,7 @@ printers-editor .printers-editor-dialog {
 
 printers-editor .printers-editor-dialog[open] {
   display: grid;
-  gap: 0.85rem;
+  gap: var(--space-12);
 }
 
 printers-editor .printers-editor-dialog::backdrop {
@@ -92,7 +100,7 @@ printers-editor .printers-editor-edit-controls,
 printers-editor .printers-editor-share-details {
   margin: 0;
   padding: var(--space-12);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
 }
 
@@ -104,12 +112,12 @@ printers-editor .printers-editor-callout.pe-off {
 
 printers-editor .printers-editor-edit-controls {
   display: grid;
-  gap: 0.45rem;
+  gap: var(--space-8);
 }
 
 printers-editor .printers-editor-field {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   min-width: 0;
   color: var(--muted);
   font-size: 0.9rem;
@@ -119,7 +127,7 @@ printers-editor .printers-editor-input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 0.55rem var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--field);
   border-radius: var(--radius-lg);
   background: var(--bg);
@@ -138,8 +146,8 @@ printers-editor .printers-editor-button {
   font: inherit;
   cursor: pointer;
   border: 1px solid transparent;
-  border-radius: 0.7rem;
-  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-lg);
+  padding: var(--space-10) var(--space-16);
   background: var(--accent);
   color: var(--on-accent);
   text-decoration: none;
@@ -154,7 +162,7 @@ printers-editor .printers-editor-check-label,
 printers-editor .printers-editor-choice {
   display: flex;
   align-items: flex-start;
-  gap: 0.6rem;
+  gap: var(--space-10);
 }
 
 printers-editor .printers-editor-check {
@@ -167,32 +175,32 @@ printers-editor .printers-editor-check {
 }
 
 printers-editor .printers-editor-legend {
-  padding: 0 0 0.6rem;
+  padding: 0 0 var(--space-10);
   font-weight: 600;
 }
 
 printers-editor .printers-editor-camera,
 printers-editor .printers-editor-camera-custom {
   display: grid;
-  gap: 0.85rem;
+  gap: var(--space-12);
   overflow-wrap: anywhere;
 }
 
 printers-editor .printers-editor-camera-custom,
 printers-editor .printers-editor-camera-options,
 printers-editor .printers-editor-camera-indent {
-  margin-inline-start: 1.7rem;
+  margin-inline-start: var(--space-24);
 }
 
 printers-editor .printers-editor-camera-options,
 printers-editor .printers-editor-camera-row {
   border: 1px solid var(--line);
-  border-radius: 0.7rem;
+  border-radius: var(--radius-lg);
 }
 
 printers-editor .printers-editor-camera-row {
   display: grid;
-  padding: 0.65rem 0.8rem;
+  padding: var(--space-10) var(--space-12);
   gap: var(--space-4);
   border-width: 0 0 1px;
 }
@@ -212,7 +220,7 @@ printers-editor .printers-editor-row,
 printers-editor .printers-editor-pick,
 printers-editor .printers-editor-pick-list {
   border: 1px solid var(--line);
-  border-radius: 0.7rem;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--ink);
   font: inherit;
@@ -226,7 +234,7 @@ printers-editor .printers-editor-option {
   gap: var(--space-12);
   width: 100%;
   box-sizing: border-box;
-  padding: 0.55rem var(--space-12);
+  padding: var(--space-8) var(--space-12);
   text-align: left;
 }
 
@@ -236,7 +244,7 @@ printers-editor .printers-editor-small {
 
 printers-editor .printers-editor-picker {
   display: grid;
-  gap: 0.3rem;
+  gap: var(--space-4);
   width: min(24rem, 100%);
   position: relative;
   font-size: 0.9rem;
@@ -256,7 +264,7 @@ printers-editor .printers-editor-pick-list {
   inset-inline: 0;
   z-index: 2;
   top: 100%;
-  padding: 0.35rem;
+  padding: var(--space-6);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 

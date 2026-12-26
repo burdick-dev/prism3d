@@ -26,7 +26,7 @@ printers-filament .printers-filament-remaining {
 printers-filament .printers-filament-tile {
   display: grid;
   position: relative;
-  gap: 0.1rem;
+  gap: var(--space-2);
   margin: 0;
   padding: var(--space-10) var(--space-10) var(--space-10) var(--space-12);
   border: 1px solid transparent;
@@ -49,7 +49,7 @@ printers-filament .printers-filament-tile:is(button:hover, button[aria-expanded=
 printers-filament .printers-filament-index {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--space-6);
   color: var(--muted);
   font: var(--type-secondary);
   white-space: nowrap;
@@ -84,7 +84,7 @@ printers-filament .printers-filament-label.empty-slot {
 printers-filament .printers-filament-label.ran-out {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: var(--space-4);
 }
 
 printers-filament .printers-filament-runout-dot {
@@ -98,7 +98,7 @@ printers-filament .printers-filament-unit {
   margin-top: var(--space-8);
   padding: var(--space-10) var(--space-12) var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
 }
 
 printers-filament .printers-filament-unit.flagged {
@@ -188,7 +188,7 @@ printers-filament .printers-filament-holder-status {
 printers-filament .printers-filament-remaining {
   display: grid;
   gap: var(--space-4);
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
   color: var(--muted);
   font: var(--type-secondary);
 }
@@ -250,7 +250,7 @@ printers-filament .printers-filament-caution.slot {
 printers-filament .printers-filament-place-message {
   display: grid;
   gap: var(--space-4);
-  margin: var(--space-12) 0.9rem 0;
+  margin: var(--space-12) var(--space-16) 0;
   padding: var(--space-10) var(--space-12);
   border-radius: var(--radius-lg);
   background: var(--sunken);

@@ -139,7 +139,7 @@ printers-camera .printers-camera-tile-actions[data-row] {
 }
 
 printers-camera .printers-camera-no-camera-label {
-  padding: 0.15rem var(--space-8);
+  padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-sm);
   background: var(--sunken);
   color: var(--muted);
@@ -148,7 +148,7 @@ printers-camera .printers-camera-no-camera-label {
 
 printers-camera .printers-camera-notice {
   width: max-content;
-  padding: var(--space-4) 0.65rem;
+  padding: var(--space-4) var(--space-10);
   border: 0;
   border-radius: var(--radius-pill);
   color: white;

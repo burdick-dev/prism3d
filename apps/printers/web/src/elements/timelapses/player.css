@@ -64,8 +64,8 @@ printers-timelapses .printers-timelapses-speed {
 printers-timelapses .printers-timelapses-print-data {
   display: grid;
   grid-template-columns: 0.8fr 1fr;
-  gap: 1.75rem var(--space-8);
-  margin: 1em 0;
+  gap: var(--space-24) var(--space-8);
+  margin: var(--space-16) 0;
 }
 
 printers-timelapses .printers-timelapses-print-value {
@@ -81,7 +81,7 @@ printers-timelapses .printers-timelapses-dialog {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: var(--radius-xl);
   box-shadow: 0 16px 40px color-mix(in srgb, var(--ink) 18%, transparent);
 }
 
@@ -92,8 +92,8 @@ printers-timelapses .printers-timelapses-dialog::backdrop {
 printers-timelapses .printers-timelapses-dialog-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.9rem;
-  padding: 1.75rem;
+  gap: var(--space-16);
+  padding: var(--space-24);
 }
 
 printers-timelapses .printers-timelapses-dialog-title {
@@ -103,7 +103,7 @@ printers-timelapses .printers-timelapses-dialog-title {
 
 printers-timelapses .printers-timelapses-dialog-actions {
   justify-content: flex-end;
-  margin-top: 0.2rem;
+  margin-top: var(--space-4);
 }
 
 printers-timelapses .printers-timelapses-review {

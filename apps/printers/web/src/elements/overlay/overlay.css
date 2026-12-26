@@ -49,18 +49,23 @@ printers-overlay .printers-overlay-art[data-size="large"] {
 printers-overlay .printers-overlay-header {
   display: flex;
   align-items: flex-start;
+  /* allow-raw-spacing: The identity and logo scale together with the video frame. */
   gap: 0.8em;
+  /* allow-raw-spacing: Keep the header inside the same video safe area at every resolution. */
   padding: 1.1em 1em 0 1.25em;
 }
 
 printers-overlay .printers-overlay-identity {
   display: flex;
   align-items: center;
+  /* allow-raw-spacing: Separate printer and status by one artwork text unit. */
   gap: 1em;
   min-width: 0;
+  /* allow-raw-spacing: Align the identity with the logo as the artwork scales. */
   margin-top: 0.16em;
+  /* allow-raw-spacing: The identity backdrop scales with the selected OBS text size. */
   padding: 0.53em 1.25em 0.53em 1em;
-  border-radius: 2em;
+  border-radius: var(--radius-pill);
   background: var(--overlay-backdrop);
 }
 
@@ -96,6 +101,7 @@ printers-overlay .printers-overlay-status::before {
   display: inline-block;
   width: 0.55em;
   aspect-ratio: 1;
+  /* allow-raw-spacing: The gap matches the scaled status dot's diameter. */
   margin-right: 0.55em;
   border-radius: 50%;
   background: var(--overlay-from);
@@ -107,8 +113,11 @@ printers-overlay .printers-overlay-logo {
   margin-left: auto;
   display: flex;
   align-items: center;
+  /* allow-raw-spacing: Scale the wordmark gap with the logo. */
   gap: 0.4em;
+  /* allow-raw-spacing: Keep the logo's asymmetric clear space proportional to its mark. */
   padding: 0.45em 0.65em 0.45em 0.55em;
+  /* allow-raw-radius: Scale the logo plate's corners with the wordmark. */
   border-radius: 0.55em;
   color: var(--scrim);
   background: var(--on-scrim);
@@ -125,11 +134,14 @@ printers-overlay .printers-overlay-strip {
   inset: auto 0 0;
   display: flex;
   align-items: flex-end;
+  /* allow-raw-spacing: Keep one artwork text unit between job and readings. */
   gap: 1em;
+  /* allow-raw-spacing: The lower third uses the same safe area at every resolution. */
   padding: 0.9em 1.45em 1em;
 }
 
 printers-overlay .printers-overlay-strip[data-style="classic"] {
+  /* allow-raw-spacing: The gradient fades over a fixed multiple of the OBS text size. */
   padding-top: 2.5em;
   background: linear-gradient(transparent, var(--overlay-backdrop));
 }
@@ -143,12 +155,14 @@ printers-overlay .printers-overlay-strip[data-style="ribbon"] {
 printers-overlay .printers-overlay-strip[data-layout="portrait"] {
   flex-direction: column;
   align-items: stretch;
+  /* allow-raw-spacing: Scale the portrait row separation with the artwork. */
   gap: 1.25em;
 }
 
 printers-overlay .printers-overlay-job {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* allow-raw-spacing: Job line spacing follows the selected OBS text size. */
   gap: 0.25em;
   min-width: 0;
   font-size: 0.95em;
@@ -157,6 +171,7 @@ printers-overlay .printers-overlay-job {
 
 printers-overlay .printers-overlay-job[data-style="minimal"] {
   justify-items: start;
+  /* allow-raw-spacing: Leave proportional space between the separate job backdrops. */
   gap: 0.4em;
 }
 
@@ -164,6 +179,7 @@ printers-overlay .printers-overlay-headline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  /* allow-raw-spacing: Scale both wrapped and inline headline gaps with its enlarged text. */
   gap: 0.1em 1em;
   font-size: 1.26em;
   font-weight: 600;
@@ -184,8 +200,10 @@ printers-overlay .printers-overlay-temperatures {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  /* allow-raw-spacing: Scale the readings grid with the OBS text size. */
   gap: 0.45em 1.75em;
   max-width: 53%;
+  /* allow-raw-spacing: Keep readings aligned with the scaled progress strip. */
   margin: 0 2.25em 0.35em auto;
 }
 
@@ -196,6 +214,7 @@ printers-overlay .printers-overlay-temperatures[data-layout="portrait"] {
 }
 
 printers-overlay .printers-overlay-temperatures[data-style="minimal"] {
+  /* allow-raw-spacing: Match the scaled gap between minimal job backdrops. */
   gap: 0.4em;
   margin: 0 0 0 auto;
 }
@@ -206,8 +225,9 @@ printers-overlay .printers-overlay-temperature {
 
 printers-overlay .printers-overlay-pill {
   max-width: 100%;
+  /* allow-raw-spacing: The minimal backdrop follows each reading's text size. */
   padding: 0.3em 0.7em;
-  border-radius: 1.5em;
+  border-radius: var(--radius-pill);
   background: var(--overlay-backdrop);
 }
 

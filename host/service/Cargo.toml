@@ -8,6 +8,8 @@ description = "Prism3D host configuration, sign-in and shell composition."
 
 [dependencies]
 axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
 prism3d-ai = { path = "../../crates/ai" }
 prism3d-contracts = { path = "../../crates/contracts" }
 prism3d-host-db = { path = "../../crates/host-db" }
@@ -16,6 +18,9 @@ prism3d-identity = { path = "../../crates/identity" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
 sea-query.workspace = true
 sea-query-sqlx = { workspace = true, features = ["postgres-array", "sqlx-postgres", "sqlx-sqlite", "with-uuid"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "sqlite", "uuid", "migrate"] }
 thiserror = "2"
 tokio = { version = "1.54.1", features = ["time"] }
@@ -25,7 +30,6 @@ urlencoding = "2"
 uuid = { version = "1", features = ["v4", "v5"] }
 
 [dev-dependencies]
-chrono = "0.4"
 prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }
 tempfile = "3"
 test-support = { path = "../../crates/test-support" }

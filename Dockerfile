@@ -36,12 +36,18 @@ FROM rust-source AS printer-rust
 COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=host/service/tests --exclude=apps/*/service/tests --exclude=storage/service/tests \
     crates/prism3d crates/host-db crates/identity crates/ai crates/home-assistant crates/filament apps/filament/service crates/contracts \
     host/service apps/printers/service apps/production/service shared/http shared/home-assistant storage/service ./
+# Use the release build's version in the host as well as in About. Never trust
+# a browser-supplied version, or use the workspace crate version for updates.
+ARG VITE_PRISM3D_VERSION
+ARG VITE_PRISM3D_PUBLISHED
 RUN cargo build --release --locked -p prism3d -p filament-service --bin prism3d
 
 FROM rust-source AS filament-rust
 COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=apps/filament/service/tests --exclude=storage/service/tests \
     apps/filament/service crates/host-db crates/identity crates/ai crates/home-assistant crates/filament crates/contracts \
     host/service shared/http shared/home-assistant storage/service ./
+ARG VITE_PRISM3D_VERSION
+ARG VITE_PRISM3D_PUBLISHED
 RUN cargo build --release --locked -p prism3d -p filament-service --bin filament-service
 
 # Projects enables another rustls provider. Keep its feature set separate.

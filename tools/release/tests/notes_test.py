@@ -1,5 +1,6 @@
 """Product scope, public Markdown and upgrade instructions for selective alpha releases."""
 
+import base64
 import re
 import unittest
 from dataclasses import replace
@@ -62,6 +63,19 @@ class CuratedChanges(unittest.TestCase):
 
 
 class AnnouncementBody(unittest.TestCase):
+    def test_host_fixture_matches_the_published_manifest_for_a_standalone_only_release(self) -> None:
+        directory = process.ROOT / "host/service/tests/fixtures"
+        prior = manifest.release(build(FIRST, "a" * 40), DAY, {})
+        current = manifest.release(build(SECOND, "b" * 40, FILAMENT), DAY, prior)
+        self.assertEqual((directory / "filament-release.json").read_bytes(), manifest.encoded(current).encode())
+
+    def test_anonymous_release_list_contains_the_exact_verified_asset_without_another_request(self) -> None:
+        proposal = plan.generate(replace(REQUEST, notes=SHARED), HEAD, TAGS, PREVIOUS, {}, lambda *_: ["Cargo.lock"])
+        record = manifest.release(build(SECOND, HEAD, proposal.units), DAY, PREVIOUS)
+        message = notes.render(proposal, record)
+        (payload,) = re.findall(r"^<!-- prism3d-release-v1:(\S+) -->$", message, re.MULTILINE)
+        self.assertEqual(base64.b64decode(payload, validate=True), manifest.encoded(record).encode())
+
     def test_shared_changes_show_both_products_and_one_atomic_workshop(self) -> None:
         request = replace(REQUEST, notes=SHARED)
         proposal = plan.generate(request, HEAD, TAGS, PREVIOUS, {}, lambda *_: ["apps/filament/help/spools.md"])

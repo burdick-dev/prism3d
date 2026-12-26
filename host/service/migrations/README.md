@@ -24,7 +24,11 @@ The owner image contains sign-in policy, profiles and their external Machines
 grants, login attempts, sign-in links and passkeys, enrollment/recovery
 records, Host AI providers and sealed settings, and Home Assistant source
 identity, revision and manual credentials. Supervisor credentials are supplied
-at runtime, not copied into the database. Session cookies are not database
+at runtime, not copied into the database. The paired `0002_release_updates`
+migrations add the local release-check consent, its revision and the last
+successful comparison. No row means checks are off. The stored result is
+specific to a product and installed version; it is never a source of update
+authority. Opting out removes the row. Session cookies are not database
 records. Machines device configuration and grants to equipment, Filament
 inventory and bindings, Projects data, and the Production queue are not in
 this image and remain independently migrated.

@@ -379,14 +379,29 @@ same channel qualifies. A skipped version does not trigger a notice; someone who
 missed an actual product update gets its original tag and guidance. Ignore website
 changes, other products and unreleased tags. Never treat a failed check as current.
 
-**Proposed in-app consent model (#961), not enabled:** only an Admin could request
-a single check, off by default, after seeing the destination and data sent. Fetch a
-common public inventory without credentials or workshop, machine, user, product or
-installed-version parameters. Compare locally and show the matching requirements
-and release notes, never an automatic download, restart or upgrade. Offline or invalid
-responses leave Help and the installed build intact; retry requires another action.
-The [About mandate](../design/README.md#the-screen) still requires no update check.
-Resolve the interaction and role states in Figma before changing the app.
+**Manual in-app checks** are separate from the operator tool. The two local Host
+builds take their version and publication flag from the same Bake arguments as
+About. A source build cannot infer a release from `Cargo.toml`. In Settings →
+General only a local Admin can opt in and request a check. Supervisor manages App
+updates. [About](../design/README.md#the-screen) never checks or changes its
+installed-version line.
+
+Every check requests the same
+[GitHub Releases page](https://api.github.com/repos/burdick-dev/prism3d/releases?per_page=100)
+from the server, without a login, proxy, redirects or follow-up asset requests.
+GitHub sees the server's network address. No installation identifiers are sent.
+To make that single request sufficient, the publisher appends the canonical
+`release.json` bytes as a base64 HTML comment to the reviewed release notes.
+The Host verifies the bytes against the uploaded asset's SHA-256 digest in the
+immutable release metadata and compares the installed product and channel locally.
+Missing or unverifiable history is a failed check, not permission to infer a
+version or retry on a timer. The release-tooling and Rust tests share a
+[standalone-only fixture](../../host/service/tests/fixtures/filament-release.json).
+
+The Host stores consent and a version-specific result, never the whole feed.
+An unsuccessful check preserves the last successful result. After seven days
+the result is stale. Turning off clears it; a late response cannot restore it.
+No update request runs on startup, opt-in or page load. No check installs software.
 
 ### Curate public release notes
 

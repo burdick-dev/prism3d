@@ -180,12 +180,12 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
             fetch_all
         )
         .unwrap();
-        let [_, machines, filament, _] = owners;
+        let [host, machines, filament, _] = owners;
         assert_eq!(
             versions,
             if machines {
                 vec![1, 2, 3, 4, 5]
-            } else if filament {
+            } else if host || filament {
                 vec![1, 2]
             } else {
                 vec![1]

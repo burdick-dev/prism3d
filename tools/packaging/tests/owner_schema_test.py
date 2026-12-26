@@ -30,10 +30,10 @@ class Schema(unittest.TestCase):
 
     def test_one_successful_baseline(self) -> None:
         checksum = "a" * 96
-        self.assertEqual(check_history("prism3d", f"1|t|{checksum}\n"), [])
+        self.assertEqual(check_history("production", f"1|t|{checksum}\n"), [])
         for actual in ("", f"1|f|{checksum}\n", f"1|t|{checksum}\n2|t|{checksum}\n", f"2|t|{checksum}\n"):
             with self.subTest(actual=actual):
-                self.assertEqual(check_history("prism3d", actual), [Problem(Rule.HISTORY, "prism3d")])
+                self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
     def test_machines_requires_the_clip_tiering_migration(self) -> None:
         checksum = "a" * 96
@@ -41,11 +41,11 @@ class Schema(unittest.TestCase):
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
         self.assertEqual(check_history("machines", old + f"5|t|{checksum}\n"), [])
 
-    def test_filament_and_projects_require_both_migrations_in_order(self) -> None:
+    def test_host_filament_and_projects_require_both_migrations_in_order(self) -> None:
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
-        for owner in ("filament", "projects"):
+        for owner in ("prism3d", "filament", "projects"):
             self.assertEqual(check_history(owner, baseline + applied), [])
             for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
                 with self.subTest(owner=owner, actual=actual):

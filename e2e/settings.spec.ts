@@ -64,6 +64,7 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
     "AI providers",
     "Connected accounts",
     "Network",
+    "Release updates",
   ]);
 
   await expect(page.getByRole("textbox", { name: "Home Assistant URL" })).toBeVisible();

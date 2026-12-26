@@ -5204,6 +5204,7 @@ name = "prism3d-host"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "base64 0.22.1",
  "chrono",
  "prism3d-ai",
  "prism3d-contracts",
@@ -5213,6 +5214,9 @@ dependencies = [
  "reqwest 0.12.28",
  "sea-query",
  "sea-query-sqlx",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",

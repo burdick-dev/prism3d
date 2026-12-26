@@ -1,0 +1,95 @@
+settings-page .settings-page-release-body {
+  display: grid;
+  gap: var(--space-12);
+  overflow-wrap: anywhere;
+  font: var(--type-body);
+}
+
+settings-page .settings-page-release-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+settings-page .settings-page-release-label {
+  font: var(--type-body-strong);
+}
+
+settings-page .settings-page-release-switch:disabled {
+  background: var(--sunken);
+}
+
+settings-page .settings-page-release-switch:disabled::after {
+  background: var(--muted);
+}
+
+settings-page .settings-page-release-small:last-child {
+  margin-block-start: var(--space-4);
+}
+
+settings-page .settings-page-release-muted,
+settings-page .settings-page-release-small {
+  color: var(--muted);
+}
+
+settings-page .settings-page-release-small {
+  font: var(--type-secondary);
+}
+
+settings-page .settings-page-release-panel {
+  background: var(--sunken);
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
+}
+
+settings-page .settings-page-release-title {
+  font: var(--type-label);
+}
+
+settings-page .settings-page-release-list {
+  display: grid;
+  gap: var(--space-8);
+  margin-block: var(--space-8) 0;
+  padding-inline-start: var(--space-16);
+}
+
+settings-page .settings-page-release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+settings-page .settings-page-release-action {
+  flex: none;
+  min-height: var(--space-40);
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius-lg);
+  font: var(--type-body-strong);
+}
+
+settings-page .settings-page-release-action.secondary {
+  border: 1px solid var(--line);
+}
+
+settings-page .settings-page-release-action.secondary:enabled {
+  color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+settings-page .settings-page-release-notes {
+  justify-self: start;
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+  margin: 0;
+  min-height: var(--space-40);
+  color: var(--status-printing);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+settings-page .settings-page-release-notes:hover {
+  text-decoration: underline;
+}

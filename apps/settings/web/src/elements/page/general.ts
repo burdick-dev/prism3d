@@ -10,6 +10,8 @@ import "../../sections/network/network";
 import "../../sections/network/network.css";
 import "../../sections/people/people";
 import "../../sections/people/people.css";
+import "../../sections/release-updates/section";
+import "../../sections/release-updates/release-updates.css";
 import "../../sections/sign-in/sign-in";
 import "../../sections/sign-in/sign-in.css";
 
@@ -23,6 +25,7 @@ export function general(context: SectionContext, privateAccounts: HTMLElement | 
       ${integrations(context, admin || ingress)}
       ${privateAccounts ?? nothing}
       ${network(context, localAdmin)}
+      <settings-release-updates .settings=${context}></settings-release-updates>
     </div>
     ${roleNote(context, ingress || admin)}
   `;

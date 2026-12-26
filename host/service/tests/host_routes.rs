@@ -74,10 +74,10 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
         pool,
         query_scalar,
         fetch_all,
-        "select description from _sqlx_migrations where success",
+        "select description from _sqlx_migrations where success order by version",
     )
     .unwrap();
-    assert_eq!(history, ["host"]);
+    assert_eq!(history, ["host", "release updates"]);
     support::fixture_query!(
         execute,
         pool,
@@ -143,6 +143,10 @@ async fn host_starts_and_serves_sign_in_without_app_tables_or_routes() {
     assert_eq!(
         server.get("/api/settings/home-assistant").await.status(),
         StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        server.get("/api/settings/release-updates").await.status(),
+        StatusCode::FORBIDDEN
     );
     let root = server.get("/").await;
     assert_eq!(root.status(), StatusCode::OK);

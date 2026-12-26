@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 export async function openSettings(
   page: Page,
   role: "member" | "admin" = "member",
-  capability?: "climate" | "invoice-ai",
+  ...capabilities: ("climate" | "invoice-ai")[]
 ) {
   const unexpected: string[] = [];
   await page.context().route("**/api/**", async (route) => {
@@ -29,7 +29,7 @@ export async function openSettings(
     unexpected.push(`${method} ${pathname}`);
     await route.abort();
   });
-  await page.goto(capability ? `/settings?${capability}` : "/settings");
+  await page.goto(capabilities.length ? `/settings?${capabilities.join("&")}` : "/settings");
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   return unexpected;
 }

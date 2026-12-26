@@ -110,6 +110,7 @@ def visual_tasks(base: str) -> list[dict[str, object]]:
                 "tools/packaging/checks.py",
                 "e2e",
                 "apps/filament/web/src/*/__tests__/fixtures.ts",
+                "host/web/src/release-manifest.ts",
             ],
             # Inherit the browser and its system dependencies, never just images from another environment.
             "run": f"({CHROMIUM})\nsh e2e/run-visual.sh base",

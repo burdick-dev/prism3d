@@ -1,6 +1,7 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Locator, type Page, type TestInfo, test } from "@playwright/test";
+import { required } from "./required";
 
 interface Target {
   readonly locator: Locator;
@@ -60,7 +61,8 @@ async function measure(locator: Locator) {
   });
 }
 
-export async function capture(page: Page, info: TestInfo, targets: Readonly<Record<string, Target>>) {
+/** The screen is a name from SCREENS in tools/e2e/visual.py, which looks for both files. */
+export async function capture(page: Page, info: TestInfo, screen: string, targets: Readonly<Record<string, Target>>) {
   await settle(page);
   const record = Object.fromEntries(
     await Promise.all(
@@ -69,7 +71,10 @@ export async function capture(page: Page, info: TestInfo, targets: Readonly<Reco
       }),
     ),
   );
-  const file = join(info.project.outputDir, info.project.name);
+  // Playwright empties its own output directory, so an app's captures are kept outside it.
+  const folder = join(required(process.env["PRISM3D_VISUAL_CAPTURES"], "capture directory"), screen);
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, info.project.name);
   await page.screenshot({ path: `${file}.png`, fullPage: true, animations: "disabled", caret: "hide" });
   await writeFile(`${file}.json`, JSON.stringify(record, null, 2));
 }

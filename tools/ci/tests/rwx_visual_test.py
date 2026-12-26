@@ -11,6 +11,7 @@ from typing import Any
 from tools.ci.changes import select
 from tools.ci.rwx import tasks_for
 from tools.ci.rwx_evidence import fingerprint
+from tools.e2e.visual import SCREENS
 from tools.process import ROOT, output, run
 
 CARD = "apps/printers/web/src/elements/card/card.css"
@@ -61,6 +62,7 @@ class VisualSelection(unittest.TestCase):
             "tools/e2e/visual.py",
             "e2e/apps/printers/visual.capture.ts",
             "apps/filament/web/src/my-spools/__tests__/fixtures.ts",
+            "host/web/src/release-manifest.ts",
             "target/visual/main.zip",
         ):
             with self.subTest(path=path):
@@ -72,13 +74,17 @@ PLAYWRIGHT = """#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 
-out = Path(sys.argv[-1])
-out.mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, "..")
+from tools.e2e.visual import APP_SCREENS
+
 value = (Path(os.environ["PRISM3D_VISUAL_HOST"]) / "fixture").read_text()
-for profile in ("desktop-light", "phone-dark"):
-    record = {"card": {"properties": {"padding": value}, "sources": ["card.css"]}}
-    (out / (profile + ".json")).write_text(json.dumps(record))
-    (out / (profile + ".png")).write_text(value)
+for screen in APP_SCREENS[os.environ["PRISM3D_BROWSER_APP"]]:
+    out = Path(os.environ["PRISM3D_VISUAL_CAPTURES"], screen)
+    out.mkdir(parents=True)
+    for profile in ("desktop-light", "phone-dark"):
+        record = {"card": {"properties": {"padding": value}, "sources": ["card.css"]}}
+        (out / (profile + ".json")).write_text(json.dumps(record))
+        (out / (profile + ".png")).write_text(value)
 """
 
 
@@ -141,7 +147,7 @@ class VisualCommands(unittest.TestCase):
         self.assertEqual({p.name for p in folder.iterdir()}, {"before", "after", "report.json"})
         report = json.loads((folder / "report.json").read_text())
         self.assertEqual(report["base"], self.sha)
-        self.assertEqual(len(report["changes"]), 4)
+        self.assertEqual(len(report["changes"]), 2 * len(SCREENS))
         change = report["changes"][0]
         self.assertEqual((folder / change["before"]).read_bytes(), b"12px")
         self.assertEqual((folder / change["after"]).read_bytes(), b"16px")

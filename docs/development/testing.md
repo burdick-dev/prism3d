@@ -228,7 +228,9 @@ Only in the isolated test document, the suite requests reduced motion, disables 
 transitions, waits for bundled Figtree and sets `text-rendering: geometricPrecision` on elements
 and their pseudo-elements. Text-sized controls are measured with unhinted glyph advances so
 the same CSS does not acquire different widths on Linux and macOS. A fixed Figma width is
-still compared even when the control sizes itself to its text.
+still compared even when the control sizes itself to its text. Compare at full precision;
+only after a fixed dimension fails, report its measured value to 0.1px in the budget.
+This keeps a 1/64px glyph rounding difference from changing an existing entry.
 
 The [measurement](../../e2e/apps/figma/measure.ts) takes geometry before substituting distinct colors
 and font shorthands for all tokens, then removes the probe. The [comparison](../../e2e/apps/figma/compare.ts)

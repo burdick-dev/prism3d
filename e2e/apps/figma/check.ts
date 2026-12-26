@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import spec from "../../../shared/web/figma-components.json" with { type: "json" };
 import { readAppManifest } from "../../../shared/web/src/manifest";
-import { compare, components } from "./compare";
+import { compare, components, reportedValue } from "./compare";
 import { measure } from "./measure";
 
 const observed = new Set<string>();
@@ -116,7 +116,7 @@ export async function checkComponent(
       continue;
     }
     for (const { property, design, actual } of compare(part, facts)) {
-      observed.add(`${key} | ${id}.${property} | ${design} -> ${actual}`);
+      observed.add(`${key} | ${id}.${property} | ${design} -> ${reportedValue(actual)}`);
     }
   }
 }

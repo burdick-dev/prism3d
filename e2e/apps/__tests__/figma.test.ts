@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compare } from "../figma/compare";
+import { compare, reportedValue } from "../figma/compare";
 
 const box = {
   fill: null,
@@ -40,4 +40,10 @@ test("even one changed side, gap or corner fails for bound and exceptional sizes
     { property: "padding", design: "10px 14px 10px 14px", actual: "10px 16px 10px 14px" },
     { property: "gap", design: "1px 1px", actual: "1px 2px" },
   ]);
+});
+
+test("only the failed dimension's display value loses platform-specific glyph rounding", () => {
+  expect(reportedValue(99.765625)).toBe(99.8);
+  expect(reportedValue(99.78125)).toBe(99.8);
+  expect(reportedValue("9.765625px")).toBe("9.765625px");
 });

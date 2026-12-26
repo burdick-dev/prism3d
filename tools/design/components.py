@@ -153,13 +153,21 @@ def inventory(other: object, components: dict[str, Any]) -> None:
         raise InvalidSpecError(Problem.DUPLICATE, "other")
 
 
+def size_table(value: object, tokens: Tokens) -> dict[str, Any]:
+    sizes = record(value, "sizes")
+    scale = {size.name: size.pixels for size in tokens.sizes}
+    for variable, amount in sizes.items():
+        pixels(amount, variable)
+        if scale.get(variable) != amount:
+            raise InvalidSpecError(Problem.SIZE, f"{variable}: Figma {amount}, tokens {scale.get(variable)}")
+    return sizes
+
+
 def parse(text: str, tokens: Tokens) -> dict[str, Any]:
     document = record(json.loads(text, object_pairs_hook=unique), "spec")
     if document.keys() != {"sizes", "components", "other"}:
         raise InvalidSpecError(Problem.SHAPE, "spec")
-    sizes = record(document["sizes"], "sizes")
-    for variable, value in sizes.items():
-        pixels(value, variable)
+    sizes = size_table(document["sizes"], tokens)
     components = record(document["components"], "components")
     inventory(document["other"], components)
     for name, variants in components.items():

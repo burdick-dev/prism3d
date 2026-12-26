@@ -61,6 +61,12 @@ interface Difference {
   readonly actual: string | number | undefined;
 }
 
+// Font backends can disagree by a few 1/64px layout units even with unhinted text.
+// Format only dimensions that already failed the full-precision comparison.
+export function reportedValue(value: Difference["actual"]) {
+  return typeof value === "number" ? Number(value.toFixed(1)) : value;
+}
+
 export function compare(part: Part, measured: NonNullable<Awaited<ReturnType<typeof measure>>>): Difference[] {
   const facts: Record<string, string | number | undefined> = measured;
   const differences: Difference[] = [];

@@ -98,7 +98,7 @@ After a master or variant changes, run the following **read-only** script with `
 `python3 -m tools.design.components import PATH_TO_JSON`. Review the diff of
 [`figma-components.json`](../../shared/web/figma-components.json), then run
 `python3 -m tools.design.components check --base origin/main` and `sh e2e/run-components.sh`.
-Refresh the token export first if a Color name or text style changed. The import validates
+Refresh the token export first if a Color, Size or text style changed. The import validates
 the whole dump before replacing the spec. Fix a missing binding, duplicate variant or
 unsupported layout at the source, not in the JSON.
 
@@ -109,7 +109,7 @@ on Printers to preserve prototype links. `other` inventories the remaining Compo
 excluding prototype pages. Button is now Action. Badge `432:375` belongs to set `1235:1078`.
 
 Padding is top, right, bottom, left. The `sizes` table gives the pixels observed at uses of Size
-variables, independently of the token generator. Numbers are unbound values, including the
+variables. Each name and value must match the committed token export. Numbers are unbound values, including the
 1px gap on small detail tiles. The 14px Mode inset inside East's duct control is outside the
 card surface. A numeric dimension is fixed; `HUG` and `FILL` are not. A null paint means none.
 `text: null` means Figma assigned no style (Checkbox and selected Fleet status labels); do not

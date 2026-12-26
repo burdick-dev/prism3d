@@ -58,6 +58,8 @@ class Import(unittest.TestCase):
             (dump(fill="missing"), Problem.TOKEN),
             (dump(gap="radius/lg"), Problem.SIZE),
             (dump(radius="radius/unknown"), Problem.SIZE),
+            (dump() | {"sizes": {"radius/lg": 11, "space/12": 12}}, Problem.SIZE),
+            (dump() | {"sizes": {"radius/lg": 10, "space/12": 12, "space/14": 14}}, Problem.SIZE),
             (dump(height="AUTO"), Problem.SIZE),
             (dump(width=True), Problem.SIZE),
             (dump(padding=[10, 12]), Problem.SHAPE),

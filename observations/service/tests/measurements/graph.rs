@@ -260,6 +260,79 @@ async fn interrupted(db: &Fixture) {
     assert_eq!(later.summary, slice.summary);
 }
 
+async fn silence(db: &Fixture) {
+    let owner = db.open(history()).await.unwrap();
+    let heater = Series {
+        capability: Capability::Temperature,
+        ..series()
+    };
+    owner
+        .activate(heater.source, None, heater.generation)
+        .await
+        .unwrap();
+    let (permit, access) = bind_producer(heater);
+    let writer = owner.writer(access);
+    let start = minute(0);
+    let boundary = start + TimeDelta::seconds(150);
+    let resumed = start + TimeDelta::days(2);
+    let last = resumed + TimeDelta::seconds(60);
+    for (id, observed_at, value) in [
+        (1, start, 20.0),
+        (2, boundary, 40.0),
+        (3, resumed, 100.0),
+        (4, last, 120.0),
+    ] {
+        let row = Observation {
+            series: heater,
+            observed_at,
+            ..reading(id, 0, value)
+        };
+        writer.submit(&permit, row).await.unwrap();
+    }
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let scope = BindingScope {
+        resource: Resource::Machine(id(22)),
+        series: heater,
+        from: start,
+        until: None,
+        ..place()
+    };
+    let grant = issuer.issue(scope, ReadPurpose::History).unwrap();
+    let reader = owner.reader(access);
+    let tick = TimeDelta::nanoseconds(1);
+    let range = TimeRange::new(start, last + tick).unwrap();
+    assert_eq!(
+        reader.range(&grant, range, NonZeroU32::MIN).await,
+        Err(ReadError::PointBudget)
+    );
+    let graph = reader
+        .range(&grant, range, NonZeroU32::new(2).unwrap())
+        .await
+        .unwrap();
+    assert!(graph.gaps.is_empty());
+    assert_eq!(
+        graph.points,
+        [
+            HistoryPoint::Mean {
+                over: TimeRange::new(start, boundary + tick).unwrap(),
+                value: Finite::new(30.0).unwrap(),
+                last_target: Finite::new(125.25),
+            },
+            HistoryPoint::Mean {
+                over: TimeRange::new(resumed, last + tick).unwrap(),
+                value: Finite::new(110.0).unwrap(),
+                last_target: Finite::new(125.25),
+            }
+        ]
+    );
+    assert_eq!(graph.summary.unwrap().mean.get(), 70.0);
+}
+
+both!(
+    silence,
+    sqlite_preserves_silence,
+    postgres_preserves_silence
+);
 both!(week, sqlite_reduces_a_week, postgres_reduces_a_week);
 both!(
     interrupted,

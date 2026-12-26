@@ -81,7 +81,10 @@ owner keeps the gaps, outage markers and estimates, including all samples
 tied at an instant with a marker or estimate. This preserves acceptance
 order even for an outage and recovery at the same instant. A repeated
 outage stays open until the next available sample (including an estimate)
-or the exclusive end. Silence alone does not establish an outage.
+or the exclusive end. A separation of more than 150 seconds between
+adjacent readings also breaks a run. This display guard follows the
+Machines graph threshold; it does not prescribe a capture cadence or
+turn silence into an outage or other recorded gap.
 
 Allow at least one point per remaining uninterrupted run of measurements,
 or return `PointBudget`. Distribute extra points by sample count and group
@@ -95,7 +98,7 @@ input once, not each display point. Use `latest` for current evidence, not
 the last graph mean.
 
 This projection changes neither stored evidence nor the Machines endpoint.
-Producer cutover, inferred printer gaps and age-based retention are separate
+Producer cutover, printer gap reporting and age-based retention are separate
 work under [#615](https://github.com/prism3d-app/prism3d/issues/615).
 
 ## Ordered recovery

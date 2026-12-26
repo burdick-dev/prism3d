@@ -64,9 +64,16 @@ fn measured(row: &Observation) -> Option<Finite> {
     }
 }
 
+fn runs(rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)> {
+    // Match Machines' graph break, not a capture or outage policy.
+    const MAX_STEP: TimeDelta = TimeDelta::seconds(150);
+    rows.chunk_by(|a, b| b.observed_at - a.observed_at <= MAX_STEP)
+        .flat_map(quality_runs)
+}
+
 // A timestamp containing an estimate or outage stays entirely raw: a
 // half-open mean cannot express the acceptance order within that instant.
-fn runs(mut rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)> {
+fn quality_runs(mut rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)> {
     let mut times = rows
         .chunk_by(|a, b| a.observed_at == b.observed_at)
         .peekable();
@@ -80,9 +87,7 @@ fn runs(mut rows: &[Observation]) -> impl Iterator<Item = (&[Observation], bool)
                 len += group.len();
             }
         }
-        let (run, rest) = rows.split_at(len);
-        rows = rest;
-        Some((run, reduce))
+        Some((rows.split_off(..len)?, reduce))
     })
 }
 

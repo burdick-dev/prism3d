@@ -8,7 +8,7 @@ from tools.ci.changes import FULL, SERVICES, WEB
 from tools.ci.coverage.owners import read_owners
 from tools.ci.rust_owners import OWNER_PACKAGES
 from tools.ci.web_owners import OWNERS
-from tools.process import ROOT, output
+from tools.process import output
 from tools.workflows import load, step
 
 UPLOAD_ACTION = "./.github/actions/upload-runtime-evidence"
@@ -76,29 +76,40 @@ class EvidenceWorkflows(unittest.TestCase):
 
 
 class PublishWorkflow(unittest.TestCase):
-    def test_alpha_notes_link_to_the_install_guide_at_the_release_tag(self) -> None:
+    def test_announcement_uses_the_reviewed_publisher_and_download_directory(self) -> None:
         job = load(".github/workflows/publish.yml")["jobs"]["prerelease"]
         announce = step(job, name="Announce the public alpha without making it latest")
-        tag = "v2026.12.0-alpha.7"
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "dist").mkdir()
             # Capture arguments without a registry, release credentials or network access.
-            client = root / "gh"
+            client = root / "python3"
             client.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
             client.chmod(0o755)
-            env = {"PATH": str(root), "GITHUB_REPOSITORY": "example/workshop", "GITHUB_REF_NAME": tag}
-            args = output(
-                ["/bin/bash", "-ec", "sha256sum() { :; }\n" + announce["run"]], cwd=root, env=env
-            ).splitlines()
-        notes = args[args.index("--notes") + 1]
-        guide = "deploy/alpha/README.md"
-        self.assertIn(f"https://github.com/example/workshop/blob/{tag}/{guide}", notes.split())
-        self.assertTrue((ROOT / guide).is_file())
+            args = output(["/bin/bash", "-ec", announce["run"]], cwd=root, env={"PATH": str(root)}).splitlines()
+        self.assertEqual(args, ["-m", "tools.release.ghcr", "announce", "dist"])
 
     def test_only_an_alpha_tag_push_starts_publication(self) -> None:
         workflow = load(".github/workflows/publish.yml")
         self.assertEqual(workflow["on"], {"push": {"tags": ["v*.*.*-alpha.*"]}})
+
+    def test_fresh_runners_can_read_annotated_tags_and_only_announce_verified_evidence(self) -> None:
+        jobs = load(".github/workflows/publish.yml")["jobs"]
+        for name in ("plan", "build", "publish", "public", "promote", "prerelease"):
+            with self.subTest(job=name):
+                steps = jobs[name]["steps"]
+                (checkout,) = [s["with"] for s in steps if s.get("uses", "").startswith("actions/checkout@")]
+                self.assertEqual(checkout["fetch-depth"], 0)
+                self.assertFalse(checkout["persist-credentials"])
+                for item in steps:
+                    if item.get("uses", "").startswith("actions/download-artifact@"):
+                        self.assertEqual(item["with"]["digest-mismatch"], "error")
+        self.assertEqual(jobs["public"]["steps"][-1]["with"]["name"], "verified-release")
+        downloads = [
+            s["with"]["name"]
+            for s in jobs["prerelease"]["steps"]
+            if s.get("uses", "").startswith("actions/download-artifact@")
+        ]
+        self.assertCountEqual(downloads, ["alpha-assets", "published-digests", "verified-release"])
 
     def test_each_publishing_job_runs_only_after_the_one_before_it_succeeds(self) -> None:
         jobs = load(".github/workflows/publish.yml")["jobs"]

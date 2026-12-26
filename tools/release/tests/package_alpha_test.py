@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tools import process
 from tools.process import ROOT
-from tools.release import package_alpha
+from tools.release import package_alpha, products
 from tools.release.package_alpha import BUNDLES, PackagingError, Problem, Reason
 
 VERSION = "2026.12.3-alpha.12"
@@ -169,10 +169,16 @@ class Refusals(unittest.TestCase):
         self.tmp = Path(os.path.realpath(directory.name))
         self.out = self.tmp / "downloads"
 
-    def refused(self, *arguments: str) -> Reason:
+    def refused(self, version: str, out: str, root: str, units: frozenset[str] = products.ALL) -> Reason:
         with self.assertRaises(PackagingError) as refused:
-            package_alpha.package(*arguments)
+            package_alpha.package(version, out, root, units)
         return refused.exception.reason
+
+    def test_an_empty_shared_only_or_unknown_selection_never_creates_an_output_directory(self) -> None:
+        for units in (frozenset(), frozenset({"postgres"}), frozenset({"filament", "projects"})):
+            with self.subTest(units=units):
+                self.assertEqual(self.refused(VERSION, str(self.out), str(ROOT), units), Reason.INVALID_SELECTION)
+                self.assertFalse(self.out.exists())
 
     def test_a_folder_that_is_not_a_checkout_is_refused(self) -> None:
         self.assertEqual(self.refused(VERSION, str(self.out), str(self.tmp)), Reason.MISSING_CHART)
@@ -248,6 +254,50 @@ class Refusals(unittest.TestCase):
         with self.assertRaises(PackagingError) as refused:
             package_alpha.verify_bundle_archive(stage, ("compose.yaml",), archive)
         self.assertEqual(refused.exception.reason, Reason.INVALID_ARCHIVE)
+
+
+class SelectiveDownloads(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp = Path(directory.name).resolve()
+        self.out = self.tmp / "downloads"
+
+    def check_downloads(self, expected: list[str]) -> None:
+        self.assertCountEqual([path.name for path in self.out.iterdir()], [*expected, "SHA256SUMS"])
+        checksums = "".join(
+            f"{hashlib.sha256((self.out / name).read_bytes()).hexdigest()}  {name}\n" for name in expected
+        )
+        self.assertEqual((self.out / "SHA256SUMS").read_text(), checksums)
+        for name in expected:
+            with tarfile.open(self.out / name) as archive:
+                archive.extractall(self.tmp, filter="data")
+
+    def test_standalone_filament_without_workshop_or_postgres_sources(self) -> None:
+        source = self.tmp / "source"
+        package_alpha.stage_files(ROOT, source, BUNDLES[1].files)
+        chart = Path("deploy/charts/filament")
+        package_alpha.stage_files(
+            ROOT / chart, source / chart, ("Chart.yaml", "values.yaml", *package_alpha.CHARTS[1].files)
+        )
+        package_alpha.package(VERSION, str(self.out), str(source), frozenset({"filament"}))
+        self.check_downloads([f"filament-{VERSION}.tgz", f"filament-compose-{VERSION}.tar.gz"])
+        self.assertEqual(yaml(self.tmp / "filament/values.yaml")["image"], f"{IMAGE}-filament:{VERSION}")
+        services = yaml(self.tmp / "compose.filament.yaml")["services"]
+        self.assertEqual(services["filament"]["image"], f"{IMAGE}-filament:{VERSION}")
+
+    def test_workshop_with_the_shared_chart_keeps_the_backing_service_and_usb_variant_together(self) -> None:
+        package_alpha.package(VERSION, str(self.out), str(ROOT), frozenset({"workshop", "postgres"}))
+        self.check_downloads(
+            [f"prism3d-{VERSION}.tgz", f"prism3d-postgres-{VERSION}.tgz", f"prism3d-compose-{VERSION}.tar.gz"]
+        )
+        values = yaml(self.tmp / "prism3d/values.yaml")
+        self.assertEqual(values["image"], f"{IMAGE}:{VERSION}")
+        self.assertEqual(values["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
+        services = yaml(self.tmp / "compose.yaml")["services"]
+        self.assertEqual(services["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
+        usb = yaml(self.tmp / "deploy/compose/usb-camera.yaml")["services"]
+        self.assertEqual(usb["prism3d"]["image"], f"{IMAGE}-usb:{VERSION}")
 
 
 class Downloads(unittest.TestCase):

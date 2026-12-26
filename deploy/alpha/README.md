@@ -1,8 +1,13 @@
 # Public alpha packages
 
-Choose a prerelease on [GitHub Releases](https://github.com/burdick-dev/prism3d/releases)
-and follow the installation link in its notes for the guide at that tag.
-Use the tag without its leading `v` for `version` in all examples below.
+Choose a prerelease on [GitHub Releases](https://github.com/burdick-dev/prism3d/releases).
+For calendar releases, download `release.json` and check `products.workshop` or
+`products.filament` for **your product's version**. An `unchanged` entry links to
+an earlier release. Use that release's installation guide, `SHA256SUMS` and
+`digests.json`. A later repository tag does not mean you missed an update.
+`unavailable` means no standalone package exists yet.
+
+Use the product version without a leading `v` for `version` in all examples below.
 The examples show a calendar version, not a promise that it has shipped.
 For the original [v0.1.0-alpha.1](https://github.com/burdick-dev/prism3d/releases/tag/v0.1.0-alpha.1),
 use that release's own instructions and assets. An alpha is for evaluation; back up your data
@@ -72,7 +77,8 @@ helm install inventory oci://ghcr.io/burdick-dev/charts/filament \
   --set publicUrl=https://filament.example.org,existingSecret=auth
 ```
 
-The application charts default to the same image version. Use a fresh
+Each application chart defaults to its own release's image versions. For the
+optional database chart use `support.postgres.version` from `release.json`. Use a fresh
 installation; older alpha schemas do not upgrade in place.
 
 ## Verify an image
@@ -100,23 +106,43 @@ at the repository root with Helm, Compose and mikefarah `yq` v4 installed. It st
 the downloads from this checkout and exercises the publishing safeguards without
 registry credentials. It never publishes.
 
-Starting with the next alpha, use [calendar versions](../../docs/adr/0032-product-releases.md).
-Choose the release line's UTC year and month, an unpadded monthly revision starting
-at `0`, and a positive alpha counter starting at `1`. For example, the first two
-alphas on the December 2026 line are `v2026.12.0-alpha.1` and `v2026.12.0-alpha.2`.
-Do not continue the old `v0.1.0-alpha.N` series. Confirm the chosen version is unused
-before tagging. The current alpha workflow still publishes the full package set.
+### Review a release without publishing
 
-1. Protect `v*` tags with a ruleset limiting creation to release managers
+From a clean, reviewed commit on `origin/main`, fetch current history and run the
+read-only planner. `gh` needs read access to GitHub releases, not registry credentials.
+Save the plan **outside** the checkout. The default month is UTC.
+
+```sh
+git fetch origin main --tags
+python3 -m tools.release.plan --github
+python3 -m tools.release.plan --github --json > ../prism3d-plan.json
+```
+
+The first [calendar release](../../docs/adr/0032-product-releases.md) after
+`v0.1.0-alpha.1` stages all current packages. After that, compare each product with
+its own last published source. Review each reason, the source SHA, version, distribution
+files and upgrade instructions. Do not tag a no-op. See the
+[release plan and recovery rules](../../docs/development/ci.md#selective-alpha-releases)
+for exceptions and retries.
+
+The planner proposes a version; it does **not** reserve it. To review a specific
+release line pass `--month 2026.12 --revision 0` to both commands, for example.
+Previews for `--channel dev`, `beta`, `rc` or `stable` do not enable publication.
+
+### Publish only after explicit approval
+
+1. Keep immutable GitHub releases enabled. Protect `v*` tags with a ruleset limiting creation to release managers
    and prohibiting updates and deletion. Allow the repository's Actions
    token to write its packages and the organization to host public packages.
    Do not supply a personal access token.
 2. After authorization, set the Actions repository variable `GHCR_PUBLISH`
    to `true`. **Merging to `main` or completing CI never publishes anything.**
-   Only pushing a newly created, protected `vYYYY.M.R-alpha.N` tag on a reviewed
-   commit from `main` builds versioned images and charts, advances the
-   image-only `alpha` channel and creates a GitHub prerelease. Use increasing
-   versions with a positive `N`. The images record the tagged commit SHA.
+   The authorized release owner must use the exact `tag` and `sha` from the approved
+   JSON and the complete JSON as the **annotated tag message** (Git's `-F` option).
+   The message is public: never include secrets or installation data. Only a new,
+   protected `vYYYY.M.R-alpha.N` tag with a matching plan builds the selected
+   images and charts, advances their image-only `alpha` aliases and creates a
+   GitHub prerelease. The images record the tagged commit SHA.
    No path publishes `edge` or `latest`. Wait for one alpha to finish before
    tagging another.
 3. **First publication:** [GHCR defaults new packages to private](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).

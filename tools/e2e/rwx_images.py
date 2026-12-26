@@ -75,9 +75,11 @@ STAGES = {
         "host/service",
         "shared/http",
         "shared/home-assistant",
+        "storage/service",
         "apps/printers/service/migrations/postgres",
         "!crates/*/tests",
         "!host/service/tests",
+        "!storage/service/tests",
     ],
     "project-rust": [
         *MANIFESTS,

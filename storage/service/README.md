@@ -95,7 +95,7 @@ the same thin-provisioned pool.
 
 Storage migration 10 starts with no policies or assignments. It does not
 change any existing location, default, reservation or publication. These
-in-process capabilities are not a Settings screen or a transfer worker.
+in-process capabilities do not start a worker or expose a Settings screen.
 
 Only `Admin` can list, save or remove named policies. Tiers must be distinct
 enrolled locations. Saving does not require the backend to be online; preview
@@ -182,7 +182,32 @@ receipt, not proof of current availability. Admitted readers keep their
 original version. New reads use only the selected backing, even if it goes
 offline. Neither a switch nor a release frees either charge: the transfer
 continues to protect the original, and the private copy is not independently
-releasable. Transfer retirement and background execution are separate work.
+releasable. Transfer retirement is separate work.
+
+### Running an owner’s tiering worker
+
+`LocalObjects::run_tiering` is an opt-in background loop for independent
+versions. The release must pair the owner’s grant with its `TieringOwner`,
+supervise the task and signal shutdown before joining it. No packaged owner
+starts this loop yet. Projects must use its verified whole-project move.
+
+After each nonzero interval the worker asks for at most one journaled intent.
+The owner selects fairly, controls retry timing and supplies a permit for
+the exact finalized version. Storage checks the policy and reserves only for
+new work. It resumes confirmed progress without repeating an upload, obtains
+fresh owner approval before switching, and reports the result against the
+same request. Shutdown waits for the current attempt and report.
+
+- `Stay`: no move was due or the owner excluded new work, such as an active capture.
+- `Blocked`: the report names the failed step and `StorageError`, not a backend
+  path or credential. Lost eligibility after reservation is a block, not a
+  completed skip. Keep the intent and charge until reconciled.
+- `Switched`: the switch committed, possibly on a previous attempt. A lost
+  report can be replayed even when the destination is offline.
+
+A blocked item does not stop the loop. If the owner cannot select or durably
+record a result, the loop returns that error to its supervisor. Restart with
+the original journal and a fresh process grant, never a replacement write ID.
 
 ### Staging and publication
 

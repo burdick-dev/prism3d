@@ -5,7 +5,7 @@ filament-filament-detail .filament-filament-detail-datasheet-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 filament-filament-detail .filament-filament-detail-datasheet-title {
   flex: 1;
@@ -21,7 +21,7 @@ filament-filament-detail .filament-filament-detail-datasheet-groups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 16px 32px;
+  gap: var(--space-16) var(--space-32);
   overflow-wrap: anywhere;
 }
 filament-filament-detail .filament-filament-detail-datasheet-mechanical {
@@ -32,7 +32,7 @@ filament-filament-detail .filament-filament-detail-datasheet-table {
   border-collapse: collapse;
 }
 filament-filament-detail .filament-filament-detail-datasheet-property {
-  padding: 6px 0;
+  padding: var(--space-6) 0;
   font: var(--type-body);
   text-align: left;
 }
@@ -40,7 +40,7 @@ filament-filament-detail .filament-filament-detail-datasheet-row {
   border-top: 1px solid var(--line);
 }
 filament-filament-detail .filament-filament-detail-datasheet-column {
-  padding: 6px 0;
+  padding: var(--space-6) 0;
   color: var(--muted);
   font: var(--type-label);
   text-align: left;
@@ -48,7 +48,7 @@ filament-filament-detail .filament-filament-detail-datasheet-column {
 }
 filament-filament-detail .filament-filament-detail-datasheet-direction,
 filament-filament-detail .filament-filament-detail-datasheet-cell {
-  padding: 6px 0 6px 8px;
+  padding: var(--space-6) 0 var(--space-6) var(--space-8);
   text-align: right;
 }
 filament-filament-detail .filament-filament-detail-datasheet-cell,
@@ -74,10 +74,10 @@ filament-filament-detail .filament-filament-detail-type-references-note {
 }
 filament-filament-detail .filament-filament-detail-type-references {
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border: 1px dashed var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--sunken);
   overflow-wrap: anywhere;
 }
@@ -91,8 +91,8 @@ filament-filament-detail .filament-filament-detail-type-references-list {
 filament-filament-detail .filament-filament-detail-type-reference {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-  column-gap: 8px;
-  padding: 6px 0;
+  column-gap: var(--space-8);
+  padding: var(--space-6) 0;
   border-top: 1px solid var(--line);
 }
 filament-filament-detail .filament-filament-detail-type-reference-value {
@@ -114,7 +114,7 @@ filament-filament-detail .filament-filament-detail-type-reference-source {
 }
 
 filament-filament-detail .filament-filament-detail-erratum-marks {
-  margin-left: 2px;
+  margin-left: var(--space-2);
   font: var(--type-secondary);
 }
 filament-filament-detail .filament-filament-detail-erratum {
@@ -132,10 +132,10 @@ filament-filament-detail .filament-filament-detail-erratum-tip {
   display: none;
   width: 280px;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: var(--space-6);
+  padding: var(--space-12) 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
   color: var(--muted);
@@ -154,8 +154,8 @@ filament-filament-detail .filament-filament-detail-erratum-tip[data-open] {
 filament-filament-detail .filament-filament-detail-held-back {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 12px;
+  gap: var(--space-6);
+  padding-top: var(--space-12);
   border-top: 1px solid var(--line);
   font: var(--type-secondary);
 }
@@ -167,9 +167,9 @@ filament-filament-detail .filament-filament-detail-held-back-title {
 filament-filament-detail .filament-filament-detail-held-back-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
-  padding-left: 20px;
+  padding-left: var(--space-20);
 }
 filament-filament-detail .filament-filament-detail-held-back-item::marker {
   color: var(--accent);

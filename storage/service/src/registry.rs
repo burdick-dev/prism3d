@@ -8,6 +8,7 @@ mod local;
 mod locations;
 mod policies;
 mod root;
+mod snapshot;
 mod store;
 mod workspace;
 mod writes;
@@ -42,6 +43,9 @@ use uuid::Uuid;
 
 use crate::OpenRootError;
 use store::{Binding, Store};
+
+static POSTGRES: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/postgres");
+static SQLITE: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/sqlite");
 
 /// A dedicated Storage database and an immutable snapshot of deployment-supplied roots.
 ///
@@ -143,7 +147,7 @@ impl LocalRegistry {
         pool: SqlitePool,
         roots: BTreeMap<String, PathBuf>,
     ) -> Result<Self, MigrateError> {
-        sqlx::migrate!("./migrations/sqlite").run(&pool).await?;
+        SQLITE.run(&pool).await?;
         Ok(Self {
             store: Store::Sqlite(pool),
             roots,
@@ -163,7 +167,7 @@ impl LocalRegistry {
         pool: PgPool,
         roots: BTreeMap<String, PathBuf>,
     ) -> Result<Self, MigrateError> {
-        sqlx::migrate!("./migrations/postgres").run(&pool).await?;
+        POSTGRES.run(&pool).await?;
         Ok(Self {
             store: Store::Postgres(pool),
             roots,

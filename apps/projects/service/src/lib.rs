@@ -34,7 +34,9 @@ use uuid::Uuid;
 
 pub use config::Config;
 pub use database::{Database, Engine, Pool};
-pub use library::{Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, accounting};
+pub use library::{
+    Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, PROJECTS_OWNER, accounting,
+};
 
 const MAX_IMPORT_TEXT_BYTES: usize = 4096;
 

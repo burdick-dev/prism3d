@@ -1194,7 +1194,7 @@ To check reuse locally, run `docker buildx build --target rust-cache --output ty
 | `filament-service` source, build script or migrations | Workshop and standalone Filament |
 | `storage/service` source | All four, including the Projects identity fixture through Host's development dependencies |
 | `host/service`, `shared/http`, `shared/home-assistant`, `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and Filament services and the Projects identity fixture |
-| `crates/contracts` source | All four |
+| `crates/contracts` or `shared/snapshots` source | All four |
 | `test-support` source | Projects identity fixture only |
 | Web assets, `crates/*/tests/` or filament API documents | None |
 | Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All four, including the shared dependency layer |

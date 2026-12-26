@@ -63,6 +63,7 @@ flags:
       - crates/test-support/
       - shared/home-assistant/src/
       - shared/http/src/
+      - shared/snapshots/src/
     carryforward: true
   storage-service:
     paths:

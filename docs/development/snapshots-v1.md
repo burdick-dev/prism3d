@@ -78,7 +78,68 @@ and its archive inventory. [#975](https://github.com/burdick-dev/prism3d/issues/
 must establish deployment custody and register real participants before
 [#604](https://github.com/burdick-dev/prism3d/issues/604) tests installed recovery.
 
-## Reuse and remaining implementation evidence
+## Owner images and inventories
+
+Each service binds an implementation of `SnapshotOwner` to its own migrated
+pool. The [shared exporter](../../shared/snapshots/src/lib.rs) knows how to
+copy one database, not how to find another owner or decide which files are
+live. Never use an image port independently of the coordinator's deployment
+guard, original cut and release journal.
+
+| Registration | What the image protects |
+| --- | --- |
+| [Host](../../host/service/src/snapshots/image.rs) | Settings, identity, grants and the journal at the cut. Never resume the journal from a backup as current authority. |
+| [Storage](../../storage/service/src/registry/snapshot.rs) | The registry, policies, transfers and existing holds. Verify its lineage against the release. `snapshot` supplies this image; `snapshots` is the separate pin port. The new point's pins are acquired **after** collecting images. |
+| [Machines](../../apps/printers/service/src/printers/timelapses/managed/store/snapshot.rs) | Inline recordings stay in the image. Each linked managed clip selects its exact publication, not the source of a copy, an intent, or retired media. |
+| [Projects](../../apps/projects/service/src/library/accounting/snapshot.rs) | Every committed revision and retained private upload, including originals and decoded package parts. Resolve each digest once per location and verify the recorded size. Exclude unlinked writes and pending releases. |
+| [Filament](../../apps/filament/service/src/migrations/snapshot.rs) | Inventory, integration state, pending notices, history and identity counters. Identify the separate versioned catalog through recovery configuration. |
+| [Production](../../apps/production/service/src/store/snapshot.rs) | Queue, reservations, ordering and input preparation. Projects owns the bytes and reports them once; a queue reference does not authorize another copy. |
+
+Use `Config` (also exposed as `HostImage`) to declare the private staging
+directory, namespace and non-secret prerequisites. Machines and Projects use
+their established publication namespaces. Pass their verified Storage lineage
+or `None` only for an unbound owner. A legacy Projects location in use or
+working copy requires an external data identity. Deployment must map all
+external data and keys and arrange their independent preservation: an image
+does **not** contain unsaved files in an editable directory.
+
+### Image version 1
+
+- **SQLite:** a file-backed database, copied by the online backup API in a
+  read transaction. Inspect the resulting file read-only with the owner's
+  collations. Preserve the whole file, not a table-by-table reconstruction.
+- **PostgreSQL:** a logical JSON Lines export. Each record is `[name, row]`
+  using PostgreSQL's native JSON conversion. Apply the matching schema first;
+  use its types and constraints, not inferred JSON types or line order. Empty
+  tables have no rows. Sequence records follow table rows and contain
+  `last_value` and `is_called`; preserve both, even for unused or skipped
+  allocations. The deployment freeze must also exclude `nextval` and
+  `setval`, which are not protected by repeatable read alone. This is not
+  `pg_dump` format.
+- Both engines check the exact SQLx history and table set. Update the owner's
+  declaration with each migration adding or dropping a relation. PostgreSQL
+  exports only declared relations in `public`. Unknown schema or unresolved
+  inventory means failed capture, never an empty replacement.
+- Size the private filesystem for staged images plus scratch space. The Host
+  image limit remains 64 MiB; other images allow up to 64 GiB each. Sealing
+  temporarily requires both the partial and final image. An admitted reader
+  owns a verified anonymous copy until dropped. The private envelope and
+  partial files are not backup artifacts. Explicit release also removes
+  partial work after failure.
+
+### Evidence for release integration
+
+Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots`
+and repeat with `MACHINES_TEST_ENGINE=postgres`. The [Workshop test](../../crates/prism3d/tests/installation_snapshots.rs)
+swaps the two groups of real owners, commits later writes, rebinds the ports
+and checks every copied image and the archived bytes. Only Observations uses
+a test schema. `cargo test --locked -p prism3d-snapshots` also changes the live
+database during each engine's inventory read. The release still needs real
+deployment custody, a complete writer fence and the real Observations
+participant. Neither the test registration nor a successful package restart
+authorizes advertising a ready snapshot.
+
+## Related contracts
 
 - [Host owner database](../../host/service/migrations/README.md#recovery-handoff)
   identifies Host's image, owner schema, key dependencies and where #622 and

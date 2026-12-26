@@ -21,6 +21,7 @@ openh264 = "0.9.10"
 prism3d-contracts = { path = "../../../crates/contracts" }
 prism3d-home-assistant-protocol = { path = "../../../shared/home-assistant" }
 prism3d-http = { path = "../../../shared/http" }
+prism3d-snapshots.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots", "stream"] }
 retina = "0.4.22"
 # The relay owns and constrains the WebRTC ICE datagrams.

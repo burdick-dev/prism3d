@@ -24,6 +24,10 @@ use super::original::Original;
 use crate::database::{Pool, Read, Transaction};
 use crate::three_mf::BlobKey;
 pub(super) use reader::VerifiedReader;
+pub(super) use store::{DIGEST_BATCH, binding, publication, published};
+
+/// Projects' durable namespace in each Storage installation.
+pub const PROJECTS_OWNER: Uuid = Uuid::from_u128(0x76cab827_5675_4551_9617_dc1239e0dd6f);
 
 /// A release-authorized Storage port for the sole Projects owner.
 #[derive(Clone)]
@@ -66,8 +70,6 @@ impl ManagedStorage {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[must_use]
     pub fn from_registry(lineage: Uuid, registry: Arc<LocalRegistry>, initial: LocationId) -> Self {
-        // Scoped by each Storage database; stable across process restarts.
-        const PROJECTS_OWNER: Uuid = Uuid::from_u128(0x76cab827_5675_4551_9617_dc1239e0dd6f);
         let (grant, access) = bind_owner(PROJECTS_OWNER.into());
         let mut storage = Self::new(lineage, Arc::new(registry.owned_objects(access)), grant);
         storage.locations = Some(registry.locations());

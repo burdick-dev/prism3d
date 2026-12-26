@@ -13,11 +13,13 @@ pub mod expressions;
 mod migrations;
 #[doc(hidden)]
 pub mod query;
+mod snapshot;
 
 pub use crate::{query_pool, query_read, query_tx};
 pub use expressions::now;
 pub use migrations::MigrationError;
 pub use query::{RowsAffected, sqlite_args};
+pub use snapshot::MACHINES;
 
 // Some session guards intentionally span a bounded command. A different
 // SQLite writer fails closed if it cannot get its reservation in this time.

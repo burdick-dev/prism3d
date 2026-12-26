@@ -22,6 +22,7 @@ prism3d-contracts = { path = "../../../crates/contracts" }
 prism3d-home-assistant = { path = "../../../crates/home-assistant" }
 prism3d-host = { path = "../../../host/service" }
 prism3d-identity = { path = "../../../crates/identity" }
+prism3d-snapshots.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 sea-query.workspace = true
 sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "sqlx-sqlite", "postgres-array", "with-chrono", "with-json", "with-rust_decimal", "with-uuid"] }

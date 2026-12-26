@@ -304,6 +304,12 @@ never substitute a file, root or new release ID.
 
 ### Installation snapshot pins
 
+`LocalRegistry::snapshot` supplies the [registry database image](../../docs/development/snapshots-v1.md#owner-images-and-inventories)
+from the existing registry, not a second catalog. Bind its expected lineage
+from independently established recovery evidence. The registry image includes
+holds that existed at the cut, not a new claim for every catalog entry. The
+business owners select versions; the separate pin port protects that set.
+
 `LocalRegistry::snapshots` implements the private
 [`SnapshotStorage` port](../../docs/development/snapshots-v1.md) on the same
 registry. This is **not** a backup command or a complete installation snapshot.

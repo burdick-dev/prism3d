@@ -1,0 +1,29 @@
+[package]
+name = "prism3d-snapshots"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Owner-local database export and private image custody for installation snapshots."
+
+[dependencies]
+futures-util = "0.3"
+prism3d-contracts = { path = "../../crates/contracts" }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
+sea-query.workspace = true
+sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "sqlx-sqlite"] }
+sha2 = "0.11"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "migrate"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "rt", "sync"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+serde_json = "1"
+test-support = { path = "../../crates/test-support" }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

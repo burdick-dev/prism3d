@@ -10,11 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use prism3d_contracts::snapshots_v1::{ExternalRequirement, Module};
+use prism3d_snapshots::{Config, Participant, Schema};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{PgPool, SqlitePool};
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
-use crate::StartError;
+use crate::{PROJECTS_OWNER, StartError, accounting};
 pub(crate) use query::{query_pool, query_read, query_tx};
 pub(crate) use transaction::{Read, Transaction};
 
@@ -121,6 +124,41 @@ impl Pool {
             Self::Postgres(_) => None,
             Self::Sqlite(owner) => Some(&owner.pool),
         }
+    }
+
+    /// Register Projects under its Storage namespace for installation snapshots.
+    /// Supply the independently verified Storage lineage for a managed Library,
+    /// and external data identities for editable directories or legacy storage.
+    #[must_use]
+    pub fn snapshot(&self, mut config: Config, lineage: Option<Uuid>) -> Participant {
+        config.namespace = PROJECTS_OWNER.into();
+        let has_external = config
+            .requirements
+            .iter()
+            .any(|item| matches!(item, ExternalRequirement::Data(_)));
+        let (db, tables, sequences) = match self {
+            Self::Postgres(pool) => (
+                prism3d_snapshots::Database::postgres(pool, &migrations::POSTGRES),
+                migrations::POSTGRES_TABLES,
+                migrations::POSTGRES_SEQUENCES,
+            ),
+            Self::Sqlite(owner) => (
+                prism3d_snapshots::Database::sqlite(&owner.pool, &migrations::SQLITE),
+                migrations::SQLITE_TABLES,
+                &[][..],
+            ),
+        };
+        db.participant(
+            config,
+            Schema {
+                module: Module::Projects,
+                tables,
+                sequences,
+                inventory: Some(Box::new(move |view| {
+                    Box::pin(accounting::snapshot(view, lineage, has_external))
+                })),
+            },
+        )
     }
 }
 

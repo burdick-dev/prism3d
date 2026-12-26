@@ -4,12 +4,27 @@ use sqlx::migrate::{MigrateError, Migrator};
 
 use super::Pool;
 
-static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
-static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
+pub(super) static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
+pub(super) static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 
-// Catalog checks read no peer rows. Keep this in step with the paired history;
-// an already initialized peer (or an old shared schema) is not a fresh install.
-const RELATIONS: &[&str] = &[
+// Migrations admit both tables and views. Only the tables belong in an
+// image inventory; keep the two engine-specific lists in step here.
+const VIEWS: &[&str] = &[
+    "prusa_fallback_due",
+    "prusa_local_matches",
+    "prusa_poll_due",
+    "recorded_prints",
+];
+
+macro_rules! common_tables {
+    ($($name:literal,)*) => {
+        pub(super) const POSTGRES_TABLES: &[&str] = &[$($name,)* "printer_change_tail"];
+        pub(super) const SQLITE_TABLES: &[&str] =
+            &[$($name,)* "jobs_print_qualification", "printers_normalizing"];
+    };
+}
+
+common_tables! {
     "_sqlx_migrations",
     "ai_settings_key_check",
     "ams_drying_runs",
@@ -33,19 +48,15 @@ const RELATIONS: &[&str] = &[
     "printers",
     "prusa_accounts",
     "prusa_clients",
-    "prusa_fallback_due",
-    "prusa_local_matches",
-    "prusa_poll_due",
     "prusa_printers",
     "prusa_sign_ins",
     "readings",
-    "recorded_prints",
     "timelapse_frames",
     "timelapse_media",
     "timelapse_renders",
     "timelapse_storage",
     "timelapses",
-];
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum MigrationError {
@@ -85,8 +96,8 @@ impl Pool {
                 if !public
                     || names.iter().any(|(schema, name)| {
                         schema != "public"
-                            || (name != "printer_change_tail"
-                                && !RELATIONS.contains(&name.as_str()))
+                            || (!POSTGRES_TABLES.contains(&name.as_str())
+                                && !VIEWS.contains(&name.as_str()))
                     })
                 {
                     return Err(MigrationError::SharedDatabase);
@@ -104,10 +115,7 @@ impl Pool {
                 .fetch_all(&mut *connection)
                 .await?;
                 if names.iter().any(|name| {
-                    !matches!(
-                        name.as_str(),
-                        "jobs_print_qualification" | "printers_normalizing"
-                    ) && !RELATIONS.contains(&name.as_str())
+                    !SQLITE_TABLES.contains(&name.as_str()) && !VIEWS.contains(&name.as_str())
                 }) {
                     return Err(MigrationError::SharedDatabase);
                 }

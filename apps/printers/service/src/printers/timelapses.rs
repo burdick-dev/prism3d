@@ -5,6 +5,7 @@ mod dialect;
 mod edits;
 mod encode;
 mod library;
+mod media;
 mod native;
 mod worker;
 

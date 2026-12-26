@@ -1,3 +1,5 @@
+use prism3d_contracts::storage::objects_v1::{ByteStream, Operation};
+
 use super::*;
 
 mod media;
@@ -5,6 +7,75 @@ mod media;
 const AVI: &[u8] = b"RIFF....AVI ";
 const MP4: &[u8] = b"\0\0\0\x18ftypisom";
 const WAV: &[u8] = b"RIFF....WAVEfmt ";
+
+// Short reads are normal, including in the middle of the MP4 signature.
+struct ShortReads(std::io::Cursor<Vec<u8>>);
+
+impl ByteStream for ShortReads {
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Operation<'a, usize> {
+        Box::pin(async move {
+            let n = if self.0.position() == 0 { 5 } else { 8192 };
+            let limit = n.min(buffer.len());
+            Ok(std::io::Read::read(&mut self.0, &mut buffer[..limit]).unwrap())
+        })
+    }
+}
+
+fn saved(bytes: Vec<u8>) -> Source {
+    let size = bytes.len();
+    let stream = ShortReads(std::io::Cursor::new(bytes));
+    Source::Saved(ClipReader::new(Box::new(stream), size).unwrap())
+}
+
+#[tokio::test]
+async fn short_reads_across_chunks_preserve_the_entire_edit_input() {
+    let mut original = MP4.to_vec();
+    original.extend((0..=255).cycle().take(1024 * 1024 + 37));
+    let movie = job()
+        .render(saved(original.clone()), Some(edit()))
+        .await
+        .unwrap();
+    assert_eq!(movie.bytes.len(), original.len());
+    assert!(movie.bytes == original);
+}
+
+#[tokio::test]
+async fn a_longer_stream_cannot_be_silently_trimmed_to_the_claimed_size() {
+    let stream = ShortReads(std::io::Cursor::new([MP4, b"extra"].concat()));
+    let reader = ClipReader::new(Box::new(stream), MP4.len()).unwrap();
+    assert!(matches!(
+        job().render(Source::Saved(reader), Some(edit())).await,
+        Err(FAILED)
+    ));
+}
+
+#[tokio::test]
+async fn a_truncated_edit_source_cannot_be_encoded_as_a_shorter_movie() {
+    // The fixture accepts a valid-looking prefix. The reader must reject it
+    // even when a complete first chunk has already reached the workspace.
+    let mut bytes = MP4.to_vec();
+    bytes.resize(512 * 1024 + 7, 0x5a);
+    let expected = bytes.len() + 1;
+    let stream = ShortReads(std::io::Cursor::new(bytes));
+    let reader = ClipReader::new(Box::new(stream), expected).unwrap();
+    let job = job();
+    assert!(matches!(
+        job.render(Source::Saved(reader), Some(edit())).await,
+        Err(FAILED)
+    ));
+    assert!(!job.dir.path().join("movie.mp4").exists());
+}
+
+#[test]
+fn the_encoder_refuses_empty_and_oversized_retained_inputs_before_reading() {
+    for length in [0, 128 * 1024 * 1024 + 1] {
+        let stream = ShortReads(std::io::Cursor::new(Vec::new()));
+        assert!(matches!(
+            ClipReader::new(Box::new(stream), length),
+            Err(StorageError::Unverified)
+        ));
+    }
+}
 
 // Exercise real child pipes, file lifetimes and exit statuses without needing
 // the codecs on every CI runner. media.rs checks the actual movies as well.
@@ -140,12 +211,7 @@ async fn invalid_frames_rotation_and_unsupported_containers_are_not_movies() {
         assert!(matches!(job().render(source, None).await, Err(INVALID)));
     }
     assert!(matches!(
-        encode(
-            Source::Saved(AVI.to_vec()),
-            Some(edit()),
-            watch::channel(0).0
-        )
-        .await,
+        encode(saved(AVI.to_vec()), Some(edit()), watch::channel(0).0).await,
         Err(INVALID_EDIT)
     ));
 }
@@ -266,10 +332,7 @@ async fn an_edit_selects_only_the_uploaded_track_or_retimes_the_existing_track()
         speed: 4.0,
         ..edit()
     };
-    let movie = job()
-        .render(Source::Saved(MP4.to_vec()), Some(edit))
-        .await
-        .unwrap();
+    let movie = job().render(saved(MP4.to_vec()), Some(edit)).await.unwrap();
     // The returned duration comes from the output, not the planned trim.
     assert_eq!(movie.duration, 2.125);
 }

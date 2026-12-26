@@ -962,8 +962,10 @@ the tested merge with its exact first parent, not a moving `main`. Even when an 
 task failed, a successful visual task can be reviewed. Only bounded regular files are read
 from the tar, in memory. The reviewer compares the report with its captures; it doesn't trust
 the descriptions, extract PR paths or interpret images. This checks consistency, not the
-honesty of the producer. Image links open the authenticated RWX run and name both paths
-inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
+honesty of the producer. The comment shows the advisory verdict and a table of findings by
+screen and capture profile. Expand a capture to see the measurements, explanations, any
+intended-change commands, and the before/after screenshot paths. Download `visual-report`
+from the authenticated RWX run to open those paths; the images aren't republished.
 
 [Rules](../../tools/ci/visual_review/rules.py), in order:
 
@@ -985,9 +987,9 @@ inside `visual-report`. They aren't permanent PNG URLs. Nothing is republished.
    receives only code-explained changes. Agreement or unavailable advice keeps them
    neutral. A possible unrequested side effect makes the verdict **fail**. The judge
    can't change a classification or improve a verdict.
-3. **Fail** for any other unexplained change. To mark one intended, copy the line below it
-   (`/visual intended <16-hex-id>`) and post it alone in a PR comment. Then refresh the review
-   with `gh workflow run visual-review.yml --ref main -f pr_number=<PR-number>`, or wait for
+3. **Fail** for any other unexplained change. To mark one intended, expand its capture, copy the
+   command below the finding (`/visual intended <16-hex-id>`) and post it alone in a PR comment.
+   Then refresh the review with `gh workflow run visual-review.yml --ref main -f pr_number=<PR-number>`, or wait for
    the next push. Only a person with current write or admin access counts. The review credits
    them and treats just that item as neutral.
    The ID covers screen, profile, element, property and both values (both image hashes for

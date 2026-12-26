@@ -5,6 +5,7 @@ mod dialect;
 mod edits;
 mod encode;
 mod library;
+mod managed;
 mod media;
 mod native;
 mod worker;
@@ -21,7 +22,9 @@ use crate::app::AppState;
 use crate::database::{Transaction, query_tx};
 
 pub(super) use capture::Recorder;
+pub use managed::{ClipStorage, ClipStorageError};
 pub use worker::run_timelapses;
+pub(crate) use worker::run_with_storage;
 
 const MAX_VIDEO: usize = 128 * 1024 * 1024;
 

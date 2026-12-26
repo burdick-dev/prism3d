@@ -10,7 +10,7 @@ async fn a_selected_clip_cannot_serve_bytes_past_its_end() {
     let (id, _) = fixtures::clip(&db.pool, b"clip").await;
     let video = Video::find(&db.pool, id).await.unwrap().unwrap();
     assert!(matches!(
-        video.open(db.pool, 3..5),
+        video.open(db.pool, None, 3..5).await,
         Err(StorageError::InvalidRange)
     ));
 }
@@ -20,11 +20,11 @@ async fn losing_the_database_before_a_small_read_is_not_a_successful_empty_respo
     let db = Database::new().await;
     let (id, _) = fixtures::clip(&db.pool, b"clip").await;
     let video = Video::find(&db.pool, id).await.unwrap().unwrap();
-    let reader = video.open(db.pool.clone(), 0..4).unwrap();
+    let reader = video.open(db.pool.clone(), None, 0..4).await.unwrap();
     db.pool.close().await;
     assert!(matches!(
         video_body(reader, 4).await,
-        Err(ApiError::Internal)
+        Err(ApiError::Unavailable("clip_unavailable"))
     ));
 }
 
@@ -37,11 +37,14 @@ async fn byte_ranges_preserve_binary_bytes_and_cannot_switch_to_a_new_revision()
     headers.insert(header::RANGE, "bytes=1-3".parse().unwrap());
     let bytes = requested_bytes(&headers, video.size).unwrap();
     assert_eq!((video.revision, video.size, &bytes), (revision, 5, &(1..4)));
-    let mut reader = video.open(db.pool.clone(), bytes.clone()).unwrap();
+    let mut reader = video
+        .open(db.pool.clone(), None, bytes.clone())
+        .await
+        .unwrap();
     assert_eq!(reader.next().await.unwrap(), Some(vec![0, 0xff, 0x80]));
     assert_eq!(reader.next().await.unwrap(), None);
     let selected = Video::find(&db.pool, id).await.unwrap().unwrap();
-    let stale = selected.open(db.pool.clone(), bytes).unwrap();
+    let stale = selected.open(db.pool.clone(), None, bytes).await.unwrap();
 
     let stmt = Query::update()
         .table("timelapses")

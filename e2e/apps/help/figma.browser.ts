@@ -1,11 +1,26 @@
 import { expect, test } from "@playwright/test";
 import { verifyBudget } from "../figma/check";
-import { compare } from "../figma/compare";
-import { checkControls } from "../figma/controls";
+import { compare, components } from "../figma/compare";
+import { checkControls, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+});
+
+test("pressing a populated search field keeps its focus ring and query", async ({ page }) => {
+  await page.goto("/help");
+  const search = page.getByRole("searchbox", { name: "Search help" });
+  await search.fill("printer");
+  const ring = components["Field"]?.["state=focus"]?.["focus"];
+  if (!ring) throw new Error("Missing Field focus ring");
+  await pointerStates(search, async () => {
+    const facts = await measure(search, "focus", "help-library");
+    if (!facts) throw new Error("Missing search field");
+    expect(compare(ring, facts)).toEqual([]);
+    expect(facts.color).toBe("--ink");
+  });
+  await expect(search).toHaveValue("printer");
 });
 
 test("Help search and index retry match the Figma field and secondary action", async ({ page }) => {

@@ -208,8 +208,13 @@ in the output, not gated. The inventory distinguishes published tags from intern
 
 Native controls inside Lit templates have no standalone tag. Map examples of shared and overridden
 styles separately with [`checkControls`](../../e2e/apps/figma/controls.ts). It measures the same
-control with and without keyboard focus, with `disabled`, and with both `checked` or `aria-checked`
-values as applicable. These states check appearance, not permission or interaction behavior.
+control at rest, on hover, during a press, with keyboard focus and with `disabled`. Check both
+`checked` or `aria-checked` values where applicable. These states check appearance, not permissions.
+
+Hover and press use the real pointer, not classes or synthetic events. Check `:hover` before
+mouse down and `:active` while held. Release off the control and its label, even if a measurement
+fails, so a comparison cannot submit a form or change a selection. Move the pointer away before
+checking keyboard focus. A text field can also match `:focus-visible` during a press.
 
 | Owner mapping | Design coverage |
 | --- | --- |
@@ -217,7 +222,7 @@ values as applicable. These states check appearance, not permission or interacti
 | [Help](../../e2e/apps/help/figma.browser.ts) | Article and library retries: primary and secondary Action; search Field and article link Chip |
 | [Printers](../../e2e/apps/printers/figma.browser.ts) | Fleet, local and Prusa editors, camera settings and timelapses: Action, Field, Checkbox, Toggle, Chip. Fleet status filters, card surface and identity, Wi-Fi Status chip and detail Reading tiles |
 | [Projects](../../e2e/apps/projects/figma.browser.ts) | Import and detail: Action, Field, Checkbox, Chip and file type Badge |
-| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, member grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
+| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, release updates, member grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
 
 This samples each control, not every place an app uses it. Production has no controls. Compact
 printer cards have no summary readings, so neither summary tile is mapped. The suite measures

@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Library } from "../../../apps/printers/web/src/elements/timelapses/library";
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
 import { checkComponent, verifyBudget } from "../figma/check";
-import { checkControls } from "../figma/controls";
+import { compare, components } from "../figma/compare";
+import { checkControls, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
 import { card, printer, workshopApi } from "./workshop-fixture";
@@ -165,6 +166,23 @@ test("fleet search and visibility controls use the workshop styles", async ({ pa
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(search).toBeFocused();
   expect(await measure(search, "value", "printers-fleet")).toMatchObject({ color: "--muted" });
+});
+
+test("pressing the fleet checkbox label gives box feedback without hiding a printer", async ({ page }) => {
+  await openFleet(page);
+  const checkbox = page.getByRole("checkbox", { name: "Hide offline" });
+  const label = page.getByText("Hide offline", { exact: true });
+  const check = async (state: "hover" | "pressed" | "disabled") => {
+    const box = components["Checkbox"]?.[`checked=false, state=${state}`]?.["box"];
+    const facts = await measure(checkbox, "box", "printers-fleet");
+    if (!box || !facts) throw new Error("Missing checkbox");
+    expect(compare(box, facts)).toEqual([]);
+  };
+  await pointerStates(label, check);
+  await checkbox.evaluate((node) => node.setAttribute("disabled", ""));
+  await pointerStates(label, () => check("disabled"));
+  await expect(checkbox).not.toBeChecked();
+  await expect(card(page, "Studio")).toBeVisible();
 });
 
 test("the checkbox comparison rejects a hidden tick", async ({ page }) => {

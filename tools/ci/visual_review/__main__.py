@@ -24,7 +24,7 @@ def discover(name: str, event: github.Document) -> tuple[int, str] | None:
         if (run["event"], run["conclusion"]) != ("pull_request", "success"):
             return None
         head = run["head_sha"]
-        if number := github.for_head(head, run["head_branch"]):
+        if number := github.for_head(head, run["head_branch"], run["head_repository"]["full_name"]):
             return number, head
         return None
     if name == "workflow_dispatch":
@@ -34,7 +34,7 @@ def discover(name: str, event: github.Document) -> tuple[int, str] | None:
         number = int(raw)
         if head := github.current_head(number):
             return number, head
-        raise ToolError("Visual review: expected an open, same-repository PR to main")
+        raise ToolError("Visual review: expected an open PR to main")
     raise ToolError("Visual review: unexpected workflow event")
 
 

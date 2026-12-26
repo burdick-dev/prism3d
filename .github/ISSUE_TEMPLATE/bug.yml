@@ -4,17 +4,30 @@ title: ""
 labels:
   - bug
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. For a suspected vulnerability, use the
+        [security policy](https://github.com/burdick-dev/prism3d/security/policy) instead.
+        Remove access codes, credentials, personal information, and private workshop data from any attachments.
   - type: textarea
     id: what
     attributes:
-      label: What happened
-      description: What you did, what you expected, and what happened instead.
+      label: Steps to reproduce
+      description: Give the smallest steps that reproduce the bug, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Prism3D version
+      description: Give the release, build, or commit you tested.
     validations:
       required: true
   - type: textarea
-    id: version
+    id: environment
     attributes:
-      label: Where
-      description: Commit, build, or deployment. Do not include access codes, tokens, or a dump of your workshop.
+      label: Environment
+      description: Describe your install method and anything relevant, such as the browser, operating system, or printer model.
     validations:
       required: true

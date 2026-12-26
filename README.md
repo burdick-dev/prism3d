@@ -2,7 +2,7 @@
 
 Filament 3D printing. Print, slice, model, and manage.
 
-[Prism3D overview](https://prism3d.app/) · [Install](https://prism3d.app/docs/install/) · [User guide](https://prism3d.app/docs/help/workshop/) · [Developer guides and API reference](https://prism3d.app/developers/)
+[Prism3D overview](https://prism3d.app/) · [Install](https://prism3d.app/docs/install/) · [User guide](https://prism3d.app/docs/help/workshop/) · [Developer guides and API reference](https://prism3d.app/developers/) · [Contribute](CONTRIBUTING.md)
 
 **Trying the alpha?** The public Install guides are coming with the beta. For now, use the
 [alpha packages and verification instructions](deploy/alpha/README.md) or
@@ -31,5 +31,3 @@ The printer service's filament details also read the Open Filament Database dire
 The filament app links FilamentColors.xyz's swatch photos rather than copying them.
 
 [Set up Discover](https://prism3d.app/docs/projects/model-communities/) to search model communities, or [add files to Library](https://prism3d.app/docs/projects/import/).
-
-Working on Prism3D itself? Start with [Contributing](CONTRIBUTING.md) and the [repository docs](docs/README.md).

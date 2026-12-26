@@ -1,0 +1,79 @@
+"""Scan fork source as data and publish the required check from trusted main jobs."""
+
+import os
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from tools.ci.coverage.from_rwx import REPOSITORY
+from tools.ci.visual_review import github
+from tools.ci.visual_review.github import PullHead
+from tools.process import ToolError, exit_status, output, run
+
+CHECK = "semgrep/ci"
+
+
+def scan(pr: PullHead, source: Path, env: Mapping[str, str]) -> None:
+    scan_env = dict(env)
+    token = scan_env.pop("SEMGREP_APP_TOKEN", "")
+    if not token:
+        raise ToolError("Fork Semgrep: the AppSec Platform token is missing")
+    commit = output(["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=source, env=scan_env).split()
+    if len(commit) != 3 or commit[2] != pr.head:
+        raise ToolError("Fork Semgrep: the merge checkout does not match the requested pull request head")
+    modes = output(["git", "ls-tree", "-r", "-z", "--format=%(objectmode)", "HEAD"], cwd=source, env=scan_env)
+    if "120000" in modes.split("\0"):
+        raise ToolError("Fork Semgrep: the scan tree must not contain symbolic links")
+    # No dependency installation, local builds, checkout hooks or PR tooling. The pinned scanner
+    # reads source and lockfiles. Give it the tested first parent, not a moving main ref.
+    run(
+        ["semgrep", "ci", "--code", "--supply-chain", "--no-suppress-errors", "--baseline-commit", commit[1]],
+        cwd=source,
+        env=scan_env
+        | {
+            "SEMGREP_APP_TOKEN": token,
+            "SEMGREP_COMMIT": pr.head,
+            "SEMGREP_PR_ID": str(pr.number),
+            "SEMGREP_BRANCH": f"refs/pull/{pr.number}/merge",
+        },
+    )
+
+
+def publish(pr: PullHead, result: str) -> None:
+    if github.current_head(pr.number) != pr.head:
+        return
+    conclusion = "success" if result == "success" else "failure"
+    summary = (
+        "The trusted Semgrep Code and Supply Chain scan passed."
+        if conclusion == "success"
+        else "The trusted Semgrep scan did not pass. See the Semgrep fork review workflow for details."
+    )
+    github.publish_check(pr, CHECK, conclusion, CHECK, summary)
+
+
+def dispatch(command: str, env: Mapping[str, str]) -> None:
+    if (env.get("GITHUB_REPOSITORY"), env.get("GITHUB_REF"), env.get("GITHUB_EVENT_NAME")) != (
+        REPOSITORY,
+        "refs/heads/main",
+        "workflow_run",
+    ):
+        raise ToolError("Fork Semgrep: expected a trusted main workflow")
+    number, head = env.get("PR_NUMBER", ""), env.get("PR_HEAD", "")
+    if not re.fullmatch("[1-9][0-9]*", number) or not re.fullmatch("[0-9a-f]{40}", head):
+        raise ToolError("Fork Semgrep: expected an exact pull request number and head SHA")
+    pr = PullHead(int(number), head)
+    if command == "scan":
+        scan(pr, Path("fork-source"), env)
+    else:
+        publish(pr, env.get("SCAN_RESULT", ""))
+
+
+def main(argv: Sequence[str]) -> int:
+    if len(argv) != 1 or argv[0] not in {"scan", "publish"}:
+        return 2
+    return exit_status(lambda: dispatch(argv[0], os.environ))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

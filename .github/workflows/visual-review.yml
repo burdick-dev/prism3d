@@ -17,9 +17,7 @@ jobs:
   discover:
     if: >-
       github.repository == 'burdick-dev/prism3d' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-       github.event.workflow_run.head_repository.full_name == 'burdick-dev/prism3d')
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:

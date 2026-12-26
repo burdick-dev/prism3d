@@ -59,19 +59,18 @@ def listing(path: str) -> list[Document]:
 
 
 def eligible(pr: Document) -> bool:
-    return (
-        pr["state"] == "open"
-        and pr["base"]["ref"] == "main"
-        and (pr["head"]["repo"] or {}).get("full_name") == REPOSITORY
-    )
+    return pr["state"] == "open" and pr["base"]["ref"] == "main" and pr["head"]["repo"] is not None
 
 
-def for_head(head: str, branch: str) -> int | None:
+def for_head(head: str, branch: str, repository: str) -> int | None:
     if not re.fullmatch("[0-9a-f]{40}", head):
         return None
     pulls = listing(f"commits/{head}/pulls?per_page=100")
     numbers = [
-        int(pr["number"]) for pr in pulls if eligible(pr) and (pr["head"]["sha"], pr["head"]["ref"]) == (head, branch)
+        int(pr["number"])
+        for pr in pulls
+        if eligible(pr)
+        and (pr["head"]["sha"], pr["head"]["ref"], pr["head"]["repo"]["full_name"]) == (head, branch, repository)
     ]
     return numbers[0] if len(numbers) == 1 else None
 
@@ -82,9 +81,13 @@ def current_head(number: int) -> str | None:
 
 
 @dataclass(frozen=True)
-class Target:
+class PullHead:
     number: int
     head: str
+
+
+@dataclass(frozen=True)
+class Target(PullHead):
     run_id: str
 
 
@@ -141,7 +144,7 @@ def existing(entries: list[Document]) -> int | None:
     return None
 
 
-def publish_check(pr: Target, name: str, conclusion: str, title: str, summary: str) -> None:
+def publish_check(pr: PullHead, name: str, conclusion: str, title: str, summary: str) -> None:
     check_id = f"{name.lower().replace(' ', '-')}-{pr.number}"
     runs = request(f"commits/{pr.head}/check-runs?check_name={quote(name)}&filter=all&per_page=100")
     payload = {

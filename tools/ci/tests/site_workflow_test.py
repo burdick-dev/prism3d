@@ -11,6 +11,9 @@ from tools.process import output, run
 from tools.workflows import load, step
 
 REPOSITORY = "burdick-dev/prism3d"
+# The flags GitHub's runner passes. Without them, a bash started with a socket for its input reads
+# the machine's startup file, which can reset PATH and run the real `gh` instead of the stand-in.
+SHELL = ("bash", "--noprofile", "--norc", "-ec")
 
 
 def term_matches(term: str, context: dict[str, str]) -> bool:
@@ -124,7 +127,7 @@ class SiteWorkflow(unittest.TestCase):
                 "GITHUB_REPOSITORY": REPOSITORY,
                 "DRAFT": draft,
             }
-            return run(["bash", "-ec", script], cwd=self.root, env=env, check=False, capture=True).returncode
+            return run([*SHELL, script], cwd=self.root, env=env, check=False, capture=True).returncode
 
         self.assertEqual(verify(first), 0)
         self.assertNotEqual(verify(first, "true"), 0)
@@ -190,9 +193,7 @@ class SiteWorkflow(unittest.TestCase):
                 "PAGES_PROJECT": "prism3d-live",
                 "STATUS": "0",
             }
-            return run(
-                ["bash", "-ec", script], cwd=self.root, env=env | overrides, check=False, capture=True
-            ).returncode
+            return run([*SHELL, script], cwd=self.root, env=env | overrides, check=False, capture=True).returncode
 
         marker = pages / "release-123.txt"
         marker.write_text("a" * 40 + " 2\n")

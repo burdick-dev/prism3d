@@ -2,11 +2,13 @@ use prism3d_contracts::storage::objects_v1::{LocationId, OwnerId, StorageError};
 use sea_query::{InsertStatement, LockType, SelectStatement};
 
 use super::{
-    Disposition, Expr, ExprTrait, OnConflict, Query, State, Store, Uuid, WRITES, Write, exact,
-    uncertain,
+    Disposition, Expr, ExprTrait, OnConflict, Query, Reclaim, State, Store, Uuid, WRITES, Write,
+    exact, uncertain,
 };
 use super::{PostgresQueryBuilder, SqliteQueryBuilder, SqlxBinder, TransferRequest};
 use crate::registry::store::policies;
+
+mod retirement;
 
 const TRANSFERS: &str = "storage_transfers";
 
@@ -86,19 +88,24 @@ pub(super) fn journal(
         .take())
 }
 
-fn intent(owner: OwnerId, copy: TransferRequest) -> Result<SelectStatement, StorageError> {
+fn matches_intent(owner: OwnerId, copy: TransferRequest) -> Result<Expr, StorageError> {
     let assignment = copy.assignment;
+    Ok(Expr::col("owner_id")
+        .eq(Uuid::from(owner))
+        .and(Expr::col("write_id").eq(Uuid::from(copy.id)))
+        .and(Expr::col("source_object_id").eq(Uuid::from(copy.reference.object)))
+        .and(Expr::col("subject_id").eq(assignment.subject.0))
+        .and(Expr::col("assignment_revision").eq(assignment.revision))
+        .and(Expr::col("policy_id").eq(assignment.policy.id))
+        .and(Expr::col("policy_revision").eq(assignment.policy.revision))
+        .and(Expr::col("finalized_ns").eq(copy.finalized_ns()?)))
+}
+
+fn intent(owner: OwnerId, copy: TransferRequest) -> Result<SelectStatement, StorageError> {
     Ok(Query::select()
         .column("source_location_id")
         .from(TRANSFERS)
-        .and_where(Expr::col("owner_id").eq(Uuid::from(owner)))
-        .and_where(Expr::col("write_id").eq(Uuid::from(copy.id)))
-        .and_where(Expr::col("source_object_id").eq(Uuid::from(copy.reference.object)))
-        .and_where(Expr::col("subject_id").eq(assignment.subject.0))
-        .and_where(Expr::col("assignment_revision").eq(assignment.revision))
-        .and_where(Expr::col("policy_id").eq(assignment.policy.id))
-        .and_where(Expr::col("policy_revision").eq(assignment.policy.revision))
-        .and_where(Expr::col("finalized_ns").eq(copy.finalized_ns()?))
+        .and_where(matches_intent(owner, copy)?)
         .take())
 }
 
@@ -107,12 +114,14 @@ fn verified(write: &Write) -> Expr {
         .and(Expr::col("state").eq(State::Verified as i16))
         .and(Expr::col("sha256").eq(write.sha256.clone()))
         .and(Expr::col("stamp").eq(write.stamp.clone()))
-        .and(Expr::col("release_id").is_null())
 }
 
+#[derive(PartialEq, Eq)]
 pub(in crate::registry) struct Transfer {
     pub source: Write,
     pub copy: Write,
+    source_reclaim: Reclaim,
+    backing_reclaim: Reclaim,
 }
 
 impl Transfer {
@@ -134,13 +143,15 @@ impl Store {
         if !write.is_transfer || write.reference()?.content != copy.reference.content {
             return Err(StorageError::Conflict);
         }
-        let query = intent(owner, copy)?;
+        let mut query = intent(owner, copy)?;
+        query.columns(["source_reclaim", "backing_reclaim"]);
         with_pool!(self, query, |pool, sql, args| {
-            let location: Uuid = sqlx::query_scalar_with(sql, args)
-                .fetch_optional(pool)
-                .await
-                .map_err(uncertain)?
-                .ok_or(StorageError::Conflict)?;
+            let (location, source_reclaim, backing_reclaim): (Uuid, Reclaim, Reclaim) =
+                sqlx::query_as_with(sql, args)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(uncertain)?
+                    .ok_or(StorageError::Conflict)?;
             let source = self
                 .publication(owner, copy.reference.object)
                 .await?
@@ -151,6 +162,8 @@ impl Store {
             Ok(Some(Transfer {
                 source,
                 copy: write,
+                source_reclaim,
+                backing_reclaim,
             }))
         })
     }
@@ -164,7 +177,7 @@ impl Store {
         request: TransferRequest,
         transfer: &Transfer,
     ) -> Result<bool, StorageError> {
-        let Transfer { source, copy } = transfer;
+        let Transfer { source, copy, .. } = transfer;
         let mut policy = policies::accepted(owner, request.assignment);
         policy
             .and_where(Expr::col("initial_id").eq(source.location_id))
@@ -173,6 +186,7 @@ impl Store {
             .column("object_id")
             .from(WRITES)
             .and_where(verified(copy))
+            .and_where(Expr::col("release_id").is_null())
             .and_where(Disposition::Pending.predicate())
             .lock(LockType::Share)
             .take();
@@ -181,6 +195,7 @@ impl Store {
             .table(WRITES)
             .value("backing_object_id", copy.object_id)
             .and_where(verified(source))
+            .and_where(Expr::col("release_id").is_null())
             .and_where(Disposition::Published.predicate())
             .and_where(Expr::col("backing_object_id").is_null())
             .and_where(Expr::col("location_id").in_subquery(intent(owner, request)?))
@@ -207,6 +222,7 @@ impl Store {
             .and_where(Expr::col("owner_id").eq(source.owner_id))
             .and_where(Expr::col("source_object_id").eq(source.object_id))
             .and_where(Expr::col("source_location_id").eq(source.location_id))
+            .and_where(Expr::col("backing_reclaim").eq(Reclaim::Retained as i16))
             .take();
         let predicate = Expr::col("object_id")
             .eq(backing)

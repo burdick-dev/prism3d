@@ -54,7 +54,7 @@ impl Payload {
     }
 }
 
-pub(super) async fn original(
+pub(in crate::printers::timelapses) async fn original(
     pool: &Pool,
     storage: Option<&ClipStorage>,
     id: Uuid,

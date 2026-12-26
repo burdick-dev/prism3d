@@ -51,7 +51,7 @@ pub(in crate::registry) enum Reservation {
     Resample,
 }
 
-#[derive(FromRow)]
+#[derive(FromRow, PartialEq, Eq)]
 pub(in crate::registry) struct Write {
     owner_id: Uuid,
     write_id: Uuid,

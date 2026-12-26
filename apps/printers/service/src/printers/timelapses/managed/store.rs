@@ -150,13 +150,17 @@ pub(super) async fn claim(
 pub(super) async fn link(tx: &mut Transaction<'_>, publication: Publication) -> sqlx::Result<Uuid> {
     let id = Uuid::from(publication.reference.object);
     let request = publication.request;
-    let update = Query::update()
+    let mut update = Query::update();
+    update
         .table(MEDIA)
         .value("object_id", id)
         .and_where(Expr::col("write_id").eq(Uuid::from(request.id)))
         .and_where(Expr::col("location_id").eq(Uuid::from(request.location)))
-        .and_where(matches(publication.selection, request.content)?)
-        .take();
+        .and_where(matches(publication.selection, request.content)?);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(assignment) = publication.assignment {
+        super::tiering::journal(&mut update, *assignment)?;
+    }
     if query_tx!(tx, update, query_with, execute)?.rows_affected() != 1 {
         return Err(sqlx::Error::RowNotFound);
     }

@@ -4,6 +4,8 @@ mod retirement;
 mod store;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) mod tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod tiering;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +30,11 @@ pub struct ClipStorage {
     location: LocationId,
     port: Arc<dyn ManagedObjects>,
     grant: OwnerGrant,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    tiers: Option<Arc<tiering::Objects>>,
+    // Release cannot pass a live move permit. Machine control and clip
+    // mutations never take this lock: they only journal their decisions.
+    placement: Arc<tokio::sync::RwLock<()>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -71,6 +78,8 @@ pub(super) struct Publication {
     selection: Selection,
     request: WriteRequest,
     reference: ObjectRef,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    assignment: Option<Box<prism3d_storage::registry::PolicyAssignment>>,
 }
 
 impl Publication {
@@ -95,6 +104,9 @@ impl ClipStorage {
             location,
             port: objects(access),
             grant,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            tiers: None,
+            placement: Arc::default(),
         }
     }
 
@@ -142,6 +154,8 @@ impl ClipStorage {
                 selection,
                 request,
                 reference,
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                assignment: self.assignment_for(selection.purpose).await?.map(Box::new),
             },
             data,
         ))

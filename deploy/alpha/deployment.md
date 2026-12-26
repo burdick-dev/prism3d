@@ -299,6 +299,17 @@ the private directory at `/var/lib/prism3d/storage`. It holds `catalog.sqlite3`
 and `clips/`, including Storage's hidden marker, even if Machines uses Postgres.
 Never edit files there or expose the volume through a web server.
 
+For the managed Workshop executable, `PRISM3D_CLIP_QUOTA_BYTES` optionally
+limits managed charges on the primary location. Use the same value for
+the server and offline migration. Each write costs at least 4 KiB. Reducing
+the limit does not remove existing clips. `PRISM3D_CLIP_ARCHIVE_DIR` can
+map the `archive` root key to an existing dedicated absolute directory
+outside the Storage directory. Supply the mount and the variable together
+in your deployment override. Include every enrolled root in stopped backups.
+The mapping never creates or enrolls a directory, selects a policy, or
+moves recordings. The alpha does not yet ship the Storage Settings controls
+for enrollment and approval.
+
 1. Stop the Workshop and back up its databases before enabling the option.
    Include the entire Storage volume in every subsequent stopped backup.
 2. Start with the option enabled to store **new** clips. Existing inline

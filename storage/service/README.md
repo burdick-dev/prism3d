@@ -180,16 +180,42 @@ After an ambiguous result, check `transfer_status` with the exact request.
 `Verified` still needs an authorized switch; `Switched` is a historical
 receipt, not proof of current availability. Admitted readers keep their
 original version. New reads use only the selected backing, even if it goes
-offline. Neither a switch nor a release frees either charge: the transfer
-continues to protect the original, and the private copy is not independently
-releasable. Transfer retirement is separate work.
+offline. Neither a switch nor a release frees either charge. The private
+copy is not independently publishable or releasable.
+
+### Retiring transferred bytes
+
+Migration 13 starts **both** physical placements as retained, even for
+old switches and releases. `reclaim_tier_local` requires the exact owner
+grant, transfer request and one explicit retirement decision:
+
+- `TierRetirement::Source` requires a durable switch. Storage verifies the
+  replacement again and holds it through removal of the old local file.
+  This does not release the logical version. New reads still go to the
+  selected destination with the original reference.
+- `TierRetirement::Backing(release_id)` additionally requires confirmed
+  source retirement and the matching logical release. A caller cannot use
+  a release for a different version, even one with identical bytes.
+
+Each operation obtains a fresh `ReclaimCoordinator::fence_tier` and rechecks
+the journal under it. An ordinary release fence is insufficient. Both
+placements use the same exclusive local file verification and crash-recovery
+rules as [ordinary reclamation](#reclaiming-a-released-local-version).
+Only the transaction that records completed removal credits that location.
+Keep the transfer and both write receipts for retries. Never infer a credit
+from a missing file, a switch, a policy change or the end of a snapshot.
+
+**No package enables physical removal.** Until the installation can prove
+independent restore history, owner decisions, transfers and snapshot holds,
+the default fence refuses cleanup. There is no bucket delete operation.
 
 ### Running an owner’s tiering worker
 
 `LocalObjects::run_tiering` is an opt-in background loop for independent
 versions. The release must pair the owner’s grant with its `TieringOwner`,
-supervise the task and signal shutdown before joining it. No packaged owner
-starts this loop yet. Projects must use its verified whole-project move.
+supervise the task and signal shutdown before joining it. The Workshop
+with [managed clips](../../docs/development/README.md#managed-clip-transition)
+does this for Machines. Projects must use its verified whole-project move.
 
 After each nonzero interval the worker asks for at most one journaled intent.
 The owner selects fairly, controls retry timing and supplies a permit for

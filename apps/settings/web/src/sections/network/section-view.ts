@@ -68,8 +68,8 @@ function readWarning(value: ReadValue<unknown> | undefined, data: unknown, messa
 }
 
 function panel(title: string, copy: string, contents: TemplateResult, divider = false) {
-  return html`<section aria-label=${title} class=${divider ? "settings-page-network-divider" : ""}>
-    <div class="section-head"><h3 class="settings-page-network-title">${title}</h3><p>${copy}</p></div>
+  return html`<section aria-label=${title} class="settings-page-network-panel ${divider ? "settings-page-network-divider" : ""}">
+    <h3 class="settings-page-network-title">${title}</h3><p class="settings-page-network-description">${copy}</p>
     ${contents}
   </section>`;
 }

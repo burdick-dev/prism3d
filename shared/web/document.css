@@ -3,6 +3,7 @@
 @import "./help-controls.css";
 @import "./action.css";
 @import "./checkbox.css";
+@import "./settings-card.css";
 
 :root {
   font-family: var(--font);

@@ -63,7 +63,7 @@ raw-radius apps/printers/web/src/elements/editor/editor.css 4
 raw-radius apps/printers/web/src/elements/filament/assign-dialog.css 1
 raw-radius apps/printers/web/src/elements/filament/details.css 2
 raw-radius apps/printers/web/src/elements/filament/filament.css 1
-raw-radius apps/printers/web/src/elements/fleet/fleet.css 3
+raw-radius apps/printers/web/src/elements/fleet/fleet.css 2
 raw-radius apps/printers/web/src/elements/job/plate-image.css 1
 raw-radius apps/printers/web/src/elements/overlay/overlay.css 3
 raw-radius apps/printers/web/src/elements/plate-check/feedback.css 2
@@ -136,7 +136,7 @@ raw-spacing apps/help/web/src/elements/panel/panel.css 1
 raw-spacing apps/printers/web/src/elements/camera/camera-floating.css 6
 raw-spacing apps/printers/web/src/elements/camera/camera-tile.css 2
 raw-spacing apps/printers/web/src/elements/camera/camera.css 10
-raw-spacing apps/printers/web/src/elements/card/card.css 11
+raw-spacing apps/printers/web/src/elements/card/card.css 8
 raw-spacing apps/printers/web/src/elements/card/connection.css 8
 raw-spacing apps/printers/web/src/elements/connected-account/connected-account.css 5
 raw-spacing apps/printers/web/src/elements/controls/controls.css 5
@@ -145,7 +145,7 @@ raw-spacing apps/printers/web/src/elements/editor/editor.css 17
 raw-spacing apps/printers/web/src/elements/filament/assign-dialog.css 7
 raw-spacing apps/printers/web/src/elements/filament/details.css 11
 raw-spacing apps/printers/web/src/elements/filament/filament.css 5
-raw-spacing apps/printers/web/src/elements/fleet/fleet.css 8
+raw-spacing apps/printers/web/src/elements/fleet/fleet.css 6
 raw-spacing apps/printers/web/src/elements/history/history.css 2
 raw-spacing apps/printers/web/src/elements/job/job.css 5
 raw-spacing apps/printers/web/src/elements/overlay/overlay.css 33
@@ -155,7 +155,7 @@ raw-spacing apps/printers/web/src/elements/prusa/prusa.css 5
 raw-spacing apps/printers/web/src/elements/readings/duct.css 6
 raw-spacing apps/printers/web/src/elements/readings/nozzle.css 16
 raw-spacing apps/printers/web/src/elements/readings/panel.css 1
-raw-spacing apps/printers/web/src/elements/readings/readings.css 2
+raw-spacing apps/printers/web/src/elements/readings/readings.css 1
 raw-spacing apps/printers/web/src/elements/readings/target.css 3
 raw-spacing apps/printers/web/src/elements/settings/settings.css 3
 raw-spacing apps/printers/web/src/elements/streaming-overlays/preview-artwork.css 33

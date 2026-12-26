@@ -85,4 +85,13 @@ export async function openFleet(page: Page, layout: "cards" | "compact" = "cards
   const fleet = cards.map(({ printer }) => printer);
   await workshopApi(page, () => fleet, { models: [core, h2d, snapmaker, mk4s], layout });
   await page.goto("/");
+  // Reserve the workshop frame's space in the isolated host. The real fleet still
+  // chooses its columns, gutters and card sizes, including at the wide breakpoint.
+  await page.addStyleTag({
+    content: `
+      #app { padding-inline: var(--space-16); }
+      @media (width >= 720px) { #app { padding-inline: var(--space-24); } }
+      @media (width >= 900px) { #app { margin-inline-start: 13.75rem; padding-inline: var(--space-40); } }
+    `,
+  });
 }

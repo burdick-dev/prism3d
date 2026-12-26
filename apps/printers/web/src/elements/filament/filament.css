@@ -2,10 +2,6 @@ printers-filament {
   display: contents;
 }
 
-printers-filament .printers-filament-section {
-  margin-top: var(--space-16);
-}
-
 printers-filament .printers-filament-heading {
   margin: 0 0 var(--space-8);
   font: var(--type-label);

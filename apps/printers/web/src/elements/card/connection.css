@@ -3,7 +3,6 @@ printers-card .printers-card-u1-connection {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-8);
-  margin-top: var(--space-12);
 }
 
 printers-card .printers-card-connection-anchor {

@@ -167,7 +167,7 @@ class PrintersJob extends LitElement {
     const busy = this.clearing.state === "clearing";
     return html`<div class="printers-job-clear">
       <p class="printers-job-clear-label">Clear the plate before the next print</p>
-      <button class="printers-job-button" type="button" ?disabled=${busy} aria-busy=${busy} @click=${this.clearPlate}>Plate cleared</button>
+      <button data-action="primary" type="button" ?disabled=${busy} aria-busy=${busy} @click=${this.clearPlate}>Plate cleared</button>
       ${this.clearing.state === "refused" ? html`<p class="printers-job-clear-error" role="alert">${this.clearing.notice}</p>` : nothing}
     </div>`;
   }

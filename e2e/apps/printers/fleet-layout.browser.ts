@@ -7,6 +7,29 @@ async function box(locator: Locator) {
   return measured;
 }
 
+test("empty controls and collapsed details leave no extra space after the last card section", async ({ page }) => {
+  await workshopApi(page, () => [printer("luna", "Luna")]);
+  await page.goto("/");
+  const luna = card(page, "Luna");
+  const job = luna.getByRole("region", { name: "Job" });
+  const temperatures = luna.getByRole("region", { name: "Temperatures" });
+  const bottom = async (locator: Locator) => {
+    const { y, height } = await box(locator);
+    return y + height;
+  };
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(temperatures).toBeVisible();
+    expect((await box(temperatures)).y - (await bottom(job))).toBe(12);
+    // 16px padding plus the card's 1px border.
+    expect((await bottom(luna)) - (await bottom(temperatures))).toBe(17);
+    await luna.getByRole("button", { name: "Hide details, Luna" }).click();
+    await expect(temperatures).toBeHidden();
+    expect((await bottom(luna)) - (await bottom(job))).toBe(17);
+    await luna.getByRole("button", { name: "Show details, Luna" }).click();
+  }
+});
+
 test("search and available controls share the desktop row without shifting results; controls wrap below on a phone", async ({
   page,
 }) => {

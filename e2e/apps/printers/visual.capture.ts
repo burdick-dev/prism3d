@@ -34,10 +34,18 @@ test("capture the fleet with a printing and an idle card", async ({ page }, info
   const sources = [
     `${root}/card/card.ts`,
     `${root}/card/card.css`,
+    `${root}/card/connection.css`,
+    `${root}/controls/controls.css`,
+    `${root}/fleet/grid.css`,
+    `${root}/job/job.ts`,
     `${root}/readings/readings.css`,
     "shared/web/document.css",
   ];
   await capture(page, info, "fleet", {
+    "selected-status": {
+      locator: page.getByRole("button", { name: "All printers: 2", exact: true }),
+      sources: [`${root}/fleet/toolbar.ts`, `${root}/fleet/status.css`],
+    },
     "wifi-status": { locator: printing.getByRole("listitem", { name: "Wi-Fi signal" }), sources },
     "active-reading": {
       locator: printing.getByRole("button", { name: /^Right / }),

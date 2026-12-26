@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
 use uuid::Uuid;
 
 use crate::database::{Engine, Pool, Read, query_pool, query_read};
@@ -10,6 +10,8 @@ pub(in crate::printers::timelapses) struct Video {
     id: Uuid,
     pub(in crate::printers::timelapses) revision: Uuid,
     pub(in crate::printers::timelapses) size: i32,
+    pub(super) media_id: Option<Uuid>,
+    pub(super) sha256: Option<Vec<u8>>,
 }
 
 impl Video {
@@ -19,12 +21,24 @@ impl Video {
     ) -> sqlx::Result<Option<Self>> {
         let db = db.into();
         let stmt = Query::select()
-            .columns(["id", "revision"])
-            .expr_as(size(db.engine()), "size")
+            .columns(["id", "revision", "media_id", "sha256"])
+            .expr_as(
+                Func::coalesce([Expr::col("bytes"), size(db.engine())]),
+                "size",
+            )
             .from("timelapses")
+            .join(
+                JoinType::LeftJoin,
+                "timelapse_media",
+                Expr::col("media_id").equals("object_id"),
+            )
             .and_where(Expr::col("id").eq(id))
             .and_where(Expr::col("state").eq("ready"))
-            .and_where(Expr::col("video").is_not_null())
+            .and_where(
+                Expr::col("video")
+                    .is_not_null()
+                    .or(Expr::col("media_id").is_not_null()),
+            )
             .take();
         query_read!(db, stmt, query_as_with, fetch_optional)
     }

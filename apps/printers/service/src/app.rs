@@ -51,6 +51,7 @@ pub struct Runtime(pub(crate) AppState);
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) pool: Pool,
+    pub(crate) clips: Option<Arc<crate::ClipStorage>>,
     pub(crate) http: reqwest::Client,
     pub(crate) identity: Arc<dyn Authority>,
     pub(crate) source_configuration: crate::SourceConfiguration,
@@ -64,6 +65,17 @@ pub(crate) struct AppState {
 impl Runtime {
     /// Subscribe to committed changes before restoring sessions.
     pub async fn initialize(ports: Ports, equipment: Equipment) -> Result<Self, sqlx::Error> {
+        Self::initialize_with_storage(ports, equipment, None).await
+    }
+
+    /// Bind the release's Machines grant before starting routes or workers.
+    /// Existing inline clips remain readable until explicitly migrated.
+    pub async fn initialize_with_storage(
+        ports: Ports,
+        equipment: Equipment,
+        clips: Option<Arc<crate::ClipStorage>>,
+    ) -> Result<Self, sqlx::Error> {
+        crate::ClipStorage::bind(&ports.pool, clips.as_deref()).await?;
         let changes = Changes::start(
             ports.pool.clone(),
             equipment.filaments.clone(),
@@ -72,6 +84,7 @@ impl Runtime {
         .await?;
         Ok(Self(AppState {
             pool: ports.pool,
+            clips,
             http: ports.http,
             identity: ports.identity,
             source_configuration: ports.source_configuration,
@@ -89,7 +102,7 @@ impl Runtime {
     }
 
     pub async fn run_timelapses(&self) {
-        printers::run_timelapses(self.0.pool.clone(), self.0.sessions.clone()).await;
+        printers::run_with_storage(&self.0.pool, &self.0.sessions, self.0.clips.as_deref()).await;
     }
 
     pub fn sessions(&self) -> &Sessions {

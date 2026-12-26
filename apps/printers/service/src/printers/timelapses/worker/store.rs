@@ -15,6 +15,7 @@ pub(super) struct Pending {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Capture {
+    pub revision: Uuid,
     pub kind: String,
     pub printer_id: Uuid,
     pub rotation: i16,
@@ -71,7 +72,14 @@ pub(super) async fn next(pool: &Pool) -> sqlx::Result<Option<Pending>> {
 
 pub(super) async fn capture(pool: &Pool, id: Uuid) -> sqlx::Result<Capture> {
     let stmt = Query::select()
-        .columns(["kind", "printer_id", "rotation", "layers", "selected_file"])
+        .columns([
+            "revision",
+            "kind",
+            "printer_id",
+            "rotation",
+            "layers",
+            "selected_file",
+        ])
         .from("timelapses")
         .and_where(Expr::col("id").eq(id))
         .take();

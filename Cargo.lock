@@ -5040,6 +5040,7 @@ dependencies = [
  "prism3d-contracts",
  "prism3d-home-assistant-protocol",
  "prism3d-http",
+ "prism3d-storage",
  "rcgen",
  "reqwest 0.12.28",
  "retina",

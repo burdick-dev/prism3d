@@ -41,7 +41,9 @@ const RELATIONS: &[&str] = &[
     "readings",
     "recorded_prints",
     "timelapse_frames",
+    "timelapse_media",
     "timelapse_renders",
+    "timelapse_storage",
     "timelapses",
 ];
 

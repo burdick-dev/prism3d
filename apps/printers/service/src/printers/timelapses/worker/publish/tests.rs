@@ -4,21 +4,27 @@ use crate::printers::timelapses::fixtures;
 use crate::test_database::Database;
 use sea_query::JoinType;
 
-async fn fixture() -> (Database, Uuid) {
+async fn fixture() -> (Database, Uuid, Uuid) {
     let db = Database::new().await;
-    let (clip, _) = fixtures::clip(&db.pool, b"original").await;
-    (db, clip)
+    let (clip, revision) = fixtures::clip(&db.pool, b"original").await;
+    (db, clip, revision)
 }
 
 #[tokio::test]
 async fn canceled_results_cannot_replace_a_newer_render_or_the_original() {
-    let (db, clip) = fixture().await;
+    let (db, clip, revision) = fixture().await;
     let current = fixtures::render(&db.pool, clip, "running", 0, Some(b"audio")).await;
     let movie = Movie {
         bytes: b"discarded".to_vec(),
         duration: 2.0,
     };
-    edit(&db.pool, clip, Uuid::new_v4(), true, Ok(movie))
+    let target = |id| EditTarget {
+        clip,
+        id,
+        revision,
+        replace: true,
+    };
+    edit(&db.pool, None, target(Uuid::new_v4()), Ok(movie))
         .await
         .unwrap();
     let stmt = Query::select()
@@ -33,7 +39,7 @@ async fn canceled_results_cannot_replace_a_newer_render_or_the_original() {
         .take();
     let state: (String, Vec<u8>) = query_pool!(&db.pool, stmt, query_as_with, fetch_one).unwrap();
     assert_eq!(state, ("running".into(), b"original".to_vec()));
-    edit(&db.pool, clip, current, true, Err("Unreadable track"))
+    edit(&db.pool, None, target(current), Err("Unreadable track"))
         .await
         .unwrap();
     let stmt = Query::select()
@@ -50,7 +56,7 @@ async fn canceled_results_cannot_replace_a_newer_render_or_the_original() {
 
 #[tokio::test]
 async fn a_changed_native_recording_must_be_rediscovered_and_reviewed() {
-    let (db, clip) = fixture().await;
+    let (db, clip, revision) = fixture().await;
     let stmt = Query::update()
         .table("timelapses")
         .value("kind", "bambu")
@@ -60,7 +66,7 @@ async fn a_changed_native_recording_must_be_rediscovered_and_reviewed() {
         .value("selected_file", serde_json::json!({"name": "old.avi"}))
         .take();
     query_pool!(&db.pool, stmt, query_with, execute).unwrap();
-    original(&db.pool, clip, Err("recording_changed"))
+    original(&db.pool, None, clip, revision, Err("recording_changed"))
         .await
         .unwrap();
     let stmt = Query::select()
@@ -81,9 +87,13 @@ async fn a_saved_edit_copies_the_movie_without_changing_the_original() {
     let render = fixtures::render(&db.pool, clip, "running", 0, None).await;
     edit(
         &db.pool,
-        clip,
-        render,
-        false,
+        None,
+        EditTarget {
+            clip,
+            id: render,
+            revision,
+            replace: false,
+        },
         Ok(Movie {
             bytes: vec![0, 0xff, 0x80],
             duration: 1.5,

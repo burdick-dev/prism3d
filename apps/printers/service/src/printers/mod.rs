@@ -67,7 +67,8 @@ pub use session::resume;
 pub use store::NewPrinter;
 pub use store::lock_idle;
 pub(crate) use store::{Printer, list};
-pub use timelapses::run_timelapses;
+pub(crate) use timelapses::run_with_storage;
+pub use timelapses::{ClipStorage, ClipStorageError, run_timelapses};
 pub(crate) use workshop_fallback::workshop_fallback;
 
 /// A printer identity must come from its configured origin. Never forward

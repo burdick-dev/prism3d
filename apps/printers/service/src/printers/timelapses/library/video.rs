@@ -84,7 +84,10 @@ pub(super) async fn read(
     let body = if method == Method::HEAD {
         Body::empty()
     } else {
-        let reader = video.open(state.pool, bytes).map_err(read_error)?;
+        let reader = video
+            .open(state.pool, state.clips.as_deref(), bytes)
+            .await
+            .map_err(read_error)?;
         video_body(reader, length).await?
     };
     response.body(body).map_err(internal("serve timelapse"))
@@ -93,6 +96,12 @@ pub(super) async fn read(
 fn read_error(error: StorageError) -> ApiError {
     if error == StorageError::Conflict {
         return ApiError::Conflict("clip_changed");
+    }
+    if matches!(
+        error,
+        StorageError::Unavailable | StorageError::WrongRoot | StorageError::Missing
+    ) {
+        return ApiError::Unavailable("clip_unavailable");
     }
     ApiError::internal("read timelapse video", error)
 }

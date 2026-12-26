@@ -620,13 +620,16 @@ def guard_carryforward(commits: str, env: Mapping[str, str], fetch: Fetch) -> No
     )
     require_changed_owners(pr_sources(merge, read_settings().ignore), selected)
     if len(selected) < len(configured):
-        base_sha = merge.base_sha
-        wait_for_results(
-            f"Codecov carryforward for {env['HEAD_SHA']} (base {base_sha}; run {_attempt_id(env)})",
-            lambda: pending_baseline(fetch, commits, base_sha, list(configured)),
-            lambda: active_main_run(fetch, env["GITHUB_REPOSITORY"], base_sha),
-            wait=wait_for,
-        )
+        wait_for_baseline(commits, merge.base_sha, env["GITHUB_REPOSITORY"], list(configured), fetch)
+
+
+def wait_for_baseline(commits: str, base: str, repository: str, flags: Sequence[str], fetch: Fetch) -> None:
+    wait_for_results(
+        f"Codecov carryforward from exact base {base}",
+        lambda: pending_baseline(fetch, commits, base, flags),
+        lambda: active_main_run(fetch, repository, base),
+        wait=wait_for,
+    )
 
 
 def require_changed_owners(changes: Sequence[Change], selected: Sequence[Owner]) -> None:

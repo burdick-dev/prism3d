@@ -2,7 +2,7 @@ name: Visual review
 
 on:
   workflow_run:
-    workflows: [Visual review request]
+    workflows: [PR review request]
     types: [completed]
   workflow_dispatch:
     inputs:

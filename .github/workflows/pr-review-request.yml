@@ -1,4 +1,4 @@
-name: Visual review request
+name: PR review request
 
 on:
   pull_request:
@@ -13,4 +13,4 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - run: echo "Request review checks from the default branch"
+      - run: echo "Request reviews and reports from the default branch"

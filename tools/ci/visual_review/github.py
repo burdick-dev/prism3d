@@ -80,6 +80,27 @@ def current_head(number: int) -> str | None:
     return str(pr["head"]["sha"]) if eligible(pr) else None
 
 
+def discover(name: str, event: Document) -> tuple[int, str] | None:
+    """Identify the current PR from the unprivileged signal, or a maintainer's retry."""
+    if name == "workflow_run":
+        run = event["workflow_run"]
+        if (run["event"], run["conclusion"]) != ("pull_request", "success") or not run["head_repository"]:
+            return None
+        head = run["head_sha"]
+        if number := for_head(head, run["head_branch"], run["head_repository"]["full_name"]):
+            return number, head
+        return None
+    if name == "workflow_dispatch":
+        raw = event["inputs"]["pr_number"]
+        if not re.fullmatch("[1-9][0-9]*", raw):
+            raise ToolError("Enter a pull request number")
+        number = int(raw)
+        if head := current_head(number):
+            return number, head
+        raise ToolError("Expected an open PR to main")
+    raise ToolError("Unexpected PR review workflow event")
+
+
 @dataclass(frozen=True)
 class PullHead:
     number: int

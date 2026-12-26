@@ -994,7 +994,7 @@ retention. A missing or expired artifact isn't an empty report. The `selection` 
 
 #### Visual review
 
-The [request workflow](../../.github/workflows/visual-review-request.yml) runs on PR open, reopen
+The [request workflow](../../.github/workflows/pr-review-request.yml) runs on PR open, reopen
 and new commits to the PR. It has no token permissions, checkout or secrets. The
 [reviewer](../../.github/workflows/visual-review.yml) starts from its completion or by manual
 dispatch. It does not subscribe to comments or repository-wide commit statuses. Both reviewer
@@ -1523,6 +1523,35 @@ code. If a baseline isn't ready, inspect the `main-*` jobs in the **same RWX run
 producers or assembly on the same tree. Never substitute the latest available report. An Actions
 upload failure affects Main publication, not the merge decision.
 
+### Advisory PR comments on Codecov
+
+[Publish PR coverage](../../.github/workflows/pr-coverage.yml) reuses RWX's measured LCOV; it
+does not run tests or decide whether a PR can merge. The credential-free PR review request
+signals a workflow on `main` for same-repository and fork PRs. The collector uses the existing
+`main-coverage` environment's read-only RWX credential, waits for the linked PR run, and
+requires a successful run with fresh `coverage` and `coverage-gate` tasks. A run with no
+selected coverage needs no report. A pending, cancelled or unverifiable run never falls back
+to an older one.
+
+The collector matches the tested merge and both parents against GitHub, then passes only
+validated owner LCOV to a separate GitHub OIDC job. That job checks out only trusted workflow
+code. It indexes the tested Git tree for Codecov's file list without checking out PR files.
+It uploads one report per selected owner to the **tested merge SHA**, with the PR number and
+exact first parent. This preserves line numbers when the head and merge trees differ. For
+partial uploads, the collector waits for complete coverage on that exact first parent so that
+unselected flags can carry forward.
+
+The publisher rechecks the open PR's merge before uploading and again before requesting
+evaluation after all selected reports are processed. Codecov posts the advisory comment
+according to `codecov.yml`; unchanged coverage can suppress it. RWX remains the required
+coverage gate, and PR coverage is not sent to Repowise.
+
+If an upload fails for the current merge, retry the failed job while the LCOV artifact is
+available. If the artifact expired or RWX was rerun, use **Run workflow** on `main` with the PR
+number. If GitHub generated a different test merge, rerun RWX first. After enabling this
+workflow on `main`, confirm that Codecov comments on a PR with changed measured coverage and
+that `RWX: Prism3D` remains the required check.
+
 ### Main publication on Actions
 
 RWX is the only producer of Main coverage. The push runs each Rust and web owner separately,
@@ -1531,11 +1560,11 @@ including the release harness, and assembles all flags in `main-coverage/owner-r
 [Codecov](https://app.codecov.io/gh/prism3d-app/prism3d) and [Repowise](https://repowise.dev/repo/prism3d-app/prism3d).
 It does not build the application or run tests. A Repowise upload failure warns without failing CI.
 
-PRs do not upload to either service. Inspect `coverage-gate` and the `coverage`
-task's `owner-reports` artifact in RWX for measured PR results. A Main upload is not coverage
-for a PR head, and a Repowise estimate is not a measured result.
+For the required PR verdict, inspect `coverage-gate` and the `coverage` task's `owner-reports`
+artifact in RWX. A Main upload is not a measured PR result, and neither is a Repowise estimate.
 
-**Setup:** restrict the `main-coverage` GitHub environment to pushes from branch `main` (no tags).
+**Setup:** restrict the `main-coverage` GitHub environment to workflows running on branch `main`
+(no tags or PR refs).
 Store `RWX_ACCESS_TOKEN` there as an environment secret, not a repository secret. Use an
 [RWX service account](https://www.rwx.com/docs/service-accounts) with only `run:read`, no
 inherited write grants. Rotate the token before expiry. Only the download step uses it;

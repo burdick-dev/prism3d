@@ -102,7 +102,7 @@ class Workflow(unittest.TestCase):
         return {}
 
     def test_pr_activity_requests_review_without_checkout_or_token(self) -> None:
-        request = load(".github/workflows/visual-review-request.yml")
+        request = load(".github/workflows/pr-review-request.yml")
         self.assertEqual(
             request["on"],
             {"pull_request": {"branches": ["main"], "types": ["opened", "reopened", "synchronize"]}},
@@ -121,7 +121,7 @@ class Workflow(unittest.TestCase):
     def test_trusted_checkouts_only_and_no_write_or_environment_access_during_lookup(self) -> None:
         config = load(".github/workflows/visual-review.yml")
         self.assertEqual(set(config["on"]), {"workflow_run", "workflow_dispatch"})
-        request = load(".github/workflows/visual-review-request.yml")
+        request = load(".github/workflows/pr-review-request.yml")
         self.assertEqual(config["on"]["workflow_run"], {"workflows": [request["name"]], "types": ["completed"]})
         jobs = config["jobs"]
         for job in jobs.values():
@@ -171,30 +171,35 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.output.read_text().splitlines(), ["number=17", f"head={PR.head}"])
         for head in ({"sha": "0" * 40}, {"repo": {"full_name": "fork/example"}}, {"ref": "other"}):
             self.reads[PULLS] = [PULL | {"head": dict(PULL["head"], **head)}]
-            self.assertIsNone(workflow.discover("workflow_run", event))
+            self.assertIsNone(github.discover("workflow_run", event))
         self.reads[PULLS] = [PULL | {"state": "closed"}]
-        self.assertIsNone(workflow.discover("workflow_run", event))
+        self.assertIsNone(github.discover("workflow_run", event))
 
     def test_fork_head_requires_the_matching_repository_even_when_the_branch_and_sha_match(self) -> None:
         fork = PULL | {"head": PULL["head"] | {"repo": {"full_name": "external/prism3d"}}}
         event = {"workflow_run": RUN | {"head_repository": {"full_name": "external/prism3d"}}}
         self.reads[PULLS] = [PULL, fork | {"number": 18}]
-        self.assertEqual(workflow.discover("workflow_run", event), (18, PR.head))
+        self.assertEqual(github.discover("workflow_run", event), (18, PR.head))
         self.reads[PULLS] = [PULL, fork | {"number": 18}, fork | {"number": 19}]
-        self.assertIsNone(workflow.discover("workflow_run", event))
+        self.assertIsNone(github.discover("workflow_run", event))
 
     def test_failed_cancelled_or_non_pr_requests_do_not_start_review(self) -> None:
-        for change in ({"conclusion": "failure"}, {"conclusion": "cancelled"}, {"event": "push"}):
-            self.assertIsNone(workflow.discover("workflow_run", {"workflow_run": RUN | change}))
+        for change in (
+            {"conclusion": "failure"},
+            {"conclusion": "cancelled"},
+            {"event": "push"},
+            {"head_repository": None},
+        ):
+            self.assertIsNone(github.discover("workflow_run", {"workflow_run": RUN | change}))
 
     def test_manual_refresh_selects_an_open_pr_and_rejects_other_inputs(self) -> None:
         event = {"inputs": {"pr_number": "17"}}
-        self.assertEqual(workflow.discover("workflow_dispatch", event), (17, PR.head))
+        self.assertEqual(github.discover("workflow_dispatch", event), (17, PR.head))
         self.reads["pulls/17"] = PULL | {"state": "closed"}
         with self.assertRaises(ToolError):
-            workflow.discover("workflow_dispatch", event)
+            github.discover("workflow_dispatch", event)
         with self.assertRaises(ToolError):
-            workflow.discover("workflow_dispatch", {"inputs": {"pr_number": "17/../18"}})
+            github.discover("workflow_dispatch", {"inputs": {"pr_number": "17/../18"}})
 
     def test_newest_real_status_wins_and_a_forged_target_never_becomes_a_link(self) -> None:
         self.reads[STATUSES] = [STATUS | {"creator": {"login": "other"}}]

@@ -2,7 +2,7 @@ name: Semgrep fork review
 
 on:
   workflow_run:
-    workflows: [Visual review request]
+    workflows: [PR review request]
     types: [completed]
 
 permissions: {}
